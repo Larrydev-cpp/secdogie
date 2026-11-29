@@ -235,7 +235,8 @@ void RunMemoryInspectorTests() {
            opened.ok() ? "ok" : PrivilegeCodeName(opened.error().code));
 
     InspectConfig cfg;
-    cfg.max_bytes = 16ull * 1024ull * 1024ull;
+    cfg.max_bytes = 32ull * 1024ull * 1024ull;
+    cfg.max_strings = 4096;
     Result<InspectSnapshot> snap = InspectPid(pid, cfg);
     Expect(snap.ok(), "InspectPid(self) succeeds",
            snap.ok() ? snap.value().detail.c_str()
@@ -282,6 +283,8 @@ void RunMemoryInspectorTests() {
       }
       Expect(!live.valid(), "destructor releases handle (valid() == false)", "raii");
     }
+    const volatile char keep_marker = marker[0];
+    (void)keep_marker;
     delete[] marker;
   }
 
@@ -598,6 +601,8 @@ void RunMemoryInspectorTests() {
            st.mode == PerceptionMode::Uia
                ? "uia"
                : (st.mode == PerceptionMode::Memory ? "memory" : "vision"));
+    const volatile char keep_loop_marker = marker[0];
+    (void)keep_loop_marker;
     delete[] marker;
   }
 }
