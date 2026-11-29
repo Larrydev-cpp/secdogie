@@ -1,21 +1,20 @@
 #pragma once
 
-// Process + window + UI tree perception.
+// Process + window + UI semantic tree perception (strictly zero-pixel, zero-MCP).
 //
 // Three first-class operator OSes, same source:
-//   Windows : IUIAutomationTreeWalker of the *target pid's* hwnds
-//   Linux   : process list via /proc; window tree is compositor-dependent
-//             (memory inspect is the live path: process_vm_readv)
-//   macOS   : BOTH the AX tree AND a trackpad hit. AX names/roles/bounds are
-//             the fine pad; AXUIElementCopyElementAtPosition is the OS finger;
-//             AXPress is the tap. Accessibility is a TCC grant, not a product
-//             refusal — when it is off, CGWindow *bounds* (no Screen Recording
-//             required) are the coarse pad. Screen Recording only fills titles
-//             and loop pixel-diff VERIFY. Never HID / CGEvent / IOHID.
-//             task_for_pid is memory-only and is not required to read the pad.
+//   Windows : Single-IPC IUIAutomationCacheRequest (TreeScope_Element |
+//             TreeScope_Subtree, ControlViewCondition, AutomationElementMode_None)
+//             with zero-IPC GetCachedChildren() traversal, Chromium/Electron
+//             WM_GETOBJECT wakeup, optional read-only Java Access Bridge, and
+//             MSAA fallback.
+//   macOS   : Batch AXUIElementCopyMultipleAttributeValues (single Mach IPC)
+//             with strict AXIsProcessTrusted() verification. Zero screen capture.
+//   Linux   : AT-SPI2 ControlView / /proc process list + read-only memory
+//             inspect via process_vm_readv.
 //
-// PROCESS_VM_READ / mach_vm_read / process_vm_readv is used to name modules
-// and to dump *safe* committed pages in memory_inspector.cpp — never to write.
+// PROCESS_VM_READ / mach_vm_read / process_vm_readv is used strictly read-only
+// in memory_inspector.cpp — never to write, never to capture pixels.
 
 #include "privilege_error.h"
 
@@ -73,6 +72,8 @@ struct ControlNode {
   ControlRole role = ControlRole::Custom;
   std::wstring name;
   std::wstring automation_id;
+  std::wstring value;
+  std::string semantic_path;
   Rect bounds;
   std::uint32_t pid = 0;
   std::uint64_t hwnd = 0;
@@ -105,8 +106,9 @@ struct ListedProcess {
   bool readable = true;
 };
 
-// TCC / OS grants for the pad. Never HID. Never elevate.
-// pad: "ax" | "cgwindow" | "uia" | "memory"
+// Accessibility grants for the semantic pad. Strictly zero-pixel (never prompts
+// for screen recording).
+// pad: "ax" | "cgwindow" | "uia" | "atspi2" | "memory"
 struct PadGrants {
   bool accessibility = false;
   bool screen_recording = false;
@@ -115,11 +117,17 @@ struct PadGrants {
 };
 
 PadGrants QueryPadGrants() noexcept;
-// macOS: AXIsProcessTrustedWithOptions(prompt) + CGRequestScreenCaptureAccess.
-// Opens System Settings if still untrusted. No-op on Windows/Linux. Never HID.
+// macOS: AXIsProcessTrustedWithOptions(prompt) only (zero screen capture grant).
+// Opens System Settings Accessibility pane if still untrusted. No-op elsewhere.
 void RequestPadGrants();
-// Window-level pad (CGWindow / EnumWindows) for a pid — works without AX.
+// Window-level semantic pad (metadata bounds only — zero pixels).
 std::vector<ControlNode> WindowPad(std::uint32_t pid);
+
+// Deterministic semantic path helpers for O(1) ShadowSemanticTree / UIMacroCache lookup.
+std::string BuildSemanticSegment(const ControlNode& node, std::size_t sibling_index = 0);
+void AssignSemanticPaths(std::vector<ControlNode>& roots, const std::string& prefix = "");
+bool IsChromiumWindowClass(const std::wstring& class_name) noexcept;
+bool IsJavaWindowClass(const std::wstring& class_name) noexcept;
 
 class ProcessPerception {
  public:
@@ -135,10 +143,11 @@ class ProcessPerception {
 
   static const ControlNode* Find(const std::vector<ControlNode>& roots,
                                  const Selector& selector);
+  static const ControlNode* FindByPath(const std::vector<ControlNode>& roots,
+                                       const std::string& semantic_path);
   static void Flatten(const std::vector<ControlNode>& roots,
                       std::vector<const ControlNode*>& out);
-  // Deepest / smallest box containing (x, y). The Mac trackpad analogue:
-  // a window also contains the point; the button under the finger is the hit.
+  // Deepest / smallest box containing (x, y).
   static const ControlNode* HitTest(const std::vector<ControlNode>& roots,
                                     std::int32_t x, std::int32_t y);
 

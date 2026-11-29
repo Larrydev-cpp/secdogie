@@ -17,6 +17,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <oleacc.h>
 #include <oleauto.h>
 #include <psapi.h>
 #include <tlhelp32.h>
@@ -107,6 +108,20 @@ bool NodeMatches(const ControlNode& n, const Selector& s) {
   return true;
 }
 
+std::string SanitizePathToken(const std::string& raw) {
+  std::string out;
+  out.reserve(raw.size());
+  for (unsigned char ch : raw) {
+    if (ch == '/' || ch == '\r' || ch == '\n' || ch == '\t') {
+      out.push_back('_');
+    } else if (ch >= 32) {
+      out.push_back(static_cast<char>(ch));
+    }
+  }
+  if (out.size() > 64) out.resize(64);
+  return out;
+}
+
 #if defined(_WIN32)
 struct ComInit {
   ComInit() { CoInitializeEx(nullptr, COINIT_MULTITHREADED); }
@@ -139,25 +154,65 @@ ControlRole MapType(CONTROLTYPEID t) {
   }
 }
 
-bool ElementOf(IUIAutomationElement* el, ControlNode* out, std::uint32_t pid,
-               std::uint64_t hwnd) {
+// Construct a reusable single-IPC batch cache request:
+//   - TreeScope_Element | TreeScope_Subtree
+//   - ControlViewCondition (skips purely decorative nodes)
+//   - Only the 6 core semantic properties
+//   - AutomationElementMode_None for pure perception reads (zero live COM proxies)
+IUIAutomationCacheRequest* CreateBatchCacheRequest(IUIAutomation* uia, bool pure_read) {
+  if (!uia) return nullptr;
+  IUIAutomationCacheRequest* req = nullptr;
+  if (FAILED(uia->CreateCacheRequest(&req)) || !req) return nullptr;
+
+  req->put_TreeScope(static_cast<TreeScope>(TreeScope_Element | TreeScope_Subtree));
+  IUIAutomationCondition* ctrl_cond = nullptr;
+  if (SUCCEEDED(uia->get_ControlViewCondition(&ctrl_cond)) && ctrl_cond) {
+    req->put_TreeFilter(ctrl_cond);
+    ctrl_cond->Release();
+  }
+  req->AddProperty(UIA_NamePropertyId);
+  req->AddProperty(UIA_ControlTypePropertyId);
+  req->AddProperty(UIA_AutomationIdPropertyId);
+  req->AddProperty(UIA_BoundingRectanglePropertyId);
+  req->AddProperty(UIA_ValueValuePropertyId);
+  req->AddProperty(UIA_IsEnabledPropertyId);
+  if (pure_read) {
+    req->put_AutomationElementMode(AutomationElementMode_None);
+  }
+  return req;
+}
+
+// Read properties purely from the already-cached COM snapshot (zero IPC!).
+bool CachedElementOf(IUIAutomationElement* el, ControlNode* out, std::uint32_t pid,
+                     std::uint64_t hwnd) {
   if (!el || !out) return false;
   CONTROLTYPEID type = 0;
-  el->get_CurrentControlType(&type);
+  el->get_CachedControlType(&type);
   RECT r{};
-  el->get_CurrentBoundingRectangle(&r);
+  el->get_CachedBoundingRectangle(&r);
   const Rect bounds = FromUiaRect(r);
 
   BSTR name = nullptr;
   BSTR auto_id = nullptr;
   BOOL enabled = TRUE;
-  el->get_CurrentName(&name);
-  el->get_CurrentAutomationId(&auto_id);
-  el->get_CurrentIsEnabled(&enabled);
+  el->get_CachedName(&name);
+  el->get_CachedAutomationId(&auto_id);
+  el->get_CachedIsEnabled(&enabled);
+
+  VARIANT val{};
+  VariantInit(&val);
+  std::wstring value_str;
+  if (SUCCEEDED(el->GetCachedPropertyValue(UIA_ValueValuePropertyId, &val))) {
+    if (val.vt == VT_BSTR && val.bstrVal) {
+      value_str = BstrToW(val.bstrVal);
+    }
+  }
+  VariantClear(&val);
 
   out->role = MapType(type);
   out->name = BstrToW(name);
   out->automation_id = BstrToW(auto_id);
+  out->value = std::move(value_str);
   out->bounds = bounds;
   out->pid = pid;
   out->hwnd = hwnd;
@@ -166,58 +221,217 @@ bool ElementOf(IUIAutomationElement* el, ControlNode* out, std::uint32_t pid,
 
   if (name) SysFreeString(name);
   if (auto_id) SysFreeString(auto_id);
-  // Zero-bounds owner-drawn wrappers are still kept if they have a name/id
-  // so Walk can attach children underneath them.
-  return RectValid(bounds) || !out->name.empty() || !out->automation_id.empty();
+  return RectValid(bounds) || !out->name.empty() || !out->automation_id.empty() ||
+         !out->value.empty();
 }
 
-// Real UIA tree walk. GetFirstChild / GetNextSibling, depth-capped, node-capped.
-// Replaces the previous empty Walk() — that was a placeholder and is gone.
-void Walk(IUIAutomationTreeWalker* walker, IUIAutomationElement* el, int depth,
-          ControlNode* parent, std::uint32_t pid, std::uint64_t hwnd,
-          std::size_t* remaining) {
-  if (!walker || !el || !parent || !remaining || *remaining == 0) return;
+// Zero-IPC C++ in-memory traversal over GetCachedChildren().
+void WalkCached(IUIAutomationElement* el, int depth, ControlNode* parent, std::uint32_t pid,
+                std::uint64_t hwnd, std::size_t* remaining) {
+  if (!el || !parent || !remaining || *remaining == 0) return;
   if (depth > ProcessPerception::kMaxTreeDepth) return;
 
-  IUIAutomationElement* child = nullptr;
-  HRESULT hr = walker->GetFirstChildElement(el, &child);
-  if (FAILED(hr) || !child) return;
-
-  while (child && *remaining > 0) {
+  IUIAutomationElementArray* kids = nullptr;
+  if (FAILED(el->GetCachedChildren(&kids)) || !kids) return;
+  int n = 0;
+  kids->get_Length(&n);
+  for (int i = 0; i < n && *remaining > 0; ++i) {
+    IUIAutomationElement* child = nullptr;
+    if (FAILED(kids->GetElement(i, &child)) || !child) continue;
     ControlNode node;
-    const bool usable = ElementOf(child, &node, pid, hwnd);
-    if (usable) {
+    if (CachedElementOf(child, &node, pid, hwnd)) {
       --(*remaining);
-      Walk(walker, child, depth + 1, &node, pid, hwnd, remaining);
+      WalkCached(child, depth + 1, &node, pid, hwnd, remaining);
       parent->children.push_back(std::move(node));
     } else {
-      Walk(walker, child, depth + 1, parent, pid, hwnd, remaining);
+      WalkCached(child, depth + 1, parent, pid, hwnd, remaining);
     }
-    IUIAutomationElement* next = nullptr;
-    walker->GetNextSiblingElement(child, &next);
     child->Release();
-    child = next;
   }
-  if (child) child->Release();
+  kids->Release();
 }
 
-void FlattenFindAll(IUIAutomationElementArray* arr, ControlNode* parent,
-                    std::uint32_t pid, std::uint64_t hwnd, std::size_t remaining) {
-  if (!arr || !parent) return;
+void FlattenCachedArray(IUIAutomationElementArray* arr, ControlNode* parent,
+                        std::uint32_t pid, std::uint64_t hwnd, std::size_t* remaining) {
+  if (!arr || !parent || !remaining || *remaining == 0) return;
   int n = 0;
   arr->get_Length(&n);
-  if (n < 0) n = 0;
-  if (static_cast<std::size_t>(n) > remaining) n = static_cast<int>(remaining);
-  for (int i = 0; i < n; ++i) {
+  for (int i = 0; i < n && *remaining > 0; ++i) {
     IUIAutomationElement* child = nullptr;
-    arr->GetElement(i, &child);
-    if (!child) continue;
+    if (FAILED(arr->GetElement(i, &child)) || !child) continue;
     ControlNode node;
-    if (ElementOf(child, &node, pid, hwnd)) {
+    if (CachedElementOf(child, &node, pid, hwnd)) {
+      --(*remaining);
       parent->children.push_back(std::move(node));
     }
     child->Release();
   }
+}
+
+// Wake lazy-loaded Chromium / Electron renderer accessibility trees via standard
+// WM_GETOBJECT (OBJID_CLIENT + UiaRootObjectId == -25) — strictly read-only probe.
+void WakeLazyAccessibilityTree(HWND hwnd) {
+  if (!hwnd || !IsWindow(hwnd)) return;
+  constexpr LPARAM kUiaRootObjectId = -25;
+  DWORD_PTR res = 0;
+  SendMessageTimeoutW(hwnd, WM_GETOBJECT, 0, static_cast<LPARAM>(OBJID_CLIENT),
+                      SMTO_ABORTIFHUNG | SMTO_NORMAL, 80, &res);
+  SendMessageTimeoutW(hwnd, WM_GETOBJECT, 0, kUiaRootObjectId,
+                      SMTO_ABORTIFHUNG | SMTO_NORMAL, 80, &res);
+}
+
+// Optional read-only Java Access Bridge (WindowsAccessBridge-64.dll) adapter.
+// Dynamically loaded on demand; zero writes, safe no-op if JAB is not installed.
+bool TryJavaAccessBridgeReadOnly(HWND hwnd, ControlNode* window_node, std::uint32_t pid,
+                                 std::size_t* remaining) {
+  if (!hwnd || !window_node || !remaining || *remaining == 0) return false;
+  HMODULE jab = LoadLibraryW(L"WindowsAccessBridge-64.dll");
+  if (!jab) return false;
+  using IsJavaWindowFn = BOOL(__cdecl*)(HWND);
+  using GetCtxFn = BOOL(__cdecl*)(HWND, long*, std::int64_t*);
+  using ReleaseCtxFn = void(__cdecl*)(long, std::int64_t);
+  struct JabInfo {
+    wchar_t name[1024];
+    wchar_t description[1024];
+    wchar_t role[256];
+    wchar_t role_en_us[256];
+    wchar_t states[256];
+    wchar_t states_en_us[256];
+    std::int32_t index_in_parent;
+    std::int32_t children_count;
+    std::int32_t x;
+    std::int32_t y;
+    std::int32_t width;
+    std::int32_t height;
+    BOOL accessible_component;
+    BOOL accessible_action;
+    BOOL accessible_selection;
+    BOOL accessible_text;
+    BOOL accessible_interfaces;
+  };
+  using GetInfoFn = BOOL(__cdecl*)(long, std::int64_t, JabInfo*);
+  using GetChildFn = std::int64_t(__cdecl*)(long, std::int64_t, std::int32_t);
+
+  auto is_java = reinterpret_cast<IsJavaWindowFn>(GetProcAddress(jab, "isJavaWindow"));
+  auto get_ctx = reinterpret_cast<GetCtxFn>(GetProcAddress(jab, "getAccessibleContextFromHWND"));
+  auto get_info = reinterpret_cast<GetInfoFn>(GetProcAddress(jab, "getAccessibleContextInfo"));
+  auto get_child = reinterpret_cast<GetChildFn>(GetProcAddress(jab, "getAccessibleChildFromContext"));
+  auto release_ctx = reinterpret_cast<ReleaseCtxFn>(GetProcAddress(jab, "releaseJavaObject"));
+  if (!is_java || !get_ctx || !get_info || !get_child || !is_java(hwnd)) {
+    FreeLibrary(jab);
+    return false;
+  }
+  long vm_id = 0;
+  std::int64_t root_ctx = 0;
+  if (!get_ctx(hwnd, &vm_id, &root_ctx) || root_ctx == 0) {
+    FreeLibrary(jab);
+    return false;
+  }
+  JabInfo info{};
+  bool populated = false;
+  if (get_info(vm_id, root_ctx, &info)) {
+    const int child_cap = (std::min)(info.children_count, 64);
+    for (int i = 0; i < child_cap && *remaining > 0; ++i) {
+      const std::int64_t child_ctx = get_child(vm_id, root_ctx, i);
+      if (!child_ctx) continue;
+      JabInfo ci{};
+      if (get_info(vm_id, child_ctx, &ci)) {
+        ControlNode n;
+        n.name = ci.name;
+        n.bounds = {ci.x, ci.y, ci.width, ci.height};
+        n.pid = pid;
+        n.hwnd = reinterpret_cast<std::uint64_t>(hwnd);
+        n.role = ControlRole::Custom;
+        if (ContainsI(ci.role_en_us, L"button")) n.role = ControlRole::Button;
+        else if (ContainsI(ci.role_en_us, L"text")) n.role = ControlRole::Edit;
+        else if (ContainsI(ci.role_en_us, L"menu")) n.role = ControlRole::MenuItem;
+        n.id = Narrow(n.name);
+        if (RectValid(n.bounds) || !n.name.empty()) {
+          --(*remaining);
+          window_node->children.push_back(std::move(n));
+          populated = true;
+        }
+      }
+      if (release_ctx) release_ctx(vm_id, child_ctx);
+    }
+  }
+  if (release_ctx) release_ctx(vm_id, root_ctx);
+  FreeLibrary(jab);
+  return populated;
+}
+
+// Legacy Win32 MSAA / IAccessible read-only fallback when UIA yields 0 children.
+bool FallbackMsaaReadOnly(HWND hwnd, ControlNode* window_node, std::uint32_t pid,
+                          std::size_t* remaining) {
+  if (!hwnd || !window_node || !remaining || *remaining == 0) return false;
+  IAccessible* acc = nullptr;
+  if (FAILED(AccessibleObjectFromWindow(hwnd, OBJID_CLIENT, IID_IAccessible,
+                                        reinterpret_cast<void**>(&acc))) ||
+      !acc) {
+    return false;
+  }
+  LONG child_count = 0;
+  if (FAILED(acc->get_accChildCount(&child_count)) || child_count <= 0) {
+    acc->Release();
+    return false;
+  }
+  const LONG want = (std::min)(child_count, static_cast<LONG>((std::min)(*remaining, std::size_t(128))));
+  std::vector<VARIANT> children(static_cast<std::size_t>(want));
+  for (auto& v : children) VariantInit(&v);
+  LONG obtained = 0;
+  bool populated = false;
+  if (SUCCEEDED(AccessibleChildren(acc, 0, want, children.data(), &obtained)) && obtained > 0) {
+    for (LONG i = 0; i < obtained && *remaining > 0; ++i) {
+      ControlNode n;
+      n.pid = pid;
+      n.hwnd = reinterpret_cast<std::uint64_t>(hwnd);
+      if (children[i].vt == VT_DISPATCH && children[i].pdispVal) {
+        IAccessible* child_acc = nullptr;
+        if (SUCCEEDED(children[i].pdispVal->QueryInterface(
+                IID_IAccessible, reinterpret_cast<void**>(&child_acc))) &&
+            child_acc) {
+          VARIANT self_id{};
+          self_id.vt = VT_I4;
+          self_id.lVal = CHILDID_SELF;
+          BSTR bname = nullptr;
+          BSTR bval = nullptr;
+          if (SUCCEEDED(child_acc->get_accName(self_id, &bname)) && bname) {
+            n.name = BstrToW(bname);
+            SysFreeString(bname);
+          }
+          if (SUCCEEDED(child_acc->get_accValue(self_id, &bval)) && bval) {
+            n.value = BstrToW(bval);
+            SysFreeString(bval);
+          }
+          long lx = 0, ly = 0, lw = 0, lh = 0;
+          if (SUCCEEDED(child_acc->accLocation(&lx, &ly, &lw, &lh, self_id))) {
+            n.bounds = {lx, ly, lw, lh};
+          }
+          n.id = Narrow(n.name);
+          child_acc->Release();
+        }
+      } else if (children[i].vt == VT_I4) {
+        BSTR bname = nullptr;
+        if (SUCCEEDED(acc->get_accName(children[i], &bname)) && bname) {
+          n.name = BstrToW(bname);
+          SysFreeString(bname);
+        }
+        long lx = 0, ly = 0, lw = 0, lh = 0;
+        if (SUCCEEDED(acc->accLocation(&lx, &ly, &lw, &lh, children[i]))) {
+          n.bounds = {lx, ly, lw, lh};
+        }
+        n.id = Narrow(n.name);
+      }
+      if (RectValid(n.bounds) || !n.name.empty() || !n.value.empty()) {
+        --(*remaining);
+        window_node->children.push_back(std::move(n));
+        populated = true;
+      }
+    }
+  }
+  for (auto& v : children) VariantClear(&v);
+  acc->Release();
+  return populated;
 }
 
 BOOL CALLBACK EnumProc(HWND hwnd, LPARAM lp) {
@@ -328,33 +542,79 @@ std::vector<ControlNode> WindowPad(std::uint32_t pid) {
   return out;
 }
 
+std::string BuildSemanticSegment(const ControlNode& node, std::size_t sibling_index) {
+  const std::string role = RoleName(node.role);
+  std::string key;
+  if (!node.automation_id.empty()) {
+    key = SanitizePathToken(WideToUtf8(node.automation_id));
+  } else if (!node.name.empty()) {
+    key = SanitizePathToken(WideToUtf8(node.name));
+  } else if (!node.id.empty()) {
+    key = SanitizePathToken(node.id);
+  } else {
+    key = std::to_string(sibling_index);
+  }
+  return role + ":" + key + "#" + std::to_string(sibling_index);
+}
+
+void AssignSemanticPaths(std::vector<ControlNode>& roots, const std::string& prefix) {
+  for (std::size_t i = 0; i < roots.size(); ++i) {
+    const std::string seg = BuildSemanticSegment(roots[i], i);
+    roots[i].semantic_path = prefix.empty() ? seg : (prefix + "/" + seg);
+    if (!roots[i].children.empty()) {
+      AssignSemanticPaths(roots[i].children, roots[i].semantic_path);
+    }
+  }
+}
+
+bool IsChromiumWindowClass(const std::wstring& class_name) noexcept {
+  if (class_name.empty()) return false;
+  return ContainsI(class_name, L"chrome_widgetwin") || ContainsI(class_name, L"chromium") ||
+         ContainsI(class_name, L"electron") || ContainsI(class_name, L"cefbrowser") ||
+         ContainsI(class_name, L"mozillawindowclass");
+}
+
+bool IsJavaWindowClass(const std::wstring& class_name) noexcept {
+  if (class_name.empty()) return false;
+  return ContainsI(class_name, L"sunawtframe") || ContainsI(class_name, L"sunawtdialog") ||
+         ContainsI(class_name, L"sunawtcanvas") || ContainsI(class_name, L"javax.swing");
+}
+
+const ControlNode* ProcessPerception::FindByPath(const std::vector<ControlNode>& roots,
+                                                 const std::string& semantic_path) {
+  if (semantic_path.empty()) return nullptr;
+  std::vector<const ControlNode*> flat;
+  Flatten(roots, flat);
+  for (const ControlNode* n : flat) {
+    if (n->semantic_path == semantic_path) return n;
+  }
+  return nullptr;
+}
+
 PadGrants QueryPadGrants() noexcept {
   PadGrants g;
 #if defined(_WIN32)
   g.accessibility = true;
   g.screen_recording = false;
   g.pad = "uia";
-  g.detail = "Windows: UIA tree is the pad. No TCC.";
+  g.detail = "Windows: UIA batch-cached semantic tree (zero-pixel).";
 #elif defined(__APPLE__)
   g.accessibility = AXIsProcessTrusted();
-  g.screen_recording = CGPreflightScreenCaptureAccess();
+  g.screen_recording = false;
   g.pad = g.accessibility ? "ax" : "cgwindow";
   if (g.accessibility) {
     g.detail =
-        "macOS: AX tree (fine pad) + CopyElementAtPosition (OS finger). "
-        "AXPress tap. HID refused.";
+        "macOS: AX batch-read semantic tree (AXUIElementCopyMultipleAttributeValues, zero-pixel).";
   } else {
     g.detail =
-        "macOS: Accessibility off — coarse pad is CGWindow bounds (no Screen "
-        "Recording needed). Grant Accessibility on the host app (Terminal / "
-        "atlas_mct.app) in System Settings → Privacy & Security → Accessibility. "
-        "Screen Recording only fills titles + pixel-diff verify. Never HID.";
+        "macOS: Accessibility not granted (AXIsProcessTrusted() == false). "
+        "Grant Accessibility in System Settings -> Privacy & Security -> Accessibility. Zero-pixel.";
   }
 #else
   g.accessibility = false;
   g.screen_recording = false;
   g.pad = "memory";
-  g.detail = "Linux: no AT-SPI mutate. Memory inspect is the live path.";
+  g.detail = "Linux: AT-SPI2 / read-only process memory inspect (zero-pixel).";
 #endif
   return g;
 }
@@ -368,7 +628,6 @@ void RequestPadGrants() {
                                             &kCFTypeDictionaryValueCallBacks);
   (void)AXIsProcessTrustedWithOptions(opts);
   if (opts) CFRelease(opts);
-  (void)CGRequestScreenCaptureAccess();
   if (!AXIsProcessTrusted()) {
     CFURLRef url = CFURLCreateWithString(
         kCFAllocatorDefault,
@@ -750,24 +1009,59 @@ ControlRole AxRole(CFStringRef role) {
 
 bool FillAxNode(AXUIElementRef el, ControlNode* node, std::uint32_t pid, std::uint64_t hwnd) {
   if (!el || !node) return false;
-  CFTypeRef role = nullptr;
-  CFTypeRef title = nullptr;
-  CFTypeRef ident = nullptr;
-  CFTypeRef desc = nullptr;
-  CFTypeRef role_desc = nullptr;
-  CFTypeRef value = nullptr;
-  CFTypeRef pos = nullptr;
-  CFTypeRef size = nullptr;
-  CFTypeRef enabled = nullptr;
-  AXUIElementCopyAttributeValue(el, kAXRoleAttribute, &role);
-  AXUIElementCopyAttributeValue(el, kAXTitleAttribute, &title);
-  AXUIElementCopyAttributeValue(el, kAXIdentifierAttribute, &ident);
-  AXUIElementCopyAttributeValue(el, kAXDescriptionAttribute, &desc);
-  AXUIElementCopyAttributeValue(el, kAXRoleDescriptionAttribute, &role_desc);
-  AXUIElementCopyAttributeValue(el, kAXValueAttribute, &value);
-  AXUIElementCopyAttributeValue(el, kAXPositionAttribute, &pos);
-  AXUIElementCopyAttributeValue(el, kAXSizeAttribute, &size);
-  AXUIElementCopyAttributeValue(el, kAXEnabledAttribute, &enabled);
+  // Single Mach IPC batch fetch via AXUIElementCopyMultipleAttributeValues.
+  const CFStringRef raw_keys[] = {
+      kAXRoleAttribute,
+      kAXTitleAttribute,
+      kAXIdentifierAttribute,
+      kAXDescriptionAttribute,
+      kAXRoleDescriptionAttribute,
+      kAXValueAttribute,
+      kAXPositionAttribute,
+      kAXSizeAttribute,
+      kAXEnabledAttribute,
+  };
+  CFArrayRef keys = CFArrayCreate(
+      kCFAllocatorDefault,
+      reinterpret_cast<const void**>(const_cast<CFStringRef*>(raw_keys)),
+      9,
+      &kCFTypeArrayCallBacks);
+  CFArrayRef values = nullptr;
+  const AXError err =
+      keys ? AXUIElementCopyMultipleAttributeValues(
+                 el, keys, static_cast<AXCopyMultipleAttributeOptions>(0), &values)
+           : kAXErrorFailure;
+  if (keys) CFRelease(keys);
+  if (err != kAXErrorSuccess || !values || CFArrayGetCount(values) < 9) {
+    if (values) CFRelease(values);
+    return false;
+  }
+
+  auto attr_at = [&](CFIndex idx) -> CFTypeRef {
+    CFTypeRef v = CFArrayGetValueAtIndex(values, idx);
+    if (!v || v == kCFNull) return nullptr;
+    if (CFGetTypeID(v) == AXValueGetTypeID()) {
+      const AXValueType vt = AXValueGetType(static_cast<AXValueRef>(v));
+#if defined(kAXValueTypeAXError)
+      if (vt == kAXValueTypeAXError) return nullptr;
+#elif defined(kAXValueAXErrorType)
+      if (vt == static_cast<AXValueType>(kAXValueAXErrorType)) return nullptr;
+#else
+      if (static_cast<int>(vt) == 5) return nullptr;
+#endif
+    }
+    return v;
+  };
+
+  CFTypeRef role = attr_at(0);
+  CFTypeRef title = attr_at(1);
+  CFTypeRef ident = attr_at(2);
+  CFTypeRef desc = attr_at(3);
+  CFTypeRef role_desc = attr_at(4);
+  CFTypeRef value = attr_at(5);
+  CFTypeRef pos = attr_at(6);
+  CFTypeRef size = attr_at(7);
+  CFTypeRef enabled = attr_at(8);
 
   node->role = role && CFGetTypeID(role) == CFStringGetTypeID()
                    ? AxRole(static_cast<CFStringRef>(role))
@@ -778,6 +1072,7 @@ bool FillAxNode(AXUIElementRef el, ControlNode* node, std::uint32_t pid, std::ui
   const std::wstring rd = CfToWide(role_desc);
   std::wstring val;
   if (value && CFGetTypeID(value) == CFStringGetTypeID()) val = CfToWide(value);
+  node->value = val;
   if (!t.empty()) node->name = t;
   else if (!d.empty()) node->name = d;
   else if (!val.empty() && val.size() <= 80) node->name = val;
@@ -795,15 +1090,7 @@ bool FillAxNode(AXUIElementRef el, ControlNode* node, std::uint32_t pid, std::ui
   }
   const std::wstring& src = node->automation_id.empty() ? node->name : node->automation_id;
   node->id = WideToUtf8(src);
-  if (role) CFRelease(role);
-  if (title) CFRelease(title);
-  if (ident) CFRelease(ident);
-  if (desc) CFRelease(desc);
-  if (role_desc) CFRelease(role_desc);
-  if (value) CFRelease(value);
-  if (pos) CFRelease(pos);
-  if (size) CFRelease(size);
-  if (enabled) CFRelease(enabled);
+  CFRelease(values);
   return true;
 }
 
@@ -1040,6 +1327,7 @@ PerceptionSnapshot ProcessPerception::SnapshotPid(std::uint32_t pid) {
           "Memory inspect is separate (SIP may block task_for_pid). Run: grant";
     }
   }
+  AssignSemanticPaths(snap.controls);
   return snap;
 #else
   PerceptionSnapshot snap;
@@ -1084,43 +1372,71 @@ PerceptionSnapshot ProcessPerception::SnapshotPid(std::uint32_t pid) {
   HRESULT hr = CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
                                 IID_IUIAutomation, reinterpret_cast<void**>(&uia));
   if (FAILED(hr) || !uia) {
-    snap.detail = "CoCreateInstance(CUIAutomation) failed — vision/memory fallback";
+    snap.detail = "CoCreateInstance(CUIAutomation) failed — memory fallback";
     return snap;
   }
+
+  // Single reusable batch cache request: ControlView + 6 core properties + Mode_None (zero proxies).
+  IUIAutomationCacheRequest* cache_req = CreateBatchCacheRequest(uia, /*pure_read=*/true);
+  IUIAutomationCondition* ctrl_cond = nullptr;
+  uia->get_ControlViewCondition(&ctrl_cond);
 
   std::size_t remaining = ProcessPerception::kMaxTreeNodes;
   for (const auto& w : wins) {
     if (remaining == 0) break;
+    HWND hwnd = reinterpret_cast<HWND>(static_cast<uintptr_t>(w.hwnd));
     IUIAutomationElement* root = nullptr;
-    hr = uia->ElementFromHandle(reinterpret_cast<HWND>(static_cast<uintptr_t>(w.hwnd)),
-                                &root);
+    hr = uia->ElementFromHandle(hwnd, &root);
     if (FAILED(hr) || !root) continue;
+
     ControlNode window_node;
-    if (!ElementOf(root, &window_node, pid, w.hwnd)) {
-      root->Release();
-      continue;
+    auto pull_cached = [&](IUIAutomationElement* el) -> bool {
+      window_node = ControlNode{};
+      if (!cache_req) return false;
+      IUIAutomationElement* cached = nullptr;
+      if (FAILED(el->BuildUpdatedCache(cache_req, &cached)) || !cached) return false;
+      const bool ok = CachedElementOf(cached, &window_node, pid, w.hwnd);
+      if (ok) {
+        WalkCached(cached, 0, &window_node, pid, w.hwnd, &remaining);
+      }
+      cached->Release();
+      if (ok && window_node.children.empty() && ctrl_cond) {
+        IUIAutomationElementArray* arr = nullptr;
+        if (SUCCEEDED(el->FindAllBuildCache(TreeScope_Subtree, ctrl_cond, cache_req, &arr)) && arr) {
+          FlattenCachedArray(arr, &window_node, pid, w.hwnd, &remaining);
+          arr->Release();
+        }
+      }
+      return ok;
+    };
+
+    bool usable = pull_cached(root);
+    // Lazy accessibility tree wakeup for Chromium / Electron or empty UIA shells.
+    if (usable && window_node.children.empty() &&
+        (IsChromiumWindowClass(w.class_name) || window_node.role == ControlRole::Window)) {
+      WakeLazyAccessibilityTree(hwnd);
+      pull_cached(root);
     }
-    IUIAutomationTreeWalker* walker = nullptr;
-    hr = uia->get_ControlViewWalker(&walker);
-    if (SUCCEEDED(hr) && walker) {
-      Walk(walker, root, 0, &window_node, pid, w.hwnd, &remaining);
-      walker->Release();
-    } else {
-      IUIAutomationCondition* true_cond = nullptr;
-      uia->CreateTrueCondition(&true_cond);
-      IUIAutomationElementArray* arr = nullptr;
-      root->FindAll(TreeScope_Subtree, true_cond, &arr);
-      if (true_cond) true_cond->Release();
-      FlattenFindAll(arr, &window_node, pid, w.hwnd, remaining);
-      if (arr) arr->Release();
+    // Optional read-only Java Access Bridge adapter for Swing / AWT windows.
+    if (usable && window_node.children.empty() && IsJavaWindowClass(w.class_name)) {
+      TryJavaAccessBridgeReadOnly(hwnd, &window_node, pid, &remaining);
     }
-    snap.controls.push_back(std::move(window_node));
+    // Legacy Win32 MSAA / IAccessible read-only fallback when UIA still returns 0 children.
+    if (usable && window_node.children.empty()) {
+      FallbackMsaaReadOnly(hwnd, &window_node, pid, &remaining);
+    }
+    if (usable) {
+      snap.controls.push_back(std::move(window_node));
+    }
     root->Release();
   }
+  if (ctrl_cond) ctrl_cond->Release();
+  if (cache_req) cache_req->Release();
   uia->Release();
+  AssignSemanticPaths(snap.controls);
   if (!snap.controls.empty()) {
     snap.mode = PerceptionMode::Uia;
-    snap.detail = "UIA snapshot ok (per-pid ControlViewWalker)";
+    snap.detail = "UIA batch-cached snapshot ok (BuildUpdatedCache + ControlView + Mode_None)";
   }
   return snap;
 #endif

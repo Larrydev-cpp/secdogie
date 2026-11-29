@@ -20,6 +20,7 @@ enum class PrivilegeCode {
   AccessDenied,
   DeniedProtected,
   DeniedEscalate,
+  InputBlocked,
   Failed,
 };
 
@@ -38,6 +39,7 @@ inline const char* PrivilegeCodeName(PrivilegeCode c) noexcept {
     case PrivilegeCode::AccessDenied: return "access-denied";
     case PrivilegeCode::DeniedProtected: return "denied-protected";
     case PrivilegeCode::DeniedEscalate: return "denied-escalate";
+    case PrivilegeCode::InputBlocked: return "input_blocked";
     case PrivilegeCode::Failed: return "failed";
   }
   return "failed";

@@ -1,6 +1,7 @@
 """Unit tests for Module 5: Desktop Harness Closed-Loop (3-Tier Perception, Pre-check/Act/Post-verify, Rollback, 152B UI Macros)."""
 from __future__ import annotations
 
+import pytest
 from secdogie_agent import atlas
 from secdogie_agent.desktop_harness import (
     DISPATCH_AX_API,
@@ -15,9 +16,17 @@ from secdogie_agent.desktop_harness import (
     gate2_six_digit_code,
     native_ax_backend_name,
 )
-from secdogie_citadel.action_gate import GateContext, IntentContract, PlannedAction
-from secdogie_citadel.authz import action_hash, create_authorization
-from secdogie_identity import Allowlist, Identity
+
+
+def _citadel_types():
+    action_gate = pytest.importorskip("secdogie_citadel.action_gate")
+    return action_gate.GateContext, action_gate.IntentContract, action_gate.PlannedAction
+
+
+def _identity_and_authz():
+    authz = pytest.importorskip("secdogie_citadel.authz")
+    ident = pytest.importorskip("secdogie_identity")
+    return authz.action_hash, authz.create_authorization, ident.Allowlist, ident.Identity
 
 
 def _tok(
@@ -101,6 +110,7 @@ def test_three_tier_perception_priority_and_ppl_kernel_hard_refusal():
 
 
 def test_cli_mcp_direct_interface_skips_mouse_click_simulation():
+    _, IntentContract, PlannedAction = _citadel_types()
     harness = DesktopHarness(platform_name="Linux")
     called = {"cli": 0, "ax": 0}
     harness.register_cli_mcp("notes.save", lambda args: (called.__setitem__("cli", called["cli"] + 1) or "saved-via-cli"))
@@ -133,6 +143,8 @@ def test_cli_mcp_direct_interface_skips_mouse_click_simulation():
 
 
 def test_irreversible_write_requires_gate2_phone_ed25519_signature_and_6digit_code():
+    GateContext, IntentContract, PlannedAction = _citadel_types()
+    action_hash, create_authorization, Allowlist, Identity = _identity_and_authz()
     harness = DesktopHarness(platform_name="Windows")
     operator = Identity.generate()
     node = Identity.generate()
@@ -210,6 +222,7 @@ def test_irreversible_write_requires_gate2_phone_ed25519_signature_and_6digit_co
 
 
 def test_post_verify_failure_triggers_automatic_rollback_and_abort():
+    _, IntentContract, PlannedAction = _citadel_types()
     harness = DesktopHarness(platform_name="macOS")
     rollback_calls = []
 
@@ -267,6 +280,7 @@ def test_post_verify_failure_triggers_automatic_rollback_and_abort():
 
 
 def test_ui_macro_precipitation_into_152_byte_concrete_trace_and_direct_hit():
+    _, IntentContract, PlannedAction = _citadel_types()
     harness = DesktopHarness(platform_name="Windows", precipitate_threshold=2)
     invoked_selectors: list[atlas.Selector] = []
 
@@ -318,3 +332,322 @@ def test_ui_macro_precipitation_into_152_byte_concrete_trace_and_direct_hit():
     assert invoked_selectors[-1] == sel
     assert harness.status_summary()["precipitatedMacros"] == 1
     assert harness.status_summary()["macroDirectHits"] == 1
+
+
+def test_binary_ipc_codec_and_resident_unix_socket_roundtrip(tmp_path):
+    import os
+    import socket
+    import struct
+    import threading
+
+    from secdogie_agent.desktop_harness import (
+        IPC_HEADER_BYTES,
+        IPC_HEADER_FMT,
+        IPC_MSG_FIND_PATH_REQ,
+        IPC_MSG_FIND_PATH_RESP,
+        IPC_MSG_INVOKE_REQ,
+        IPC_MSG_INVOKE_RESP,
+        IPC_MSG_PING,
+        IPC_MSG_PONG,
+        IPC_MSG_SNAPSHOT_REQ,
+        IPC_MSG_SNAPSHOT_RESP,
+        IPC_OP_INVOKE,
+        AtlasIpcClient,
+        InputBlockedError,
+        ShadowNode,
+        ShadowSnapshot,
+        ShadowTreeView,
+        decode_find_path_resp,
+        decode_invoke_resp,
+        decode_ipc_frame,
+        decode_snapshot_resp,
+        encode_find_path_req,
+        encode_invoke_req,
+        encode_ipc_frame,
+        encode_snapshot_resp,
+        pack_shadow_node,
+    )
+
+    node = ShadowNode(
+        role="button",
+        name="Export PDF",
+        automation_id="BTN_EXPORT_PDF",
+        value="ready",
+        semantic_path="Window:CAD#0/ToolBar:Top#0/Button:BTN_EXPORT_PDF#0",
+        bounds=atlas.Rect(12, 24, 96, 28),
+        pid=4242,
+        hwnd=0xABCD,
+        enabled=True,
+    )
+    snap = ShadowSnapshot(
+        version=7,
+        pid=4242,
+        is_delta=False,
+        focused_path=node.semantic_path,
+        nodes=(node,),
+    )
+
+    # Pure codec round-trip (works on all OSes including Windows)
+    wire = encode_ipc_frame(IPC_MSG_SNAPSHOT_RESP, encode_snapshot_resp(snap), req_id=99)
+    mtype, rid, payload = decode_ipc_frame(wire)
+    assert mtype == IPC_MSG_SNAPSHOT_RESP and rid == 99
+    decoded = decode_snapshot_resp(payload)
+    assert decoded.version == 7 and decoded.pid == 4242 and decoded.is_delta is False
+    assert decoded.focused_path == node.semantic_path
+    assert len(decoded.nodes) == 1 and decoded.nodes[0] == node
+
+    # FindPath & Invoke payload codecs
+    fp_req = encode_find_path_req(node.semantic_path)
+    assert node.semantic_path.encode() in fp_req
+    found_node = decode_find_path_resp(b"\x01" + pack_shadow_node(node))
+    assert found_node == node
+    assert decode_find_path_resp(b"\x00") is None
+
+    inv_req = encode_invoke_req(IPC_OP_INVOKE, node.semantic_path, pid=4242, value="v1")
+    assert node.semantic_path.encode() in inv_req
+    inv_blocked_payload = struct.pack("<BBBH", 13, 1, 0, len(b"UIPI blocked")) + b"UIPI blocked"
+    inv_decoded = decode_invoke_resp(inv_blocked_payload)
+    assert inv_decoded["input_blocked"] is True and inv_decoded["ok"] is False
+
+    # Live resident Unix Domain Socket round-trip on POSIX (Linux / macOS)
+    if hasattr(socket, "AF_UNIX") and os.name != "nt":
+        sock_path = str(tmp_path / "atlas_test.sock")
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(sock_path)
+        srv.listen(4)
+        stop = threading.Event()
+
+        def serve():
+            srv.settimeout(0.2)
+            while not stop.is_set():
+                try:
+                    conn, _ = srv.accept()
+                except TimeoutError:
+                    continue
+                except OSError:
+                    break
+                with conn:
+                    hdr = conn.recv(IPC_HEADER_BYTES)
+                    if len(hdr) < IPC_HEADER_BYTES:
+                        continue
+                    _, _, mt, rq, pl = struct.unpack_from(IPC_HEADER_FMT, hdr, 0)
+                    _ = conn.recv(pl) if pl else b""
+                    if mt == IPC_MSG_PING:
+                        conn.sendall(encode_ipc_frame(IPC_MSG_PONG, b"atlas-shadow-v1", req_id=rq))
+                    elif mt == IPC_MSG_SNAPSHOT_REQ:
+                        conn.sendall(encode_ipc_frame(IPC_MSG_SNAPSHOT_RESP, encode_snapshot_resp(snap), req_id=rq))
+                    elif mt == IPC_MSG_FIND_PATH_REQ:
+                        conn.sendall(encode_ipc_frame(IPC_MSG_FIND_PATH_RESP, b"\x01" + pack_shadow_node(node), req_id=rq))
+                    elif mt == IPC_MSG_INVOKE_REQ:
+                        conn.sendall(encode_ipc_frame(IPC_MSG_INVOKE_RESP, inv_blocked_payload, req_id=rq))
+
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        try:
+            client = AtlasIpcClient(sock_path, timeout_s=1.0)
+            assert client.ping() == "atlas-shadow-v1"
+            live_snap = client.fetch_snapshot(pid=4242, since_version=0)
+            assert live_snap.version == 7 and live_snap.nodes[0].automation_id == "BTN_EXPORT_PDF"
+            view = ShadowTreeView()
+            view.apply_snapshot(live_snap)
+            assert view.find_by_path(node.semantic_path) == node
+            assert client.find_by_path(node.semantic_path) == node
+            with pytest.raises(InputBlockedError):
+                client.invoke(IPC_OP_INVOKE, node.semantic_path, pid=4242)
+        finally:
+            stop.set()
+            srv.close()
+            t.join(timeout=2.0)
+
+
+def test_zero_pixel_red_line_static_scan_across_native_atlas_and_agent():
+    """Absolute zero-pixel red line: forbid GDI/DXGI/WGC/ScreenCaptureKit pixel APIs
+    across native/atlas/ and agent/secdogie_agent/, plus CGWindowListCreateImage in
+    native/atlas/ and the desktop harness modules."""
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    atlas_root = repo_root / "native" / "atlas"
+    agent_pkg = repo_root / "agent" / "secdogie_agent"
+
+    forbidden_universal = (
+        "BitBlt",
+        "GetDIBits",
+        "PrintWindow",
+        "CreateCompatibleBitmap",
+        "IDXGIOutputDuplication",
+        "GraphicsCapture",
+        "Windows.Graphics.Capture",
+        "ScreenCaptureKit",
+    )
+    forbidden_atlas_extra = ("CGWindowListCreateImage", "CGRequestScreenCaptureAccess")
+
+    # 1. Scan ALL C++ headers and sources under native/atlas/{include,src}
+    atlas_files = list((atlas_root / "include").glob("*.h")) + list((atlas_root / "src").glob("*.cpp"))
+    assert len(atlas_files) >= 15
+    for fpath in atlas_files:
+        src = fpath.read_text(encoding="utf-8")
+        for tok in forbidden_universal + forbidden_atlas_extra:
+            assert tok not in src, f"Forbidden pixel API {tok!r} found in {fpath}"
+
+    # 2. Scan ALL Python sources under agent/secdogie_agent/
+    py_files = list(agent_pkg.rglob("*.py"))
+    assert len(py_files) >= 10
+    for fpath in py_files:
+        src = fpath.read_text(encoding="utf-8")
+        for tok in forbidden_universal:
+            assert tok not in src, f"Forbidden pixel API {tok!r} found in {fpath}"
+
+    # 3. Strict zero-pixel scan on desktop_harness.py, atlas.py, and atlas_bridge.py
+    for name in ("desktop_harness.py", "atlas.py", "atlas_bridge.py"):
+        src = (agent_pkg / name).read_text(encoding="utf-8")
+        for tok in forbidden_atlas_extra + ("ImageGrab", "pyautogui"):
+            assert tok not in src, f"Forbidden capture token {tok!r} found in {name}"
+
+
+def test_input_blocked_surfaces_explicit_error_and_never_fakes_success():
+    _, IntentContract, PlannedAction = _citadel_types()
+    from secdogie_agent.desktop_harness import InputBlockedError
+
+    harness = DesktopHarness(platform_name="Windows")
+    act = PlannedAction(
+        kind="click",
+        target_id="btn:elevated_ok",
+        target_name="OK",
+        expected_observation="dialog closed",
+        intent=IntentContract(purpose="confirm_dialog", rollback="reopen dialog"),
+    )
+
+    # 1. Raising InputBlockedError (e.g. UIPI / AXIsProcessTrusted() == False)
+    def uipi_blocked(_sel):
+        raise InputBlockedError("SendInput blocked by UIPI boundary")
+
+    res_exc = harness.execute_write(
+        act,
+        app_id="sysdialog",
+        intent_key="confirm_ok",
+        selector=atlas.Selector(automation_id="BTN_OK", name="OK", role="button"),
+        ax_invoke_fn=uipi_blocked,
+    )
+    assert res_exc.ok is False
+    assert res_exc.status == "input_blocked"
+    assert res_exc.input_blocked is True
+    assert "UIPI" in res_exc.reason
+    assert len(harness.macros) == 0
+
+    # 2. Dict payload {"input_blocked": True} also never fakes success
+    res_dict = harness.execute_write(
+        act,
+        app_id="macapp",
+        intent_key="confirm_ok",
+        selector=atlas.Selector(automation_id="BTN_OK", name="OK", role="button"),
+        ax_invoke_fn=lambda _sel: {"ok": False, "input_blocked": True, "detail": "AXIsProcessTrusted() == false"},
+    )
+    assert res_dict.ok is False
+    assert res_dict.status == "input_blocked"
+    assert res_dict.input_blocked is True
+    assert harness.status_summary()["inputBlockedCount"] == 2
+
+
+def test_shadow_tree_o1_macro_direct_hit_stale_path_refresh_and_under_10ms_latency():
+    import time
+
+    _, IntentContract, PlannedAction = _citadel_types()
+    from secdogie_agent.desktop_harness import ShadowNode, ShadowTreeView
+
+    shadow = ShadowTreeView()
+    path_v1 = "Window:CAD#0/ToolBar:Top#0/Button:ID_ZOOM#0"
+    btn_v1 = ShadowNode(
+        role="button",
+        name="Zoom Extents",
+        automation_id="ID_ZOOM",
+        value="",
+        semantic_path=path_v1,
+        bounds=atlas.Rect(10, 10, 90, 26),
+        pid=9001,
+    )
+    status_node = ShadowNode(
+        role="text",
+        name="Zoomed",
+        automation_id="TXT_STATUS",
+        value="zoomed",
+        semantic_path="Window:CAD#0/Text:TXT_STATUS#1",
+        bounds=atlas.Rect(10, 500, 200, 20),
+        pid=9001,
+    )
+    shadow.upsert(btn_v1)
+    shadow.upsert(status_node)
+
+    harness = DesktopHarness(platform_name="Windows", precipitate_threshold=1, shadow_tree=shadow)
+    act = PlannedAction(
+        kind="click",
+        target_id="cad:zoom",
+        target_name="Zoom Extents",
+        expected_observation="viewport shows Zoomed status",
+        intent=IntentContract(purpose="zoom_extents", rollback="zoom previous"),
+    )
+    sel = atlas.Selector(automation_id="ID_ZOOM", name="Zoom Extents", role="button")
+    verify = PostVerifySpec(expected_text_contains="Zoomed")
+
+    # 1. Warmup precipitates 152B UIMacroRecord with deterministic locating chain
+    r1 = harness.execute_write(
+        act, app_id="cad", intent_key="zoom_extents", selector=sel,
+        ax_invoke_fn=lambda _s: "UIA InvokePattern::Invoke",
+        post_verify=verify,
+    )
+    assert r1.ok is True and r1.precipitated_macro_id != ""
+    macro = harness.macros.lookup(app_id="cad", intent_key="zoom_extents")
+    assert macro is not None and len(macro.trace_bytes) == 152
+    assert macro.semantic_path == path_v1 and macro.control_type == "button" and len(macro.name_digest) == 12
+
+    # 2. Hot O(1) ShadowTreeView path direct hit — end-to-end local latency MUST be < 10ms!
+    import statistics
+
+    samples_ms: list[float] = []
+    r2 = r1
+    for _ in range(10):
+        t0 = time.perf_counter()
+        r2 = harness.execute_write(
+            act, app_id="cad", intent_key="zoom_extents", selector=None,
+            ax_invoke_fn=lambda _s: "UIA InvokePattern::Invoke",
+            post_verify=verify,
+        )
+        samples_ms.append((time.perf_counter() - t0) * 1000.0)
+    median_ms = statistics.median(samples_ms)
+    assert r2.ok is True
+    assert r2.dispatch_mode == DISPATCH_UI_MACRO
+    assert r2.path_cache_hit is True and r2.path_refreshed is False
+    assert r2.resolved_path == path_v1
+    assert median_ms < 10.0, f"O(1) ShadowTree + UIMacroCache median write took {median_ms:.2f}ms (>= 10ms)"
+
+    # 3. Relocate control in ShadowTree (cached path becomes stale) -> auto-fallback & refresh!
+    path_v2 = "Window:CAD#0/Ribbon:Home#1/Button:ID_ZOOM#0"
+    shadow.remove_path(path_v1)
+    shadow.upsert(
+        ShadowNode(
+            role="button",
+            name="Zoom Extents",
+            automation_id="ID_ZOOM",
+            semantic_path=path_v2,
+            bounds=atlas.Rect(40, 12, 90, 26),
+            pid=9001,
+        )
+    )
+    r3 = harness.execute_write(
+        act, app_id="cad", intent_key="zoom_extents", selector=None,
+        ax_invoke_fn=lambda _s: "UIA InvokePattern::Invoke",
+        post_verify=verify,
+    )
+    assert r3.ok is True
+    assert r3.path_cache_hit is False and r3.path_refreshed is True
+    assert r3.resolved_path == path_v2
+    assert harness.macros.lookup(app_id="cad", intent_key="zoom_extents").semantic_path == path_v2
+
+    # 4. Subsequent invocation hits the refreshed path_v2 directly in O(1)!
+    r4 = harness.execute_write(
+        act, app_id="cad", intent_key="zoom_extents", selector=None,
+        ax_invoke_fn=lambda _s: "UIA InvokePattern::Invoke",
+        post_verify=verify,
+    )
+    assert r4.ok is True and r4.path_cache_hit is True and r4.resolved_path == path_v2
+

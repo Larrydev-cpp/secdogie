@@ -34,6 +34,8 @@ jobs:
         include:
           - dir: agent
             extras: "[reflex]"  # so the reflex layer's numpy-backed tests run
+            needs_identity: true   # so desktop harness Gate 2 Ed25519 tests run (not skip)
+            needs_citadel: true    # so desktop harness action_gate & 152B macro tests run (not skip)
           - dir: identity   # DID signing (@Larryx); pynacl comes as a hard dep
           - dir: citadel    # signed event journal + DAG goal tree
             needs_identity: true
