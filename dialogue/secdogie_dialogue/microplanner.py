@@ -895,6 +895,105 @@ class MicroPlanner:
             return "I didn't quite catch what you need yet—would you like an explanation, or should I perform a specific action?"
         return "我还没完全听出你想要哪一步——是想让我查资料解答，还是直接帮你处理某件事？"
 
+    def ask_unknown_shorthand(self, token: str, *, lang: str = "zh") -> str:
+        """Offline Layer 2 prompt: ask the user once what an unknown abbreviation/slang means."""
+        tok = (token or "").strip()
+        if lang == "en":
+            return f"What does “{tok}” mean? Tell me once and I'll remember it."
+        return f"「{tok}」是什么意思？告诉我一次我就记住了。"
+
+    def confirm_learned_shorthand(
+        self,
+        token: str,
+        expansion: str,
+        *,
+        source: str = "person",
+        extra_reply: str = "",
+        lang: str = "zh",
+    ) -> str:
+        """Confirm that a newly learned abbreviation/slang has been persisted locally."""
+        tok = (token or "").strip()
+        exp = (expansion or "").strip()
+        if lang == "en":
+            base = (
+                f"Looked it up and remembered it: “{tok}” means “{exp}”."
+                if source == "web"
+                else f"Got it — I'll remember that “{tok}” means “{exp}” from now on."
+            )
+        else:
+            base = (
+                f"我查了一下并记住了：「{tok}」是「{exp}」的意思。"
+                if source == "web"
+                else f"好，我记住「{tok}」是「{exp}」的意思了，以后直接就能听懂。"
+            )
+        if extra_reply:
+            return f"{base}\n\n{extra_reply}"
+        return base
+
+    def explain_previous_turn(
+        self,
+        last_reply: str,
+        *,
+        last_user_text: str = "",
+        lang: str = "zh",
+    ) -> str:
+        """Respond to ``("ACT", "SEM:CLARIFY")`` (e.g. WDYM / WTH) by clarifying the previous turn."""
+        prev = (last_reply or "").strip()
+        prev_u = (last_user_text or "").strip()
+        if prev:
+            snippet = prev[:220] + ("…" if len(prev) > 220 else "")
+            if lang == "en":
+                lead = f"About “{prev_u}” — what I meant was: " if prev_u else "What I meant was: "
+                return f"{lead}{snippet} Let me know which part you'd like me to explain in more detail."
+            lead = f"刚才针对「{prev_u}」，我的意思是：" if prev_u else "刚才我的意思是："
+            return f"{lead}{snippet} 如果哪一步不够清楚，告诉我你想展开哪部分细节。"
+        if lang == "en":
+            return "I haven't said anything to unpack yet — tell me which message or term you'd like me to explain."
+        return "前面还没有需要展开的上一句——你想让我解释哪段内容，还是查某个词的意思？"
+
+    def respond_discourse_intent(
+        self,
+        intent: str,
+        *,
+        last_reply: str = "",
+        last_user_text: str = "",
+        active_goal: str = "",
+        lang: str = "zh",
+    ) -> str:
+        """Compose a direct natural reply for cold-start or learned slang discourse acts."""
+        goal = (active_goal or "").strip()
+        if intent == "clarify":
+            return self.explain_previous_turn(last_reply, last_user_text=last_user_text, lang=lang)
+        if intent == "uncertain":
+            if lang == "en":
+                if goal:
+                    return f"No problem — for “{goal}”, I can compare two simple options for you, or pause until you decide."
+                return "No problem — tell me roughly what you're aiming for, and I can suggest two simple next steps."
+            if goal:
+                return f"没关系，不用马上定。针对「{goal}」，我可以先给你列两个简单选项对比，或者先放着等你决定。"
+            return "没关系，不用急着定。大概说说你想达到什么效果，我可以先给你两个简单方案挑。"
+        if intent == "confirm":
+            if lang == "en":
+                if goal:
+                    return f"Confirmed — moving ahead with “{goal}”."
+                return "Got it! Tell me the specific task or step you'd like me to run next."
+            if goal:
+                return f"收到，已确认继续推进「{goal}」。"
+            return "收到！接下来你想让我先推进哪一件具体的事？"
+        if intent == "cancel":
+            if lang == "en":
+                if goal:
+                    return f"Okay, I've cancelled and parked “{goal}”. Say the word anytime if you want to pick it back up."
+                return "Okay, cancelled for now. Let me know whenever you need something else."
+            if goal:
+                return f"好，「{goal}」先取消并挂起了，什么时候想继续随时叫我。"
+            return "好，先不做了，有需要随时叫我。"
+        if intent == "praise":
+            if lang == "en":
+                return "Glad that helped! Let me know what you'd like to tackle next."
+            return "不客气！接下来还有什么想一起处理的直接说。"
+        return self.compose_talk("", kind="chat", lang=lang)
+
 
 def resolve_clarify_choice(qid: str, label: str) -> str:
     """Map a MicroPlanner natural clarify button label back to its canonical cortex answer ID."""

@@ -323,6 +323,71 @@ def search_web_summary(
     return _fetch_duckduckgo(query, lang, timeout, fetch)
 
 
+_EXPANSION_PATTERNS = (
+    re.compile(r'(?:stands?\s+for|short\s+for|abbreviation\s+(?:of|for)|acronym\s+(?:of|for)|means?)\s+["\'“‘]?([^"\'”’.;!?()]{2,64})', re.IGNORECASE),
+    re.compile(r'(?:是|指|意为|意思是|代表)\s*[「『"“]([^」』"”]{2,40})[」』"”]'),
+    re.compile(r'[「『"“]([^」』"”]{2,40})[」』"”]\s*(?:的缩写|的简称|拼音首字母)'),
+)
+
+
+def _extract_expansion_phrase(token: str, summary: str) -> str:
+    """Pull a concise expansion phrase (e.g. 'what do you mean', '笑死我了') from a web definition."""
+    text = _trim_summary(summary, max_chars=240)
+    if not text:
+        return ""
+    tok_low = (token or "").strip().lower()
+    for pat in _EXPANSION_PATTERNS:
+        m = pat.search(text)
+        if m:
+            cand = m.group(1).strip(" \t\r\n.,;:!?\"'“”‘’()（）[]【】")
+            if cand and cand.lower() != tok_low:
+                return cand[:64]
+    # Fallback: first clean clause
+    for sep in ("。", ".", "；", ";", "—", " - "):
+        idx = text.find(sep)
+        if 4 <= idx <= 72:
+            cand = text[:idx].strip()
+            if cand and cand.lower() != tok_low:
+                return cand
+    return text[:64].strip()
+
+
+def lookup_shorthand_meaning(
+    token: str,
+    *,
+    lang: str = "zh",
+    timeout: float = 3.5,
+    fetcher: Fetcher | None = None,
+) -> tuple[str, str, str] | None:
+    """Zero-API-key online lookup for an unknown abbreviation/slang token (``"<token> meaning"``).
+
+    Returns ``(expansion_phrase, summary_text, source_label)`` or ``None`` if offline / unfound.
+    """
+    tok = (token or "").strip()
+    if not tok:
+        return None
+    fetch = fetcher or _default_fetch
+    query = f"{tok} meaning"
+
+    # 1. DuckDuckGo Instant Answer (fast structured definition for English & internet slang)
+    hit = _fetch_duckduckgo(query, lang, timeout, fetch)
+    if hit is not None and hit.summary:
+        exp = _extract_expansion_phrase(tok, hit.summary)
+        if exp:
+            return exp, hit.summary, hit.source
+
+    # 2. Wikipedia (try user's language, then English for ASCII acronyms)
+    langs = [lang] if lang == "en" else ["zh", "en"]
+    for wl in langs:
+        for cand_q in (tok, f"{tok} slang"):
+            hit = _fetch_wikipedia(cand_q, wl, timeout, fetch)
+            if hit is not None and hit.summary:
+                exp = _extract_expansion_phrase(tok, hit.summary)
+                if exp:
+                    return exp, hit.summary, hit.source
+    return None
+
+
 def answer_without_key(
     text: str,
     *,
@@ -361,5 +426,6 @@ __all__ = [
     "WebSnippet",
     "answer_without_key",
     "extract_query",
+    "lookup_shorthand_meaning",
     "search_web_summary",
 ]

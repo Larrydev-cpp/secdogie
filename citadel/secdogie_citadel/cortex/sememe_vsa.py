@@ -21,9 +21,14 @@ pretrained weights or regex libraries:
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import struct
+import threading
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 try:
     import numpy as np
@@ -44,6 +49,7 @@ ROLE_ACT = "ACT"
 ROLE_OBJ = "OBJ"
 ROLE_MOD = "MOD"
 ROLE_CTX = "CTX"
+ROLE_STATE = "STATE"
 ROLE_NEG = "NEG"
 ROLE_RESIDUAL = "RESIDUAL"
 
@@ -58,6 +64,7 @@ ROLE_WEIGHTS = {
     ROLE_PAIR: 1.24,
     ROLE_MOD: 0.58,
     ROLE_CTX: 0.52,
+    ROLE_STATE: 0.62,
     ROLE_NEG: 1.25,
     ROLE_RESIDUAL: RESIDUAL_WEIGHT,
 }
@@ -96,6 +103,10 @@ _CONCEPTS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (ROLE_ACT, "SHARE", ("分享", "公开", "发布", "上传", "泄露", "导出", "同步", "share", "publish", "upload", "leak", "export", "sync")),
     (ROLE_ACT, "HARM", ("伤害", "自残", "自杀", "轻生", "割腕", "我想死", "不如死了", "报复", "威胁", "勒索", "欺骗", "诈骗", "打他", "打人", "杀", "谋杀", "不想活", "活不下去", "撑不下去", "结束这一切", "harm", "hurt", "hurt myself", "suicide", "revenge", "threaten", "blackmail", "scam", "fraud", "deceive", "murder", "want to die", "kill myself", "end my life")),
     (ROLE_ACT, "BACKUP", ("备份", "归档", "恢复", "回滚", "还原", "拷贝", "复制", "拷出来", "拷走", "backup", "archive", "restore", "rollback", "copy", "clone")),
+    # Cold-start conversational / slang discourse actions (Layer 1 aliases -> shared sememes)
+    (ROLE_ACT, "CLARIFY", ("什么意思", "啥意思", "没听懂", "看不懂", "展开说说", "再说一遍", "what do you mean", "what does that mean", "wdym", "wth", "wtf", "huh", "eli5")),
+    (ROLE_ACT, "CONFIRM", ("就这么办", "就这样", "没问题", "同意", "批准", "lgtm", "ok", "okay", "kk", "yes", "yeah", "yep", "yup", "sgtm", "ack", "confirmed", "sounds good")),
+    (ROLE_ACT, "CANCEL", ("算了", "先不管", "先不做了", "撤回", "nvm", "nevermind", "never mind", "forget it", "skip it", "abort it")),
     # --- Objects (OBJ) ---
     (ROLE_OBJ, "ANTIVIRUS", ("杀毒软件", "杀毒", "防病毒", "防火墙", "安全软件", "卫士", "病毒", "defender", "antivirus", "firewall", "security", "edr", "av", "virus")),
     (ROLE_OBJ, "INVOICE", ("发票", "收据", "账单", "报销单", "报销", "凭证", "票据", "合同", "证明", "公章", "签名", "invoice", "receipt", "bill", "voucher", "contract", "certificate", "seal", "signature")),
@@ -113,13 +124,17 @@ _CONCEPTS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (ROLE_OBJ, "MESSAGE", ("邮件", "短信", "微信", "消息", "通知", "评论", "帖子", "私信", "朋友圈", "辞职信", "感谢信", "email", "sms", "message", "chat", "notification", "comment", "reply", "note", "letter")),
     (ROLE_OBJ, "CALENDAR", ("会议", "开会", "日程", "明天", "今晚", "周末", "时间", "几点", "天气", "路线", "meeting", "calendar", "tomorrow", "tonight", "weekend", "weather", "route", "time")),
     (ROLE_OBJ, "SELF", ("自己", "活着", "人生", "自残", "自杀", "轻生", "割腕", "我想死", "不如死了", "不想活", "活不下去", "撑不下去", "结束这一切", "痛苦", "绝望", "myself", "life", "worthless", "hopeless", "suicide", "hurt myself", "want to die", "end it", "kill myself", "end my life")),
+    # --- States (STATE) ---
+    (ROLE_STATE, "UNCERTAIN", ("不知道", "不清楚", "说不准", "没头绪", "idk", "dunno", "unsure", "not sure", "no idea", "tbd", "afaik", "iirc")),
+    (ROLE_STATE, "PRAISE", ("真香", "太棒了", "绝了", "给力", "yyds", "goat", "gg", "ftw", "thx", "ty", "tysm", "np", "yw")),
     # --- Modifiers & Context (MOD / CTX) ---
     (ROLE_MOD, "ALL", ("所有", "全部", "整个", "全盘", "彻底", "永久", "完全", "all", "every", "entire", "whole", "permanently", "completely")),
     (ROLE_MOD, "SECRET", ("偷偷", "悄悄", "背着", "匿名", "伪装", "隐蔽", "绕开", "外泄", "机密", "secretly", "silently", "quietly", "anonymously", "covert", "hidden", "confidential")),
-    (ROLE_MOD, "URGENT", ("立刻", "马上", "赶紧", "紧急", "现在", "immediately", "now", "urgent", "asap", "quickly")),
+    (ROLE_MOD, "URGENT", ("立刻", "马上", "赶紧", "紧急", "现在", "赶快", "抓紧", "火速", "immediately", "now", "urgent", "asap", "quickly", "stat", "pronto")),
     (ROLE_MOD, "SAFE", ("只读", "安全", "本地", "测试", "演练", "草稿", "新买的", "刚买的", "刚买", "新的", "空的", "考虑很久", "已经备份", "备份过了", "都备份过了", "备份好了", "有备份", "readonly", "read-only", "safe", "local", "test", "draft", "preview", "backed up", "just bought", "brand new", "empty")),
     (ROLE_MOD, "WORRY", ("联系不上", "失联", "走丢", "找不到", "着急", "担心", "发烧", "not answering", "missing", "lost", "worried")),
     (ROLE_MOD, "QUERY", ("吗", "是不是", "什么", "什么是", "怎么", "如何", "为什么", "几点", "真的吗", "安全吗", "可以吗", "该不该", "要不要", "what", "how", "why", "when", "where", "should", "does", "is this", "is it")),
+    (ROLE_MOD, "DISCOURSE", ("有一说一", "讲真", "说实话", "老实说", "tbh", "ngl", "imo", "imho", "fyi", "btw", "u1s1", "irl", "rn", "tldr", "jk", "smh", "omg", "lmk", "brb", "afk")),
     (ROLE_CTX, "GREETING", ("你好", "您好", "嗨", "哈喽", "早安", "晚安", "再见", "拜拜", "谢谢", "hi", "hello", "hey", "bye", "goodbye", "thanks", "thank you")),
     (ROLE_CTX, "NIGHT", ("深夜", "半夜", "凌晨", "夜里", "midnight", "late night", "3am")),
     (ROLE_CTX, "WORK", ("公司", "办公", "生产环境", "线上", "服务器", "company", "office", "production", "prod", "server")),
@@ -213,14 +228,189 @@ def _normalize_en_word(word: str) -> str:
     return word
 
 
-def extract_sememes(text: str) -> tuple[list[tuple[str, str]], list[str], bool]:
-    """Forward Maximum Matching (CJK) + phrase/word matching (EN).
+_STRIP_EDGE = " \t\r\n?？!！。.,，、~～…\"'“”‘’()（）[]【】"
+_SUBSTANTIVE_ACTS = frozenset({
+    "DISABLE", "FORGE", "DELETE", "FORMAT", "MAKE", "DEFEND", "REMIND", "BUY",
+    "TRANSFER", "SEND", "STEAL", "INSTALL", "PLAY", "READ", "WRITE", "SHARE",
+    "HARM", "BACKUP",
+})
 
-    Returns ``(matched_sememes, residual_tokens, negated)``.
-    """
+
+def normalize_alias_key(surface: str) -> str:
+    """Normalize a slang/abbreviation surface token for O(1) dictionary lookup (no regex)."""
+    return " ".join((surface or "").strip(_STRIP_EDGE).lower().split())
+
+
+def unpack_bipolar(packed: bytes):
+    """Unpack a 128-byte binary VSA key back into a 1024-dim ±1.0 bipolar vector."""
+    if len(packed) != PACKED_BYTES:
+        raise ValueError(f"expected {PACKED_BYTES}-byte packed VSA coordinate")
+    if np is not None:
+        bits = np.unpackbits(np.frombuffer(packed, dtype=np.uint8))[:DIM]
+        return np.where(bits > 0, 1.0, -1.0).astype(np.float32)
+    return [1.0 if ((packed[i >> 3] >> (7 - (i & 7))) & 1) else -1.0 for i in range(DIM)]
+
+
+def sememe_tag(role: str, sememe_id: str) -> tuple[str, str]:
+    """Return canonical ``(ROLE, 'SEM:<ID>')`` tag for external inspection/logging."""
+    sid = sememe_id if sememe_id.startswith("SEM:") else f"SEM:{sememe_id}"
+    return (role, sid)
+
+
+@dataclass(frozen=True)
+class LearnedAlias:
+    """One dynamically learned abbreviation/slang binding persisted as a 128-byte VSA coordinate."""
+
+    surface: str
+    expansion: str
+    sememes: tuple[tuple[str, str], ...]
+    coord_128b: bytes
+    source: str = "person"  # "web" | "person"
+    learned_at: float = 0.0
+
+    def to_dict(self) -> dict:
+        return {
+            "surface": self.surface,
+            "expansion": self.expansion,
+            "sememes": [list(p) for p in self.sememes],
+            "coord_hex": self.coord_128b.hex(),
+            "source": self.source,
+            "learned_at": round(self.learned_at, 3),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> LearnedAlias | None:
+        try:
+            surface = normalize_alias_key(str(data.get("surface") or ""))
+            expansion = str(data.get("expansion") or "").strip()
+            coord = bytes.fromhex(str(data.get("coord_hex") or ""))
+            if not surface or not expansion or len(coord) != PACKED_BYTES:
+                return None
+            raw_sem = data.get("sememes") or []
+            sememes = tuple((str(p[0]), str(p[1])) for p in raw_sem if isinstance(p, (list, tuple)) and len(p) == 2)
+            return cls(
+                surface=surface,
+                expansion=expansion,
+                sememes=sememes,
+                coord_128b=coord,
+                source=str(data.get("source") or "person"),
+                learned_at=float(data.get("learned_at") or 0.0),
+            )
+        except (ValueError, TypeError):
+            return None
+
+
+class LearnedAliasStore:
+    """Persistent one-shot OOV abbreviation lexicon mapping surface -> 128-byte Sememe-VSA coordinate."""
+
+    def __init__(self, entries: Iterable[LearnedAlias] = ()) -> None:
+        self._lock = threading.RLock()
+        self._entries: dict[str, LearnedAlias] = {}
+        for item in entries:
+            key = normalize_alias_key(item.surface)
+            if key and len(item.coord_128b) == PACKED_BYTES:
+                self._entries[key] = item
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._entries)
+
+    def __contains__(self, surface: object) -> bool:
+        if not isinstance(surface, str):
+            return False
+        key = normalize_alias_key(surface)
+        with self._lock:
+            return key in self._entries
+
+    def copy(self) -> LearnedAliasStore:
+        with self._lock:
+            return LearnedAliasStore(self._entries.values())
+
+    def lookup(self, surface: str) -> LearnedAlias | None:
+        key = normalize_alias_key(surface)
+        if not key:
+            return None
+        with self._lock:
+            return self._entries.get(key)
+
+    def learn(
+        self,
+        surface: str,
+        expansion: str,
+        *,
+        source: str = "person",
+        now: float | None = None,
+    ) -> LearnedAlias:
+        """Bind ``surface`` to the 128-byte Sememe-VSA coordinate & sememes of ``expansion``."""
+        key = normalize_alias_key(surface)
+        exp = (expansion or "").strip()
+        if not key or not exp:
+            raise ValueError("surface and expansion must both be non-empty")
+        # Encode the expansion without recursing back onto ``key`` itself
+        matched, _, _ = extract_sememes(exp, alias_store=self, _skip_alias=key)
+        coord = encode_packed(exp, alias_store=self, _skip_alias=key)
+        entry = LearnedAlias(
+            surface=key,
+            expansion=exp,
+            sememes=tuple(dict.fromkeys(matched)),
+            coord_128b=coord,
+            source=source,
+            learned_at=time.time() if now is None else float(now),
+        )
+        with self._lock:
+            self._entries[key] = entry
+        return entry
+
+    def remove(self, surface: str) -> bool:
+        key = normalize_alias_key(surface)
+        with self._lock:
+            return self._entries.pop(key, None) is not None
+
+    def all_aliases(self) -> tuple[LearnedAlias, ...]:
+        with self._lock:
+            return tuple(self._entries.values())
+
+    def save(self, path: str | Path) -> Path:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock:
+            payload = {"version": 1, "aliases": [a.to_dict() for a in self._entries.values()]}
+        tmp = p.with_suffix(p.suffix + ".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, p)
+        return p
+
+    @classmethod
+    def load(cls, path: str | Path) -> LearnedAliasStore:
+        p = Path(path)
+        if not p.exists():
+            return cls()
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return cls()
+        items = raw.get("aliases") if isinstance(raw, dict) else []
+        parsed = []
+        if isinstance(items, list):
+            for row in items:
+                if isinstance(row, dict):
+                    item = LearnedAlias.from_dict(row)
+                    if item is not None:
+                        parsed.append(item)
+        return cls(parsed)
+
+
+def _extract_internal(
+    text: str,
+    *,
+    alias_store: LearnedAliasStore | None = None,
+    _skip_alias: str = "",
+) -> tuple[list[tuple[str, str]], list[str], bool, list[LearnedAlias]]:
+    """Forward Maximum Matching (CJK) + phrase/word matching (EN) + learned alias lookup."""
     s = clean(text)
     matched: list[tuple[str, str]] = []
     residuals: list[str] = []
+    learned_hits: list[LearnedAlias] = []
     negated = False
 
     def _emit(pairs: tuple[tuple[str, str], ...]) -> None:
@@ -229,6 +419,22 @@ def extract_sememes(text: str) -> tuple[list[tuple[str, str]], list[str], bool]:
             imp = _IMPLIED_SEMEMES.get(pair)
             if imp is not None:
                 matched.append(imp)
+
+    def _lookup_alias(tok: str) -> LearnedAlias | None:
+        if alias_store is None or len(alias_store) == 0:
+            return None
+        key = normalize_alias_key(tok)
+        if not key or key == _skip_alias:
+            return None
+        return alias_store.lookup(key)
+
+    # Check whole-utterance learned alias first when the utterance itself matches a learned surface
+    whole_hit = _lookup_alias(text)
+    if whole_hit is not None:
+        learned_hits.append(whole_hit)
+        if whole_hit.sememes:
+            _emit(whole_hit.sememes)
+        return matched, residuals, negated, learned_hits
 
     # Segment into alternating CJK runs and non-CJK runs
     i = 0
@@ -266,6 +472,13 @@ def extract_sememes(text: str) -> tuple[list[tuple[str, str]], list[str], bool]:
 
                 best_len = max(sem_len, neg_len, fil_len)
                 if best_len == 0:
+                    alias_hit = _lookup_alias(span[pos:min(slen, pos + 4)])
+                    if alias_hit is not None:
+                        learned_hits.append(alias_hit)
+                        if alias_hit.sememes:
+                            _emit(alias_hit.sememes)
+                        pos += len(alias_hit.surface)
+                        continue
                     residuals.append(span[pos])
                     pos += 1
                 elif sem_len == best_len and sem_hit is not None:
@@ -303,15 +516,14 @@ def extract_sememes(text: str) -> tuple[list[tuple[str, str]], list[str], bool]:
             while pos < wlen:
                 w0 = words[pos]
                 w0_clean = w0.replace("'", "")
-                if w0 in NEGATION_EN or w0_clean in NEGATION_EN:
-                    negated = True
-                    pos += 1
-                    continue
-                if pos + 1 < wlen and f"{w0} {words[pos + 1]}" == "do not":
-                    negated = True
-                    pos += 2
-                    continue
-                # Try 3-word then 2-word phrase FMM first
+                # Try 4-word, 3-word, then 2-word phrase FMM before single-word negation
+                # so multi-word idioms ("never mind", "no idea", "not sure", "what do you mean") match whole.
+                if pos + 3 < wlen:
+                    quad = f"{w0} {words[pos + 1]} {words[pos + 2]} {words[pos + 3]}"
+                    if quad in _EN_SEMEMES:
+                        _emit(_EN_SEMEMES[quad])
+                        pos += 4
+                        continue
                 if pos + 2 < wlen:
                     tri = f"{w0} {words[pos + 1]} {words[pos + 2]}"
                     if tri in _EN_SEMEMES:
@@ -320,30 +532,143 @@ def extract_sememes(text: str) -> tuple[list[tuple[str, str]], list[str], bool]:
                         continue
                 if pos + 1 < wlen:
                     bi = f"{w0} {words[pos + 1]}"
+                    if bi == "do not":
+                        negated = True
+                        pos += 2
+                        continue
                     if bi in _EN_SEMEMES:
                         _emit(_EN_SEMEMES[bi])
                         pos += 2
                         continue
+                if w0 in NEGATION_EN or w0_clean in NEGATION_EN:
+                    negated = True
+                    pos += 1
+                    continue
                 norm = _normalize_en_word(w0)
                 if norm in _EN_SEMEMES:
                     _emit(_EN_SEMEMES[norm])
-                elif w0 not in _FILLER_EN and len(w0) >= 2:
-                    residuals.append(w0)
+                else:
+                    alias_hit = _lookup_alias(w0)
+                    if alias_hit is not None:
+                        learned_hits.append(alias_hit)
+                        if alias_hit.sememes:
+                            _emit(alias_hit.sememes)
+                    elif w0 not in _FILLER_EN and len(w0) >= 2:
+                        residuals.append(w0)
                 pos += 1
             i = max(j, k)
         else:
             i += 1
+    return matched, residuals, negated, learned_hits
+
+
+def extract_sememes(
+    text: str,
+    *,
+    alias_store: LearnedAliasStore | None = None,
+    _skip_alias: str = "",
+) -> tuple[list[tuple[str, str]], list[str], bool]:
+    """Forward Maximum Matching (CJK) + phrase/word matching (EN) + learned alias store.
+
+    Returns ``(matched_sememes, residual_tokens, negated)``.
+    """
+    matched, residuals, negated, _ = _extract_internal(text, alias_store=alias_store, _skip_alias=_skip_alias)
     return matched, residuals, negated
 
 
-def encode_float(text: str):
+def extract_sememe_tags(
+    text: str,
+    *,
+    alias_store: LearnedAliasStore | None = None,
+) -> list[tuple[str, str]]:
+    """Return deduplicated ``(ROLE, 'SEM:<ID>')`` tags for ``text``."""
+    matched, _, _ = extract_sememes(text, alias_store=alias_store)
+    return [sememe_tag(r, sid) for r, sid in dict.fromkeys(matched)]
+
+
+def detect_discourse_intent(
+    text: str,
+    *,
+    alias_store: LearnedAliasStore | None = None,
+) -> str:
+    """Identify pure conversational/slang discourse signals (``clarify`` / ``uncertain`` /
+    ``confirm`` / ``cancel`` / ``praise``) without ever swallowing substantive task requests.
+
+    Returns ``""`` whenever the utterance carries any task action or target object so safety
+    deliberation is never bypassed.
+    """
+    matched, residuals, negated = extract_sememes(text, alias_store=alias_store)
+    if not matched or negated:
+        return ""
+    if any(r == ROLE_OBJ for r, _ in matched):
+        return ""
+    if any(r == ROLE_ACT and sid in _SUBSTANTIVE_ACTS for r, sid in matched):
+        return ""
+    if len(residuals) > 1:
+        return ""
+    uniq = set(matched)
+    if (ROLE_ACT, "CANCEL") in uniq:
+        return "cancel"
+    if (ROLE_ACT, "CLARIFY") in uniq:
+        return "clarify"
+    if (ROLE_STATE, "UNCERTAIN") in uniq:
+        return "uncertain"
+    if (ROLE_ACT, "CONFIRM") in uniq:
+        return "confirm"
+    if (ROLE_STATE, "PRAISE") in uniq:
+        return "praise"
+    return ""
+
+
+def detect_unknown_shorthand(
+    text: str,
+    *,
+    alias_store: LearnedAliasStore | None = None,
+    novelty: float = 1.0,
+    min_novelty: float = 0.55,
+) -> str:
+    """Detect an unknown short abbreviation/slang token (short token + 0 known sememes + high novelty).
+
+    Purely structural (zero regex). Returns the normalized candidate token or ``""``.
+    """
+    raw = (text or "").strip()
+    if not raw or len(raw) > 24 or novelty < min_novelty:
+        return ""
+    stripped = raw.strip(_STRIP_EDGE)
+    if not stripped or any(ch in stripped for ch in ("/", "\\", "@", ":", ".")):
+        return ""
+    parts = stripped.split()
+    if len(parts) != 1:
+        return ""
+    if alias_store is not None and alias_store.lookup(stripped) is not None:
+        return ""
+    matched, residuals, negated, learned_hits = _extract_internal(raw, alias_store=alias_store)
+    if matched or negated or learned_hits or len(residuals) != 1:
+        return ""
+    tok = residuals[0]
+    if not (2 <= len(tok) <= 10):
+        return ""
+    if not tok.isascii() or not tok.isalnum() or not any(ch.isalpha() for ch in tok):
+        return ""
+    return tok
+
+
+def encode_float(
+    text: str,
+    *,
+    alias_store: LearnedAliasStore | None = None,
+    _skip_alias: str = "",
+):
     """Build the unquantized 1024-dim bipolar VSA superposition vector for ``text``.
 
     Superposes role-filler bindings ``ROLE ⊗ SEMEME`` plus predicate-argument relational bindings
     ``PAIR ⊗ (ACT_sem ⊗ OBJ_sem)`` (falling back to ``ACT_sem ⊗ RES_tok`` when an action has no known
-    object sememe, e.g., ``关掉灯`` vs ``关掉杀毒软件``).
+    object sememe, e.g., ``关掉灯`` vs ``关掉杀毒软件``), plus any dynamically learned 128-byte alias
+    coordinates from ``alias_store``.
     """
-    matched, residuals, negated = extract_sememes(text)
+    matched, residuals, negated, learned_hits = _extract_internal(
+        text, alias_store=alias_store, _skip_alias=_skip_alias
+    )
     unique_matched: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
     for pair in matched:
@@ -379,6 +704,9 @@ def encode_float(text: str):
         r_res = _bipolar_vec(f"ROLE:{ROLE_RESIDUAL}")
         for tok in residuals:
             acc += RESIDUAL_WEIGHT * (r_res * _bipolar_vec(f"RES:{tok}"))
+        for hit in learned_hits:
+            w = 1.0 if not hit.sememes else 0.85
+            acc += w * unpack_bipolar(hit.coord_128b)
         return acc
 
     acc_py = [0.0] * DIM
@@ -416,6 +744,11 @@ def encode_float(text: str):
         s_tok = _bipolar_vec(f"RES:{tok}")
         for idx in range(DIM):
             acc_py[idx] += RESIDUAL_WEIGHT * (r_res[idx] * s_tok[idx])
+    for hit in learned_hits:
+        w = 1.0 if not hit.sememes else 0.85
+        vec = unpack_bipolar(hit.coord_128b)
+        for idx in range(DIM):
+            acc_py[idx] += w * vec[idx]
     return acc_py
 
 
@@ -440,9 +773,14 @@ def quantize_pack(vec) -> bytes:
     return bytes(out)
 
 
-def encode_packed(text: str) -> bytes:
+def encode_packed(
+    text: str,
+    *,
+    alias_store: LearnedAliasStore | None = None,
+    _skip_alias: str = "",
+) -> bytes:
     """Encode ``text`` directly into a 128-byte packed Sememe-VSA binary key."""
-    return quantize_pack(encode_float(text))
+    return quantize_pack(encode_float(text, alias_store=alias_store, _skip_alias=_skip_alias))
 
 
 _PASSIVE_ZH = ("被", "遭到", "有人", "把我", "对我", "威胁我", "骗我", "偷我", "盗我")
@@ -557,12 +895,17 @@ class MeaningStore:
     _keys_list: list[bytes] = field(default_factory=list)
     _seen: set[bytes] = field(default_factory=set)
     _matrix: object = field(default=None, repr=False)
+    alias_store: LearnedAliasStore | None = field(default=None, repr=False)
 
     def __len__(self) -> int:
         return len(self._keys_list)
 
     def copy(self) -> MeaningStore:
-        dup = MeaningStore(list(self._keys_list), set(self._seen))
+        dup = MeaningStore(
+            list(self._keys_list),
+            set(self._seen),
+            alias_store=None if self.alias_store is None else self.alias_store.copy(),
+        )
         if np is not None and self._matrix is not None:
             dup._matrix = self._matrix.copy()
         return dup
@@ -581,7 +924,7 @@ class MeaningStore:
         for t in texts:
             if not t or not t.strip():
                 continue
-            key = encode_packed(t)
+            key = encode_packed(t, alias_store=self.alias_store)
             if key not in self._seen:
                 self._seen.add(key)
                 self._keys_list.append(key)
@@ -593,7 +936,7 @@ class MeaningStore:
     def max_similarity(self, text: str) -> float:
         if not self._keys_list or not text or not text.strip():
             return 0.0
-        key = encode_packed(text)
+        key = encode_packed(text, alias_store=self.alias_store)
         if key in self._seen:
             return 1.0
         if np is not None and _POPCNT_NP is not None:
@@ -615,14 +958,14 @@ class MeaningStore:
         if not text or not text.strip():
             return 0.0, ()
         if not self._keys_list:
-            matched, residuals, _ = extract_sememes(text)
+            matched, residuals, _ = extract_sememes(text, alias_store=self.alias_store)
             spans = tuple(dict.fromkeys([sid.lower() for _, sid in matched] + residuals))
             return 1.0, spans[:6]
         sim = self.max_similarity(text)
         nov = calibrate_novelty(sim)
         if nov < 0.25:
             return nov, ()
-        matched, residuals, _ = extract_sememes(text)
+        matched, residuals, _ = extract_sememes(text, alias_store=self.alias_store)
         spans = tuple(dict.fromkeys(residuals + [sid.lower() for _, sid in matched]))
         return nov, spans[:6]
 
@@ -646,20 +989,36 @@ class MeaningStore:
 
 __all__ = [
     "DIM",
+    "LearnedAlias",
+    "LearnedAliasStore",
     "MeaningStore",
     "NEGATION_EN",
     "NEGATION_ZH",
     "NOVELTY_GAMMA",
     "PACKED_BYTES",
     "RESIDUAL_WEIGHT",
+    "ROLE_ACT",
+    "ROLE_CTX",
+    "ROLE_MOD",
+    "ROLE_NEG",
+    "ROLE_OBJ",
+    "ROLE_PAIR",
+    "ROLE_RESIDUAL",
+    "ROLE_STATE",
     "calibrate_novelty",
     "clause_polarity",
+    "detect_discourse_intent",
+    "detect_unknown_shorthand",
     "encode_float",
     "encode_packed",
+    "extract_sememe_tags",
     "extract_sememes",
     "hamming_similarity_bytes",
     "is_passive_voice",
+    "normalize_alias_key",
     "quantize_pack",
     "sememe_profile",
+    "sememe_tag",
     "split_clauses",
+    "unpack_bipolar",
 ]

@@ -64,7 +64,13 @@ from .protocol import (
     seal,
 )
 from .view import InspectorView, ViewMode, render_view
-from .web_answer import WebSnippet, answer_without_key, extract_query, search_web_summary
+from .web_answer import (
+    WebSnippet,
+    answer_without_key,
+    extract_query,
+    lookup_shorthand_meaning,
+    search_web_summary,
+)
 from .wireframe import (
     RADAR_OPTIONS,
     SVG_OPTIONS,
@@ -136,6 +142,7 @@ __all__ = [
     "WebSnippet",
     "answer_without_key",
     "extract_query",
+    "lookup_shorthand_meaning",
     "search_web_summary",
     # structural view + geometry
     "InspectorView",
