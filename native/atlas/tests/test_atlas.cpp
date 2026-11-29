@@ -401,6 +401,9 @@ int main() {
            "structural PostVerify failure triggers automatic rollback",
            StepStatusName(res.status));
   }
+  // Run self-memory marker scan before multi-threaded ShadowTree stress tests
+  // inflate the Windows heap past InspectConfig::max_strings (2048).
+  RunMemoryInspectorTests();
   // ---- Step 1: Window class detectors & deterministic semantic paths ----
   {
     Expect(IsChromiumWindowClass(L"Chrome_WidgetWin_1"),
@@ -682,7 +685,6 @@ int main() {
 #endif
   }
 
-  RunMemoryInspectorTests();
   RunMctTests();
   RunChainTests();
 
