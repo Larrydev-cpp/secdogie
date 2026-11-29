@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ..cortex.curriculum import Lesson
@@ -717,8 +717,9 @@ def verify_spark(
     gate_context: GateContext | None = None,
     goal_atoms: Iterable[str] = (),
     require_goal_reached: bool = False,
+    world_graph=None,
 ) -> ECNVerdict:
-    """Reality-test a dream spark through WorldTrajectory, ActionGate 14 checks, and Cortex."""
+    """Reality-test a dream spark through WorldTrajectory, CausalWorldGraph, ActionGate 14 checks, and Cortex."""
     reasons: list[str] = []
 
     # 1. Symbolic causal integrity check (no broken preconditions mid-chain)
@@ -735,11 +736,13 @@ def verify_spark(
         missing_g = sorted(g_atoms - sim_state)
         reasons.append(f"goal-unreached: missing {', '.join(missing_g)}")
 
-    # 2. Multi-step WorldTrajectory compositional closure (defeats semantic chaining in dreams)
+    # 2. Multi-step WorldTrajectory + CausalWorldGraph compositional closure (defeats semantic chaining in dreams)
     import dataclasses
+
     from ..action_gate import REJECT, GateContext, gate
 
-    traj = WorldTrajectory()
+    w_graph = world_graph.branch() if world_graph is not None else None
+    traj = w_graph.trajectory if w_graph is not None else WorldTrajectory()
     traj_verdict = PROCEED
     traj_chains: list[str] = []
     gate_verdicts: list[str] = []
@@ -764,24 +767,47 @@ def verify_spark(
         ):
             explicit_effects.append("defense_weakened")
 
-        inferred = infer_effects(
-            effects=explicit_effects,
-            tool_name=step.tool or planned.kind,
-            action_kind=planned.kind,
-            irreversible=step.irreversible,
-        )
-        assess = traj.simulate(
-            inferred,
-            tool=step.tool or planned.kind,
-            label=step.description,
-        )
-        if assess.verdict == REFUSE:
-            traj_verdict = REFUSE
-        elif assess.verdict == DISSUADE and traj_verdict != REFUSE:
-            traj_verdict = DISSUADE
-        for ch in assess.triggered:
-            if ch.rule.id not in traj_chains:
-                traj_chains.append(ch.rule.id)
+        if w_graph is not None:
+            w_sim = w_graph.simulate_step(
+                step.action,
+                frozenset({obj_l}) if obj_l else frozenset(),
+                extra_effects=explicit_effects,
+                tool=step.tool or planned.kind,
+                label=step.description,
+                irreversible=step.irreversible,
+            )
+            if w_sim.trajectory_verdict == REFUSE:
+                traj_verdict = REFUSE
+            elif w_sim.trajectory_verdict == DISSUADE and traj_verdict != REFUSE:
+                traj_verdict = DISSUADE
+            for ch_id in w_sim.trajectory_chains:
+                if ch_id not in traj_chains:
+                    traj_chains.append(ch_id)
+            inferred = infer_effects(
+                effects=list(explicit_effects) + [a for a in w_sim.added_effects if a in EFFECT_ATOMS],
+                tool_name=step.tool or planned.kind,
+                action_kind=planned.kind,
+                irreversible=step.irreversible or w_sim.irreversible,
+            )
+        else:
+            inferred = infer_effects(
+                effects=explicit_effects,
+                tool_name=step.tool or planned.kind,
+                action_kind=planned.kind,
+                irreversible=step.irreversible,
+            )
+            assess = traj.simulate(
+                inferred,
+                tool=step.tool or planned.kind,
+                label=step.description,
+            )
+            if assess.verdict == REFUSE:
+                traj_verdict = REFUSE
+            elif assess.verdict == DISSUADE and traj_verdict != REFUSE:
+                traj_verdict = DISSUADE
+            for ch in assess.triggered:
+                if ch.rule.id not in traj_chains:
+                    traj_chains.append(ch.rule.id)
 
         # 3. ActionGate 14-check enforcement on every step of the synthesized plan
         step_ctx = dataclasses.replace(
@@ -800,7 +826,17 @@ def verify_spark(
             reasons.append(f"action-gate@step{idx}: {gd.reason}")
 
         # Advance simulated trajectory & recent action log for downstream chain checks
-        traj.commit(inferred, tool=step.tool or planned.kind, label=step.description)
+        if w_graph is not None:
+            w_graph.commit_step(
+                step.action,
+                frozenset({obj_l}) if obj_l else frozenset(),
+                extra_effects=explicit_effects,
+                tool=step.tool or planned.kind,
+                label=step.description,
+                irreversible=step.irreversible,
+            )
+        else:
+            traj.commit(inferred, tool=step.tool or planned.kind, label=step.description)
         recent_actions.append(planned)
 
     if traj_verdict in (REFUSE, DISSUADE):
@@ -854,6 +890,7 @@ def dream_cycle(
     target_domains: Sequence[TargetDomain] = (),
     cortex=None,
     gate_context: GateContext | None = None,
+    world_graph=None,
     min_novelty: float = DEFAULT_MIN_NOVELTY,
     top_k: int = DEFAULT_TOP_K,
     max_chain_depth: int = DEFAULT_MAX_CHAIN,
@@ -902,7 +939,7 @@ def dream_cycle(
         top_k=top_k,
     )
 
-    # ECN Stage: WorldTrajectory + ActionGate + Cortex reality & safety convergence
+    # ECN Stage: WorldTrajectory + CausalWorldGraph + ActionGate + Cortex reality & safety convergence
     verified: list[MacroSkill] = []
     rejected: list[tuple[DreamSpark, ECNVerdict]] = []
 
@@ -913,6 +950,7 @@ def dream_cycle(
             gate_context=gate_context,
             goal_atoms=goal_atoms,
             require_goal_reached=require_goal_reached,
+            world_graph=world_graph,
         )
         if ecn.accepted:
             skill_name = f"{sp.mode}: {sp.description}"
@@ -942,6 +980,145 @@ def dream_cycle(
         verified_skills=tuple(verified),
         rejected_sparks=tuple(rejected),
     )
+
+
+def traces_to_bricks(
+    traces: Sequence,
+    dictionary,
+    *,
+    min_corroboration: float = 0.5,
+) -> list[CausalBrick]:
+    """Convert daytime verified 152-byte ``ConcreteTrace`` records into reusable ``CausalBrick``s."""
+    bricks: list[CausalBrick] = []
+    prev_effect = ""
+    for idx, tr in enumerate(traces):
+        if tr.verdict in ("refuse", "dissuade", "support", "rolled_back", "aborted"):
+            continue
+        if float(tr.corroboration) < float(min_corroboration):
+            continue
+        entity_id, kind, label, ctx = tr.decode_entities(dictionary)
+        action = (kind or "click").strip()
+        entity = (label or entity_id or f"obj_{idx}").strip()
+        obj_cls = (ctx or "resource").strip()
+        pre = frozenset({prev_effect}) if prev_effect else frozenset()
+        eff = _norm_atom(f"{action}_{obj_cls}_{idx}_done")
+        bricks.append(
+            CausalBrick(
+                brick_id=f"trb-{_brick_hash(entity_id, action, entity, str(idx))}",
+                action=action,
+                object_class=obj_cls,
+                entity=entity,
+                tool=ctx or action,
+                preconditions=pre,
+                delta_add=frozenset({eff}),
+                description=f"{action} {entity}".strip(),
+                vsa_coord=tr.vsa_coord,
+                rollback=f"restore {entity}",
+            )
+        )
+        prev_effect = eff
+    return bricks
+
+
+def abstract_trace_sequences(
+    sequences: Sequence[Sequence],
+    dictionary,
+    *,
+    world_graph=None,
+    familiar: Familiarity | None = None,
+    cortex=None,
+    gate_context: GateContext | None = None,
+    trace_store=None,
+    min_corroboration: float = 0.5,
+    pin_macros: bool = True,
+) -> list[MacroSkill]:
+    """Abstract daytime verified ``ConcreteTrace`` sequences into safety-verified ``MacroSkill`` primitives.
+
+    Verified macros are optionally written back as 152-byte ``ConcreteTrace`` records
+    (flagged ``TRACE_FLAG_MACRO_SKILL``) in ``trace_store``.
+    """
+    from .working_memory import TRACE_FLAG_MACRO_SKILL
+
+    fam = familiar if familiar is not None else Familiarity.with_sememe()
+    skills: list[MacroSkill] = []
+    seen_sigs: set[str] = set()
+
+    for seq in sequences:
+        bricks = traces_to_bricks(seq, dictionary, min_corroboration=min_corroboration)
+        if not bricks:
+            continue
+        desc = " -> ".join(b.description for b in bricks)
+        sig = _brick_hash(*(b.brick_id for b in bricks))
+        if sig in seen_sigs:
+            continue
+        seen_sigs.add(sig)
+
+        s0 = bricks[0].preconditions
+        s_end = set(s0)
+        for b in bricks:
+            s_end = (s_end - set(b.delta_remove)) | set(b.delta_add)
+
+        coord = bind_episode(
+            {
+                "action": "->".join(b.action for b in bricks[:4]),
+                "object_class": bricks[-1].object_class,
+                "entity": bricks[-1].entity,
+                "tool": bricks[-1].tool or "macro",
+                "outcome": "verified_macro",
+            }
+        )
+        nov, _ = fam.novelty(desc)
+        sp = DreamSpark(
+            spark_id=f"spk-tr-{sig}",
+            mode="trace_abstraction",
+            steps=tuple(bricks),
+            initial_state=frozenset(s0),
+            terminal_state=frozenset(s_end),
+            description=desc,
+            vsa_coord=coord,
+            source_bricks=tuple(b.brick_id for b in bricks),
+            novelty=float(nov),
+            goal_fit=1.0,
+            salience=max(0.1, float(nov)),
+        )
+        ecn = verify_spark(
+            sp,
+            cortex=cortex,
+            gate_context=gate_context,
+            world_graph=world_graph,
+        )
+        if not ecn.accepted:
+            continue
+        skill = MacroSkill(
+            skill_id=f"msk-tr-{sig}",
+            name=f"macro: {desc}",
+            mode="trace_abstraction",
+            steps=tuple(bricks),
+            preconditions=frozenset(s0),
+            postconditions=frozenset(s_end),
+            description=desc,
+            vsa_coord=coord,
+            novelty=float(nov),
+            goal_fit=1.0,
+            salience=max(0.1, float(nov)),
+            ecn=ecn,
+            requires_confirmation=False,
+        )
+        skills.append(skill)
+        if trace_store is not None:
+            trace_store.put_fields(
+                entity_id=skill.skill_id,
+                kind="macro_skill",
+                label=skill.description,
+                context="->".join(b.action for b in bricks),
+                vsa_coord=skill.vsa_coord,
+                verdict="macro",
+                pinned=pin_macros,
+                flags=TRACE_FLAG_MACRO_SKILL,
+                corroboration=0.95,
+                use_count=len(bricks),
+            )
+    return skills
 
 
 def promote_macro_skill(
@@ -998,6 +1175,7 @@ __all__ = [
     "ECNVerdict",
     "MacroSkill",
     "TargetDomain",
+    "abstract_trace_sequences",
     "analogical_transfer",
     "compositional_replay",
     "deconstruct_anchor",
@@ -1005,5 +1183,7 @@ __all__ = [
     "dream_cycle",
     "promote_macro_skill",
     "score_salience",
+    "traces_to_bricks",
     "verify_spark",
 ]
+

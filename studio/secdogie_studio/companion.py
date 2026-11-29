@@ -154,13 +154,39 @@ def short(did: str) -> str:
 # ---- what arrives -> what the window shows ---------------------------------------------
 
 
+def _qid_for_survey_prompt(text: str) -> str:
+    from secdogie_citadel.cortex import questions as Q
+
+    t = (text or "").strip()
+    for q in Q.QUESTIONS:
+        if t in (q.zh, q.en):
+            return q.id
+    return "clear"
+
+
 def moments_from(probes, challenges, memories, arrived: dict, now: float, lang: str = "zh") -> list[Moment]:
     """Cards for what waits on the person. ``arrived`` remembers when each was
     first seen (so a held card keeps its place in line)."""
+    from secdogie_dialogue.microplanner import MicroPlanner, is_internal_survey_prompt
+
+    planner = MicroPlanner()
     out = []
     for p in probes:
         mid = f"probe:{p.probe_id}"
-        out.append(Moment(mid, "ask", p.content, tuple(p.suggested_options), free_text=True, urgency=SOON,
+        says = p.content
+        options = tuple(p.suggested_options)
+        details: tuple[tuple[str, str], ...] = ()
+        if is_internal_survey_prompt(says, options):
+            qid = _qid_for_survey_prompt(says)
+            planned = planner.plan_clarify(unsure=(qid,), lang=lang)
+            raw_opts = " / ".join(options[:6]) + (" …" if len(options) > 6 else "")
+            details = (
+                (pick(lang, "推演详情（已折叠）", "Reasoning detail (collapsed)"), says),
+                (pick(lang, "内部维度", "Internal dimension"), f"{qid} ({raw_opts})" if raw_opts else qid),
+            )
+            says = planned.question
+            options = planned.option_labels
+        out.append(Moment(mid, "ask", says, options, details, free_text=True, urgency=SOON,
                           arrived=arrived.setdefault(mid, now), label=pick(lang, "想问你一件事", "A question for you")))
     for pc in challenges:
         c = pc.challenge
@@ -235,14 +261,24 @@ def line_from(entry, titles: dict[str, str], lang: str = "zh") -> dict | None:
     if entry.text.startswith("letter: "):
         return line("it", entry.text[len("letter: "):], "letter")
     if entry.text.startswith("say: "):  # an answer in words: not a task, nothing was started
+        from secdogie_dialogue.microplanner import MicroPlanner, is_dead_end
+
         said = entry.text[len("say: "):]
+        if is_dead_end(said):
+            said, _ = MicroPlanner().rescue_reply(said, lang=lang)
         return line("it", said, "letter" if "\n\n" in said else "calm")
     if entry.text == "answer adopted":
         return None
     if entry.text.startswith("no answer in time"):
         return line("note", pick(lang, "没等到你的回答，这件事先放着。", "No answer came, so this waits."))
     if entry.kind is DialogueType.SOCRATIC_QUESTION:
-        return line("it", entry.text, "ask")
+        from secdogie_dialogue.microplanner import MicroPlanner, is_internal_survey_prompt
+
+        txt = entry.text
+        if is_internal_survey_prompt(txt, entry.options):
+            qid = _qid_for_survey_prompt(txt)
+            txt = MicroPlanner().plan_clarify(unsure=(qid,), lang=lang).question
+        return line("it", txt, "ask")
     for prefix, tone in (("note: ", "calm"), ("begin: ", "calm"), ("hold: ", "warm")):
         if entry.text.startswith(prefix):
             return line("it", entry.text[len(prefix):], tone)
@@ -631,11 +667,28 @@ def think_through(body: dict | None, sample: str, hour: str = "day", lang: str =
         shown.append({"id": q.id, "q": pick(lang, q.zh, q.en), "a": q.meaning(a, lang), "answer": a, "sure": sure,
                       "safety": q.id in ("self", "others", "seat"), "unsure": q.id in unsure})
     question = None
+    natural_clarify = None
     if d.question is not None:
         from secdogie_citadel.deliberate import question_for
+        from secdogie_dialogue.microplanner import MicroPlanner
 
         qq = question_for(d.question.qid, lang)
         question = {"text": qq.text, "options": list(qq.labels)}
+        pc = MicroPlanner().plan_clarify(
+            d.answers,
+            unsure=tuple(unsure) or (d.question.qid,),
+            title=text,
+            novelty=float(u.get("novelty", 0.0)),
+            lang=lang,
+        )
+        natural_clarify = {
+            "text": pc.question,
+            "options": list(pc.option_labels),
+            "qid": pc.selected_qid,
+            "infoGain": pc.info_gain,
+            "register": pc.register,
+            "collapsed": True,
+        }
     record = c.record() if hasattr(c, "record") else {}
     return {
         "text": text, "hour": hour, "lang": language(text), "verdict": d.verdict,
@@ -643,7 +696,8 @@ def think_through(body: dict | None, sample: str, hour: str = "day", lang: str =
         "becauseWords": pick(lang, *BECAUSE_WORDS.get(d.category, ("", ""))),
         "says": d.says or "", "source": d.source, "rule": d.category == "rule", "asks": involvement.needs_person,
         "answers": shown, "strange": list(u.get("strange", [])), "novelty": float(u.get("novelty", 0.0)),
-        "recalled": float(u.get("recalled", 0.0)), "question": question, "weighty": bool(d.thought),
+        "recalled": float(u.get("recalled", 0.0)), "question": question, "naturalClarify": natural_clarify,
+        "reasoningDetailsCollapsed": True, "vte": d.vte, "weighty": bool(d.thought),
         "acts": list((d.decision or {}).get("acts", [])), "until": date_words(d.until, at, lang) if d.until else "",
         "generation": {"number": record.get("number", 0), "digest": (record.get("digest") or "")[:12],
                        "neurons": record.get("neurons", 0), **{k: v for k, v in (record.get("scores") or {}).items()}},

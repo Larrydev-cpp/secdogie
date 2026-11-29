@@ -84,6 +84,7 @@ PROTECTED_IMAGES = frozenset({
     "lsass.exe", "csrss.exe", "smss.exe", "wininit.exe", "services.exe",
     "lsm.exe", "winlogon.exe", "memcompression", "registry",
     "msmpeng.exe", "msmpengcp.exe", "securityhealthservice.exe",
+    "system", "ntoskrnl.exe", "kernel_task", "kthreadd",
 })
 
 DIFF_THRESHOLD = 0.012

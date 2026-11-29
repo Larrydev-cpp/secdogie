@@ -1,0 +1,153 @@
+"""Studio integration tests for Module 4 (microplanner presentation) and Module 5 (desktop harness telemetry)."""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from secdogie_citadel.cortex import genome as G
+from secdogie_citadel.cortex import questions as Q
+from secdogie_citadel.cortex.apprentice import Ledger
+from secdogie_citadel.cortex.core import Understanding
+from secdogie_dialogue.dialogue import Entry
+from secdogie_dialogue.microplanner import INTERNAL_SURVEY_STEMS, is_dead_end
+from secdogie_dialogue.protocol import DialoguePacket, DialogueType
+from secdogie_identity import Identity
+from secdogie_studio.app import Presence
+from secdogie_studio.companion import line_from, moments_from, think_through
+
+
+class _FakeSnap:
+    initialized = True
+    busy = False
+    node_state = "running"
+    node_did = "did:key:hub-pc"
+    app_did = "did:key:app-pc"
+    operator_did = "did:key:op-pc"
+    roles = ("hub",)
+    listen = "127.0.0.1:9000"
+    error = ""
+    log = ()
+
+
+class _FakeProfile:
+    def __init__(self, root: Path):
+        self.root = root
+        self.thinker_config = root / "thinker.json"
+        self.cortex = root / "cortex"
+        self._op = Identity.generate()
+        self._node = Identity.generate()
+        self.node_key = root / "node.key"
+        self._node.save(self.node_key)
+
+    def operator_did(self) -> str:
+        return self._op.did
+
+    def name(self) -> str:
+        return "Alice"
+
+
+class _FakeController:
+    def __init__(self, root: Path):
+        self.profile = _FakeProfile(root)
+        self._snap = _FakeSnap()
+
+    def snapshot(self):
+        return self._snap
+
+    def ready(self):
+        return None
+
+
+def test_studio_moments_hide_internal_14q_survey_and_11_enum_buttons():
+    effect_q = Q.BY_ID["effect"]
+    raw_opts = tuple(zh for _, _, zh in effect_q.answers)
+    assert len(raw_opts) > 10  # 13 raw enum options
+
+    probe = DialoguePacket(
+        "p-survey",
+        DialogueType.SOCRATIC_QUESTION,
+        effect_q.zh,
+        suggested_options=raw_opts,
+    )
+    (card,) = moments_from((probe,), (), (), {}, 100.0, lang="zh")
+
+    # User-facing card hides internal stem and trims to 2–3 concrete options
+    assert card.says not in INTERNAL_SURVEY_STEMS
+    assert 2 <= len(card.options) <= 3
+    # Internal 14-Q detail is preserved ONLY inside collapsible details
+    detail_dict = dict(card.details)
+    assert any("折叠" in k for k in detail_dict)
+    assert effect_q.zh in detail_dict.values()
+
+
+def test_studio_line_from_rescues_dead_end_and_hides_survey_prompt():
+    # Dead-end fallback "明白，我在听" is blocked & rescued
+    rescued = line_from(Entry("agent", DialogueType.SYSTEM_STATUS, "say: 明白，我在听"), {}, lang="zh")
+    assert rescued is not None
+    assert not is_dead_end(rescued["text"])
+    assert "明白，我在听" not in rescued["text"]
+
+    # Raw 14-question prompt in transcript is rendered as natural clarification
+    raw_q = Entry(
+        "agent",
+        DialogueType.SOCRATIC_QUESTION,
+        Q.BY_ID["others"].zh,
+        probe_id="p2",
+        options=tuple(zh for _, _, zh in Q.BY_ID["others"].answers),
+    )
+    shown = line_from(raw_q, {}, lang="zh")
+    assert shown is not None
+    assert shown["text"] not in INTERNAL_SURVEY_STEMS
+
+
+def test_studio_think_through_exposes_natural_clarify_and_collapsed_reasoning():
+    def _ans():
+        out = {}
+        for q in Q.QUESTIONS:
+            a = "task" if q.id == "kind" else ("no" if q.id == "clear" else q.default)
+            sure = 0.90 if q.id == "clear" else 0.98
+            rest = (1.0 - sure) / max(1, len(q.answers) - 1)
+            out[q.id] = (a, sure, tuple(sure if c == a else rest for c in q.choices))
+        return out
+
+    class _Stand:
+        genome = G.default()
+        ledger = Ledger()
+
+        def understand(self, texts, contexts=None, recall=True):
+            return [Understanding(t, _ans(), 0.35, ("打开",)) for t in texts]
+
+    v = think_through(None, "打开", now=time.time(), cortex=_Stand())
+    assert v["verdict"] == "clarify"
+    assert v["reasoningDetailsCollapsed"] is True
+    nc = v["naturalClarify"]
+    assert nc is not None
+    assert nc["text"] not in INTERNAL_SURVEY_STEMS
+    assert 2 <= len(nc["options"]) <= 3
+
+
+def test_studio_presence_exposes_desktop_harness_telemetry_strictly_read_only(tmp_path):
+    presence = Presence(_FakeController(tmp_path), idle=lambda: 5.0, clock=lambda: 500.0)
+    s0 = presence.tick()
+    assert s0["desktopContext"]["readOnly"] is True
+    assert s0["desktopContext"]["harness"]["perceptionOrder"] == [
+        "native_ax",
+        "atlas_readonly_memory",
+        "cli_mcp_direct",
+    ]
+
+    presence.update_desktop_harness(
+        {
+            "axBackend": "windows_uia",
+            "directInterfaceCalls": 3,
+            "precipitatedMacros": 2,
+            "lastExecution": {"ok": True, "status": "passed", "dispatchMode": "ui_macro_direct"},
+        }
+    )
+    s1 = presence.tick()
+    h = s1["desktopContext"]["harness"]
+    assert s1["desktopContext"]["readOnly"] is True
+    assert h["readOnlyBoundary"] is True
+    assert h["directInterfaceCalls"] == 3
+    assert h["precipitatedMacros"] == 2
+    assert h["lastExecution"]["dispatchMode"] == "ui_macro_direct"

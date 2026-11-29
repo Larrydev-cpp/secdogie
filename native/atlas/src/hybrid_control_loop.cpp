@@ -458,6 +458,7 @@ const char* StepStatusName(StepStatus s) noexcept {
     case StepStatus::Blocked: return "blocked";
     case StepStatus::Failed: return "failed";
     case StepStatus::Passed: return "passed";
+    case StepStatus::RolledBack: return "rolled-back";
   }
   return "pending";
 }
@@ -776,6 +777,44 @@ LoopStep HybridControlLoop::Run(const LoopAction& action, SinkFn sink) {
     return step;
   }
 
+  // Structural AX / process state post-verify path (zero-screenshot verification + auto-rollback).
+  if (post_verify_) {
+    for (int attempt = 0; attempt <= config_.max_retries; ++attempt) {
+      emit(attempt == 0 ? StepStatus::Executing : StepStatus::Retrying,
+           attempt == 0 ? (std::string("mutate via ") + MutationBackendName())
+                        : "Retry after structural post-verify failure");
+      if (execute_) {
+        const PrivilegeError ex = execute_(target, action);
+        if (ex.code != PrivilegeCode::Ok && ex.code != PrivilegeCode::Stripped) {
+          emit(StepStatus::Failed, "execute failed: " + ex.detail);
+          return step;
+        }
+      }
+      PerceptionSnapshot post = config_.target_pid
+                                    ? perception_.SnapshotPid(config_.target_pid)
+                                    : perception_.Snapshot();
+      emit(StepStatus::Verifying, "Evaluating structural AX/process post-verify assertion.");
+      if (post_verify_(post, target, action)) {
+        if (!post.controls.empty()) {
+          last_ = std::move(post);
+        }
+        emit(StepStatus::Passed, "Structural post-verify passed.");
+        return step;
+      }
+    }
+    if (rollback_) {
+      const PrivilegeError rb = rollback_(target, action);
+      if (rb.code == PrivilegeCode::Ok || rb.code == PrivilegeCode::Stripped) {
+        emit(StepStatus::RolledBack, "Post-verify failed; automatic rollback succeeded.");
+        return step;
+      }
+      emit(StepStatus::Failed, "Post-verify failed and rollback failed: " + rb.detail);
+      return step;
+    }
+    emit(StepStatus::Failed, "Structural post-verify failed; aborted without committing success.");
+    return step;
+  }
+
   if (!capture_) {
     emit(StepStatus::Failed, "No capture function wired.");
     return step;
@@ -830,6 +869,13 @@ LoopStep HybridControlLoop::Run(const LoopAction& action, SinkFn sink) {
     }
   }
 
+  if (rollback_) {
+    const PrivilegeError rb = rollback_(target, action);
+    if (rb.code == PrivilegeCode::Ok || rb.code == PrivilegeCode::Stripped) {
+      emit(StepStatus::RolledBack, "Pixel-diff verification failed; automatic rollback succeeded.");
+      return step;
+    }
+  }
   emit(StepStatus::Failed,
        "No visible mutation after retries. Action not committed as success.");
   return step;

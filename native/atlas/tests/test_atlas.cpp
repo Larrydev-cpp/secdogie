@@ -11,6 +11,7 @@
 #include "privilege_manager.h"
 #include "process_perception.h"
 #include "readonly_handle.h"
+#include "token_wall.h"
 
 #include <cstdio>
 #include <cstring>
@@ -358,6 +359,62 @@ int main() {
            "Linux CaptureWindow names DIB / not HID", win.error().detail.c_str());
 #endif
     (void)win;
+  }
+  {
+    TokenSnapshot self_tok;
+    self_tok.pid = 5000;
+    self_tok.integrity = Integrity::Medium;
+    TokenSnapshot kernel_pid;
+    kernel_pid.pid = 4;
+    kernel_pid.image = L"System";
+    kernel_pid.integrity = Integrity::Medium;
+    const PrivilegeError kerr = AllowInspect(self_tok, kernel_pid);
+    Expect(kerr.code == PrivilegeCode::DeniedProtected,
+           "kernel PID 4 / System hard-refused", PrivilegeCodeName(kerr.code));
+
+    TokenSnapshot ntos;
+    ntos.pid = 900;
+    ntos.image = L"ntoskrnl.exe";
+    ntos.integrity = Integrity::Medium;
+    const PrivilegeError nerr = AllowInspect(self_tok, ntos);
+    Expect(nerr.code == PrivilegeCode::DeniedProtected,
+           "ntoskrnl.exe hard-refused", PrivilegeCodeName(nerr.code));
+  }
+  {
+    LoopConfig cfg;
+    cfg.max_retries = 1;
+    cfg.vision_fallback = true;
+    cfg.memory_fallback = false;
+    HybridControlLoop loop(ProcessPerception(), cfg);
+    ControlNode btn;
+    btn.role = ControlRole::Button;
+    btn.name = L"Save";
+    btn.automation_id = L"BTN_SAVE";
+    btn.bounds = {10, 10, 60, 24};
+    PerceptionSnapshot seed;
+    seed.controls.push_back(btn);
+    loop.SetLastSnapshot(seed);
+
+    bool rolled_back = false;
+    loop.SetExecute([](const ControlNode&, const LoopAction&) {
+      return PrivilegeError{PrivilegeCode::Ok, "simulated act"};
+    });
+    loop.SetPostVerify([](const PerceptionSnapshot&, const ControlNode&, const LoopAction&) {
+      return false;  // force structural post-verify assertion failure
+    });
+    loop.SetRollback([&](const ControlNode&, const LoopAction&) {
+      rolled_back = true;
+      return PrivilegeError{PrivilegeCode::Ok, "reverted"};
+    });
+
+    LoopAction act;
+    act.id = "act-save";
+    act.kind = ActionKind::Invoke;
+    act.selector.automation_id = L"BTN_SAVE";
+    const LoopStep res = loop.Run(act);
+    Expect(res.status == StepStatus::RolledBack && rolled_back,
+           "structural PostVerify failure triggers automatic rollback",
+           StepStatusName(res.status));
   }
 
   RunMemoryInspectorTests();
