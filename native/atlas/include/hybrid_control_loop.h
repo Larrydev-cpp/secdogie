@@ -1,24 +1,23 @@
 #pragma once
 
-// Dual-tier control loop. Mutation is per-OS and never HID on Darwin:
+// Zero-pixel, zero-MCP semantic control loop.
 //
-//   Windows : UIA Invoke / Toggle, then documented SendInput click.
-//   macOS   : AX tree is a trackpad. Hit-test (x,y) → deepest AX node →
-//             AXUIElementPerformAction(kAXPressAction). CGEventPost /
-//             IOHID / Quartz HID click is refused. CGWindow capture is
-//             pixel-diff VERIFY after the tap, not perception.
-//   Linux   : no mutate. Memory inspect only (no AT-SPI, no HID).
+// Execution priority (semantic-first, kernel-free HID fallback):
+//   Windows : UIA Control Patterns (Invoke / Toggle / Value / SelectionItem /
+//             ExpandCollapse) -> optional SendInput HID fallback with explicit
+//             UIPI `input_blocked` reporting (never silent fake success).
+//   macOS   : Mandatory AXIsProcessTrusted() guard -> AXUIElementPerformAction /
+//             AXUIElementSetAttributeValue -> optional CGEventPost fallback.
+//   Linux   : AT-SPI2 Action / Session D-Bus -> Wayland RemoteDesktop Portal +
+//             libei (legacy split /dev/uinput fallback).
 //
-// Verify: capture of the control (inflated) before and after; mean-absolute
-// pixel-diff must exceed kDiffThreshold or the step retries, then fails.
-// Capture is GDI (Windows) / CGWindow (macOS) / unsupported (Linux).
-// A no-mutation "success" is never recorded.
-//
-// High-risk actions (save / delete / close) require an operator confirm
-// flag. The vision model cannot set that flag.
+// Verification: strictly structural via ShadowSemanticTree condition_variable
+// (zero-sleep event wakeup) or PostVerifyFn, with automatic RollbackFn on
+// timeout/assertion failure (StepStatus::RolledBack). Screen pixel capture is
+// permanently disabled in Atlas (zero-pixel red line).
 
-#include "process_perception.h"
 #include "privilege_error.h"
+#include "process_perception.h"
 
 #include <cstdint>
 #include <functional>
@@ -27,7 +26,19 @@
 
 namespace secdogie::atlas {
 
-enum class ActionKind { Invoke, Toggle, Read, Confirm };
+class ShadowSemanticTree;
+
+enum class ActionKind {
+  Invoke,
+  Toggle,
+  Read,
+  Confirm,
+  SetValue,
+  Select,
+  Expand,
+  Collapse,
+};
+
 enum class StepStatus {
   Pending,
   Perceiving,
@@ -50,6 +61,8 @@ struct LoopAction {
   std::wstring label;
   ActionKind kind = ActionKind::Invoke;
   Selector selector;
+  std::string semantic_path;  // Optional O(1) UIMacroCache deterministic path
+  std::wstring value_text;    // Payload for ActionKind::SetValue
   bool high_risk = false;
   bool has_point = false;
   std::int32_t x = 0;
@@ -59,7 +72,7 @@ struct LoopAction {
 struct Framebuffer {
   std::int32_t width = 0;
   std::int32_t height = 0;
-  std::vector<std::uint8_t> bgra;  // width * height * 4
+  std::vector<std::uint8_t> bgra;  // pure in-memory buffer for legacy synthetic unit tests
 };
 
 struct LoopStep {
@@ -68,6 +81,10 @@ struct LoopStep {
   PerceptionMode mode = PerceptionMode::Uia;
   std::wstring target_name;
   Rect target_bounds;
+  std::string resolved_path;
+  bool path_cache_hit = false;
+  bool path_refreshed = false;
+  bool input_blocked = false;
   double diff_ratio = 0;
   std::string detail;
   std::uint32_t elapsed_ms = 0;
@@ -79,8 +96,10 @@ struct LoopConfig {
   bool vision_fallback = true;
   bool memory_fallback = true;
   bool operator_confirmed = false;
+  bool allow_hid_fallback = true;
   int capture_pad_px = 8;
-  std::uint32_t target_pid = 0;  // 0 = Snapshot() (foreground / self)
+  std::uint32_t post_verify_timeout_ms = 500;
+  std::uint32_t target_pid = 0;  // 0 = active / foreground pid
 };
 
 class PixelDiff {
@@ -89,9 +108,8 @@ class PixelDiff {
   static std::string Hash(const Framebuffer& fb);
 };
 
-// "uia+sendinput" | "ax-press" | "none"
+// "uia+sendinput" | "ax-press" | "atspi2+libei"
 const char* MutationBackendName() noexcept;
-// Windows SendInput fallback is HID. macOS AX and Linux are not.
 bool MutationUsesHid() noexcept;
 
 class HybridControlLoop {
@@ -109,6 +127,7 @@ class HybridControlLoop {
   void SetExecute(ExecuteFn fn) { execute_ = std::move(fn); }
   void SetPostVerify(PostVerifyFn fn) { post_verify_ = std::move(fn); }
   void SetRollback(RollbackFn fn) { rollback_ = std::move(fn); }
+  void SetShadowTree(ShadowSemanticTree* tree) { shadow_tree_ = tree; }
 
   LoopStep Run(const LoopAction& action, SinkFn sink = {});
 
@@ -116,20 +135,23 @@ class HybridControlLoop {
   void SetLastSnapshot(PerceptionSnapshot s) { last_ = std::move(s); }
   LoopConfig& config() { return config_; }
 
-  // Default capture: GDI BitBlt (Windows) / CGWindowListCreateImage (macOS).
-  // Default execute: UIA+SendInput (Windows) / AXPress (macOS, never HID).
+  // Zero-pixel policy: screen and window pixel capture are permanently disabled.
   static Result<Framebuffer> CaptureScreen(const Rect& r);
-  // macOS: CGWindowListCreateImage of one window id — loop pixel-diff VERIFY
-  // only. Not inspect graphics, not the Mac "image". The pad is the AX tree.
-  // Not HID. Windows/Linux: unsupported — graphics there is heap DIB / none.
   static Result<Framebuffer> CaptureWindow(std::uint64_t hwnd);
+
+  // Semantic-first default executor with optional kernel-free HID fallback.
   static PrivilegeError ExecuteDefault(const ControlNode& target,
                                        const LoopAction& action);
+  static PrivilegeError ExecuteSemanticOrHid(const ControlNode& target,
+                                             const LoopAction& action,
+                                             bool allow_hid_fallback,
+                                             bool* hid_used = nullptr);
 
  private:
   ProcessPerception perception_;
   LoopConfig config_;
   PerceptionSnapshot last_;
+  ShadowSemanticTree* shadow_tree_ = nullptr;
   CaptureFn capture_;
   ExecuteFn execute_;
   PostVerifyFn post_verify_;

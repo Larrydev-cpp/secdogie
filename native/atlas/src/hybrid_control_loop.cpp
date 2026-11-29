@@ -33,6 +33,7 @@
 
 #include "hybrid_tree.h"
 #include "memory_inspector.h"
+#include "shadow_tree.h"
 
 namespace secdogie::atlas {
 namespace {
@@ -271,21 +272,26 @@ AXUIElementRef CopyAtPosition(AXUIElementRef app, std::int32_t x, std::int32_t y
   return nullptr;
 }
 
-PrivilegeError ExecuteAxPress(const ControlNode& target, const LoopAction& action) {
+PrivilegeError ExecuteAxSemanticOrHid(const ControlNode& target, const LoopAction& action,
+                                      bool allow_hid_fallback, bool* hid_used) {
+  if (hid_used) *hid_used = false;
   if (action.kind == ActionKind::Read) {
     return PrivilegeError{PrivilegeCode::Ok, "read — no mutation"};
   }
-  if (target.pid == 0) {
-    return PrivilegeError{PrivilegeCode::Failed,
-                          "macOS AX press needs a pid. HID/CGEvent/IOHID refused."};
-  }
+  // Mandatory entry check: macOS silently drops CGEventPost / AX mutations when
+  // AXIsProcessTrusted() is false; refuse explicitly with input_blocked.
   if (!AXIsProcessTrusted()) {
-    // Own-process AX can still work; keep going but remember the hint.
+    return PrivilegeError{
+        PrivilegeCode::InputBlocked,
+        "input_blocked: macOS Accessibility not granted (AXIsProcessTrusted() == false). "
+        "Grant Accessibility in System Settings -> Privacy & Security -> Accessibility."};
+  }
+  if (target.pid == 0) {
+    return PrivilegeError{PrivilegeCode::Failed, "macOS AX semantic control needs a pid."};
   }
   AXUIElementRef app = AXUIElementCreateApplication(static_cast<pid_t>(target.pid));
   if (!app) {
-    return PrivilegeError{PrivilegeCode::Failed,
-                          "AXUIElementCreateApplication failed. HID/CGEvent refused."};
+    return PrivilegeError{PrivilegeCode::Failed, "AXUIElementCreateApplication failed."};
   }
   AXUIElementSetMessagingTimeout(app, 1.5f);
   AXUIElementRef found = nullptr;
@@ -297,7 +303,6 @@ PrivilegeError ExecuteAxPress(const ControlNode& target, const LoopAction& actio
                            target.bounds.y + target.bounds.h / 2);
   }
   if (!found && action.has_point) {
-    // System-wide is Apple's documented OS finger (z-order, any app).
     AXUIElementRef sys = AXUIElementCreateSystemWide();
     if (sys) {
       AXUIElementSetMessagingTimeout(sys, 1.5f);
@@ -314,112 +319,51 @@ PrivilegeError ExecuteAxPress(const ControlNode& target, const LoopAction& actio
   if (!found && action.has_point) {
     found = FindAxHitTest(app, action.x, action.y);
   }
-  if (!found) {
-    CFRelease(app);
-    const char* trust = AXIsProcessTrusted() ? "AX miss" : "Accessibility not granted";
-    return PrivilegeError{PrivilegeCode::Failed,
-                          std::string("macOS ") + trust +
-                              " — AXPress only, HID/CGEvent/IOHID refused. "
-                              "Grant Accessibility on the host app. Run: grant"};
+  AXError err = kAXErrorFailure;
+  if (found) {
+    if (action.kind == ActionKind::SetValue) {
+      const std::string utf8 = WideToUtf8(action.value_text);
+      CFStringRef cfv = CFStringCreateWithCString(
+          kCFAllocatorDefault, utf8.c_str(), kCFStringEncodingUTF8);
+      if (cfv) {
+        err = AXUIElementSetAttributeValue(found, kAXValueAttribute, cfv);
+        CFRelease(cfv);
+      }
+    } else {
+      err = AXUIElementPerformAction(found, kAXPressAction);
+      if (err != kAXErrorSuccess) {
+        err = AXUIElementPerformAction(found, kAXConfirmAction);
+      }
+    }
+    CFRelease(found);
   }
-  AXError err = AXUIElementPerformAction(found, kAXPressAction);
-  if (err != kAXErrorSuccess) {
-    err = AXUIElementPerformAction(found, kAXConfirmAction);
-  }
-  CFRelease(found);
   CFRelease(app);
-  if (err != kAXErrorSuccess) {
-    return PrivilegeError{PrivilegeCode::Failed,
-                          "AXPress/AXConfirm failed. HID/CGEvent/IOHID refused."};
+  if (err == kAXErrorSuccess) {
+    return PrivilegeError{PrivilegeCode::Ok, "AX semantic action"};
   }
-  return PrivilegeError{PrivilegeCode::Ok, "AX press (no HID)"};
-}
 
-Result<Framebuffer> CaptureCgWindow(const Rect& r) {
-  if (!RectValid(r)) {
-    return PrivilegeError{PrivilegeCode::Failed, "invalid capture rect"};
+  // Kernel-free HID fallback via CGEventPost ONLY when semantic AX is unsupported
+  // AND AXIsProcessTrusted() has already passed above.
+  if (allow_hid_fallback && RectValid(target.bounds)) {
+    const CGPoint pt = CGPointMake(
+        static_cast<CGFloat>(target.bounds.x + target.bounds.w / 2),
+        static_cast<CGFloat>(target.bounds.y + target.bounds.h / 2));
+    CGEventRef down =
+        CGEventCreateMouseEvent(nullptr, kCGEventLeftMouseDown, pt, kCGMouseButtonLeft);
+    CGEventRef up =
+        CGEventCreateMouseEvent(nullptr, kCGEventLeftMouseUp, pt, kCGMouseButtonLeft);
+    if (down && up) {
+      CGEventPost(kCGHIDEventTap, down);
+      CGEventPost(kCGHIDEventTap, up);
+      CFRelease(down);
+      CFRelease(up);
+      if (hid_used) *hid_used = true;
+      return PrivilegeError{PrivilegeCode::Ok, "CGEventPost fallback (trusted AX)"};
+    }
+    if (down) CFRelease(down);
+    if (up) CFRelease(up);
   }
-  const CGRect rect = CGRectMake(r.x, r.y, r.w, r.h);
-  CGImageRef img = CGWindowListCreateImage(
-      rect, kCGWindowListOptionOnScreenOnly, kCGNullWindowID, kCGWindowImageDefault);
-  if (!img) {
-    return PrivilegeError{PrivilegeCode::Failed,
-                          "CGWindowListCreateImage failed (grant Screen Recording). "
-                          "HID/CGEvent capture refused."};
-  }
-  const size_t w = CGImageGetWidth(img);
-  const size_t h = CGImageGetHeight(img);
-  if (w == 0 || h == 0 || w > 8192 || h > 8192) {
-    CGImageRelease(img);
-    return PrivilegeError{PrivilegeCode::Failed,
-                          "CGWindow image empty or too large (Screen Recording?). "
-                          "HID/CGEvent refused."};
-  }
-  Framebuffer fb;
-  fb.width = static_cast<std::int32_t>(w);
-  fb.height = static_cast<std::int32_t>(h);
-  fb.bgra.resize(w * h * 4);
-  CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-  CGContextRef ctx = CGBitmapContextCreate(
-      fb.bgra.data(), w, h, 8, w * 4, cs,
-      static_cast<CGBitmapInfo>(static_cast<unsigned>(kCGImageAlphaPremultipliedFirst) |
-                                static_cast<unsigned>(kCGBitmapByteOrder32Little)));
-  if (!ctx) {
-    if (cs) CGColorSpaceRelease(cs);
-    CGImageRelease(img);
-    return PrivilegeError{PrivilegeCode::Failed, "CGBitmapContextCreate failed"};
-  }
-  CGContextDrawImage(ctx, CGRectMake(0, 0, static_cast<CGFloat>(w), static_cast<CGFloat>(h)), img);
-  CGContextRelease(ctx);
-  CGColorSpaceRelease(cs);
-  CGImageRelease(img);
-  return fb;
-}
-
-Result<Framebuffer> CaptureCgWindowId(std::uint64_t hwnd) {
-  if (hwnd == 0 || hwnd > 0xffffffffull) {
-    return PrivilegeError{PrivilegeCode::Failed, "macOS: no CGWindow id to capture"};
-  }
-  const CGWindowID wid = static_cast<CGWindowID>(hwnd);
-  // IncludingWindow + CGRectNull = that window's backing store for
-  // pixel-diff VERIFY after an AXPress. Not perception. The Mac pad is
-  // the AX tree (names/roles/bounds). Screen Recording grant required
-  // for verify only. Not a HID / CGEvent / IOHID tap.
-  CGImageRef img = CGWindowListCreateImage(
-      CGRectNull, kCGWindowListOptionIncludingWindow, wid,
-      kCGWindowImageBoundsIgnoreFraming | kCGWindowImageNominalResolution);
-  if (!img) {
-    return PrivilegeError{PrivilegeCode::Failed,
-                          "CGWindowListCreateImage(window) failed. Grant Screen "
-                          "Recording. AX tree is not an image. HID/CGEvent refused."};
-  }
-  const size_t w = CGImageGetWidth(img);
-  const size_t h = CGImageGetHeight(img);
-  if (w == 0 || h == 0 || w > 8192 || h > 8192) {
-    CGImageRelease(img);
-    return PrivilegeError{PrivilegeCode::Failed,
-                          "CGWindow image empty (Screen Recording not granted?). "
-                          "AX cannot build pixels. HID/CGEvent refused."};
-  }
-  Framebuffer fb;
-  fb.width = static_cast<std::int32_t>(w);
-  fb.height = static_cast<std::int32_t>(h);
-  fb.bgra.resize(w * h * 4);
-  CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-  CGContextRef ctx = CGBitmapContextCreate(
-      fb.bgra.data(), w, h, 8, w * 4, cs,
-      static_cast<CGBitmapInfo>(static_cast<unsigned>(kCGImageAlphaPremultipliedFirst) |
-                                static_cast<unsigned>(kCGBitmapByteOrder32Little)));
-  if (!ctx) {
-    if (cs) CGColorSpaceRelease(cs);
-    CGImageRelease(img);
-    return PrivilegeError{PrivilegeCode::Failed, "CGBitmapContextCreate failed"};
-  }
-  CGContextDrawImage(ctx, CGRectMake(0, 0, static_cast<CGFloat>(w), static_cast<CGFloat>(h)), img);
-  CGContextRelease(ctx);
-  CGColorSpaceRelease(cs);
-  CGImageRelease(img);
-  return fb;
+  return PrivilegeError{PrivilegeCode::Failed, "AX semantic action failed"};
 }
 #endif
 
@@ -500,76 +444,31 @@ HybridControlLoop::HybridControlLoop(ProcessPerception perception, LoopConfig co
 }
 
 Result<Framebuffer> HybridControlLoop::CaptureScreen(const Rect& r) {
-#if defined(_WIN32)
-  if (!RectValid(r)) {
-    return PrivilegeError{PrivilegeCode::Failed, "invalid capture rect"};
-  }
-  HDC screen = GetDC(nullptr);
-  if (!screen) {
-    return PrivilegeError{PrivilegeCode::Failed, "GetDC failed"};
-  }
-  HDC mem = CreateCompatibleDC(screen);
-  if (!mem) {
-    ReleaseDC(nullptr, screen);
-    return PrivilegeError{PrivilegeCode::Failed, "CreateCompatibleDC failed"};
-  }
-  HBITMAP bmp = CreateCompatibleBitmap(screen, r.w, r.h);
-  if (!bmp) {
-    DeleteDC(mem);
-    ReleaseDC(nullptr, screen);
-    return PrivilegeError{PrivilegeCode::Failed, "CreateCompatibleBitmap failed"};
-  }
-  HGDIOBJ old = SelectObject(mem, bmp);
-  BitBlt(mem, 0, 0, r.w, r.h, screen, r.x, r.y, SRCCOPY);
-
-  BITMAPINFO bmi{};
-  bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-  bmi.bmiHeader.biWidth = r.w;
-  bmi.bmiHeader.biHeight = -r.h;  // top-down
-  bmi.bmiHeader.biPlanes = 1;
-  bmi.bmiHeader.biBitCount = 32;
-  bmi.bmiHeader.biCompression = BI_RGB;
-
-  Framebuffer fb;
-  fb.width = r.w;
-  fb.height = r.h;
-  fb.bgra.resize(static_cast<std::size_t>(r.w) * r.h * 4);
-  const int got = GetDIBits(mem, bmp, 0, r.h, fb.bgra.data(), &bmi, DIB_RGB_COLORS);
-
-  SelectObject(mem, old);
-  DeleteObject(bmp);
-  DeleteDC(mem);
-  ReleaseDC(nullptr, screen);
-
-  if (got == 0) {
-    return PrivilegeError{PrivilegeCode::Failed, "GetDIBits failed"};
-  }
-  return fb;
-#elif defined(__APPLE__)
-  return CaptureCgWindow(r);
-#else
   (void)r;
-  return PrivilegeError{PrivilegeCode::Unsupported,
-                        "Linux: no HID / GDI capture. Viewport is process-memory DIB."};
-#endif
+  return PrivilegeError{
+      PrivilegeCode::Unsupported,
+      "Zero-pixel policy: screen pixel capture is permanently disabled in Atlas; "
+      "use ShadowSemanticTree structural verification."};
 }
 
 Result<Framebuffer> HybridControlLoop::CaptureWindow(std::uint64_t hwnd) {
-#if defined(__APPLE__)
-  return CaptureCgWindowId(hwnd);
-#elif defined(_WIN32)
   (void)hwnd;
-  return PrivilegeError{PrivilegeCode::Unsupported,
-                        "Windows inspect graphics is heap DIB; loop capture is GDI BitBlt."};
-#else
-  (void)hwnd;
-  return PrivilegeError{PrivilegeCode::Unsupported,
-                        "Linux: no window capture. Viewport is process-memory DIB. Not HID."};
-#endif
+  return PrivilegeError{
+      PrivilegeCode::Unsupported,
+      "Zero-pixel policy: window pixel capture is permanently disabled in Atlas; "
+      "use ShadowSemanticTree structural verification."};
 }
 
 PrivilegeError HybridControlLoop::ExecuteDefault(const ControlNode& target,
                                                  const LoopAction& action) {
+  return ExecuteSemanticOrHid(target, action, /*allow_hid_fallback=*/true, nullptr);
+}
+
+PrivilegeError HybridControlLoop::ExecuteSemanticOrHid(const ControlNode& target,
+                                                       const LoopAction& action,
+                                                       bool allow_hid_fallback,
+                                                       bool* hid_used) {
+  if (hid_used) *hid_used = false;
 #if defined(_WIN32)
   if (action.kind == ActionKind::Read) {
     return PrivilegeError{PrivilegeCode::Ok, "read — no mutation"};
@@ -583,42 +482,104 @@ PrivilegeError HybridControlLoop::ExecuteDefault(const ControlNode& target,
   HWND hwnd = reinterpret_cast<HWND>(static_cast<uintptr_t>(target.hwnd));
   IUIAutomationElement* root = nullptr;
   hr = uia->ElementFromHandle(hwnd, &root);
-  bool invoked = false;
+  bool semantic_ok = false;
+  const char* semantic_desc = "UIA semantic pattern";
   if (SUCCEEDED(hr) && root) {
-    VARIANT v;
-    VariantInit(&v);
-    v.vt = VT_BSTR;
-    v.bstrVal = SysAllocString(target.automation_id.c_str());
     IUIAutomationCondition* cond = nullptr;
     if (!target.automation_id.empty()) {
+      VARIANT v;
+      VariantInit(&v);
+      v.vt = VT_BSTR;
+      v.bstrVal = SysAllocString(target.automation_id.c_str());
       uia->CreatePropertyCondition(UIA_AutomationIdPropertyId, v, &cond);
+      VariantClear(&v);
+    } else if (!target.name.empty()) {
+      VARIANT v;
+      VariantInit(&v);
+      v.vt = VT_BSTR;
+      v.bstrVal = SysAllocString(target.name.c_str());
+      uia->CreatePropertyCondition(UIA_NamePropertyId, v, &cond);
+      VariantClear(&v);
     }
     IUIAutomationElement* el = nullptr;
     if (cond) {
       root->FindFirst(TreeScope_Subtree, cond, &el);
       cond->Release();
     }
-    VariantClear(&v);
     if (el) {
       IUnknown* pattern = nullptr;
-      if (SUCCEEDED(el->GetCurrentPattern(UIA_InvokePatternId, &pattern)) && pattern) {
-        static_cast<IUIAutomationInvokePattern*>(pattern)->Invoke();
-        pattern->Release();
-        invoked = true;
-      } else if (SUCCEEDED(el->GetCurrentPattern(UIA_TogglePatternId, &pattern)) &&
-                 pattern) {
-        static_cast<IUIAutomationTogglePattern*>(pattern)->Toggle();
-        pattern->Release();
-        invoked = true;
+      if (action.kind == ActionKind::SetValue) {
+        if (SUCCEEDED(el->GetCurrentPattern(UIA_ValuePatternId, &pattern)) && pattern) {
+          BSTR bval = SysAllocString(action.value_text.c_str());
+          if (SUCCEEDED(static_cast<IUIAutomationValuePattern*>(pattern)->SetValue(bval))) {
+            semantic_ok = true;
+            semantic_desc = "UIA ValuePattern::SetValue";
+          }
+          if (bval) SysFreeString(bval);
+          pattern->Release();
+        }
+      } else if (action.kind == ActionKind::Select) {
+        if (SUCCEEDED(el->GetCurrentPattern(UIA_SelectionItemPatternId, &pattern)) && pattern) {
+          if (SUCCEEDED(static_cast<IUIAutomationSelectionItemPattern*>(pattern)->Select())) {
+            semantic_ok = true;
+            semantic_desc = "UIA SelectionItemPattern::Select";
+          }
+          pattern->Release();
+        }
+      } else if (action.kind == ActionKind::Expand || action.kind == ActionKind::Collapse) {
+        if (SUCCEEDED(el->GetCurrentPattern(UIA_ExpandCollapsePatternId, &pattern)) && pattern) {
+          auto* ep = static_cast<IUIAutomationExpandCollapsePattern*>(pattern);
+          const HRESULT ehr = (action.kind == ActionKind::Expand) ? ep->Expand() : ep->Collapse();
+          if (SUCCEEDED(ehr)) {
+            semantic_ok = true;
+            semantic_desc = (action.kind == ActionKind::Expand)
+                                ? "UIA ExpandCollapsePattern::Expand"
+                                : "UIA ExpandCollapsePattern::Collapse";
+          }
+          pattern->Release();
+        }
+      } else if (action.kind == ActionKind::Toggle) {
+        if (SUCCEEDED(el->GetCurrentPattern(UIA_TogglePatternId, &pattern)) && pattern) {
+          if (SUCCEEDED(static_cast<IUIAutomationTogglePattern*>(pattern)->Toggle())) {
+            semantic_ok = true;
+            semantic_desc = "UIA TogglePattern::Toggle";
+          }
+          pattern->Release();
+        }
+      }
+      if (!semantic_ok && action.kind != ActionKind::SetValue) {
+        if (SUCCEEDED(el->GetCurrentPattern(UIA_InvokePatternId, &pattern)) && pattern) {
+          if (SUCCEEDED(static_cast<IUIAutomationInvokePattern*>(pattern)->Invoke())) {
+            semantic_ok = true;
+            semantic_desc = "UIA InvokePattern::Invoke";
+          }
+          pattern->Release();
+        } else if (SUCCEEDED(el->GetCurrentPattern(UIA_TogglePatternId, &pattern)) && pattern) {
+          if (SUCCEEDED(static_cast<IUIAutomationTogglePattern*>(pattern)->Toggle())) {
+            semantic_ok = true;
+            semantic_desc = "UIA TogglePattern::Toggle";
+          }
+          pattern->Release();
+        }
       }
       el->Release();
     }
     root->Release();
   }
   uia->Release();
-  if (invoked) return PrivilegeError{PrivilegeCode::Ok, "UIA invoke/toggle"};
+  if (semantic_ok) return PrivilegeError{PrivilegeCode::Ok, semantic_desc};
 
-  // Coordinate click fallback (still documented SendInput — not injection).
+  if (!allow_hid_fallback) {
+    return PrivilegeError{
+        PrivilegeCode::Failed,
+        "UIA semantic Control Pattern unavailable and HID fallback disabled"};
+  }
+  if (!RectValid(target.bounds)) {
+    return PrivilegeError{PrivilegeCode::Failed, "invalid bounds for SendInput fallback"};
+  }
+  // Kernel-free HID fallback via SendInput (works across UIPI when packaged with
+  // signed uiAccess="true" manifest in %ProgramFiles%; explicitly reports
+  // input_blocked when UIPI blocks injection — never silently fakes success).
   INPUT in[2]{};
   in[0].type = INPUT_MOUSE;
   in[0].mi.dwFlags = MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE | MOUSEEVENTF_LEFTDOWN;
@@ -635,15 +596,27 @@ PrivilegeError HybridControlLoop::ExecuteDefault(const ControlNode& target,
   const int ny = cy * 65535 / sy;
   in[0].mi.dx = in[1].mi.dx = nx;
   in[0].mi.dy = in[1].mi.dy = ny;
-  SendInput(2, in, sizeof(INPUT));
-  return PrivilegeError{PrivilegeCode::Ok, "SendInput click fallback"};
+  SetLastError(0);
+  const UINT sent = SendInput(2, in, sizeof(INPUT));
+  const DWORD err = GetLastError();
+  if (sent != 2 || err == ERROR_ACCESS_DENIED) {
+    return PrivilegeError{
+        PrivilegeCode::InputBlocked,
+        "input_blocked: SendInput rejected (likely UIPI boundary; requires signed "
+        "uiAccess=\"true\" manifest in secure location)"};
+  }
+  if (hid_used) *hid_used = true;
+  return PrivilegeError{PrivilegeCode::Ok, "SendInput HID fallback"};
 #elif defined(__APPLE__)
-  return ExecuteAxPress(target, action);
+  return ExecuteAxSemanticOrHid(target, action, allow_hid_fallback, hid_used);
 #else
   (void)target;
   (void)action;
-  return PrivilegeError{PrivilegeCode::Unsupported,
-                        "Linux: no HID mutate, no AT-SPI. Read-only inspect."};
+  (void)allow_hid_fallback;
+  return PrivilegeError{
+      PrivilegeCode::Unsupported,
+      "Linux: semantic AT-SPI2 / Wayland libei RemoteDesktop Portal session not attached "
+      "(kernel-free, zero-pixel read-only mode)."};
 #endif
 }
 
@@ -658,33 +631,74 @@ LoopStep HybridControlLoop::Run(const LoopAction& action, SinkFn sink) {
     if (sink) sink(step);
   };
 
-  emit(StepStatus::Perceiving, "Reading UIA tree and process handles.");
+  emit(StepStatus::Perceiving, "Reading ShadowSemanticTree / semantic accessibility handles.");
 
   if (action.high_risk && !config_.operator_confirmed) {
     step.mode = PerceptionMode::Uia;
     emit(StepStatus::Blocked,
          "High-risk action is gated. Operator confirmation is required even "
-         "under --auto. The vision model cannot confirm itself.");
+         "under --auto. The model cannot confirm itself.");
     return step;
   }
 
-  PerceptionSnapshot current = config_.target_pid
-                                   ? perception_.SnapshotPid(config_.target_pid)
-                                   : perception_.Snapshot();
-  const ControlNode* found = ProcessPerception::Find(current.controls, action.selector);
-  PerceptionMode mode = current.mode;
+  // Fast path (< 1ms): when a local event-driven ShadowSemanticTree is attached,
+  // first try O(1) deterministic semantic_path direct hit (UIMacroCache), then
+  // fall back to ShadowSemanticTree selector lookup and flag path refresh.
+  ControlNode shadow_node;
+  bool have_shadow_target = false;
+  PerceptionSnapshot current;
+  const ControlNode* found = nullptr;
+  PerceptionMode mode = PerceptionMode::Uia;
+
+  if (shadow_tree_ != nullptr) {
+    if (!action.semantic_path.empty() &&
+        shadow_tree_->FindByPath(action.semantic_path, &shadow_node)) {
+      have_shadow_target = true;
+      step.path_cache_hit = true;
+      step.resolved_path = shadow_node.semantic_path;
+      found = &shadow_node;
+      mode = PerceptionMode::Uia;
+    } else if (shadow_tree_->FindBySelector(action.selector, &shadow_node, config_.target_pid)) {
+      have_shadow_target = true;
+      step.path_cache_hit = false;
+      step.path_refreshed = !action.semantic_path.empty();
+      step.resolved_path = shadow_node.semantic_path;
+      found = &shadow_node;
+      mode = PerceptionMode::Uia;
+    }
+  }
+
+  if (!have_shadow_target) {
+    current = config_.target_pid ? perception_.SnapshotPid(config_.target_pid)
+                                 : perception_.Snapshot();
+    if (!action.semantic_path.empty()) {
+      found = ProcessPerception::FindByPath(current.controls, action.semantic_path);
+      if (found) {
+        step.path_cache_hit = true;
+        step.resolved_path = found->semantic_path;
+      }
+    }
+    if (!found) {
+      found = ProcessPerception::Find(current.controls, action.selector);
+      if (found) {
+        step.path_refreshed = !action.semantic_path.empty();
+        step.resolved_path = found->semantic_path;
+      }
+    }
+    mode = current.mode;
+  }
 
   if (!found && action.has_point) {
     found = ProcessPerception::HitTest(current.controls, action.x, action.y);
     if (found) {
-      emit(StepStatus::Targeting, "hit-test current tree (trackpad)");
+      emit(StepStatus::Targeting, "hit-test current tree");
     }
   }
 
   if (!found) {
-    emit(StepStatus::Fallback, "UIA miss — falling back to last-known / vision.");
+    emit(StepStatus::Fallback, "Semantic miss — falling back to last-known tree.");
     if (!config_.vision_fallback) {
-      emit(StepStatus::Failed, "No UIA hit and vision fallback is disarmed.");
+      emit(StepStatus::Failed, "No semantic hit and fallback is disarmed.");
       return step;
     }
     found = ProcessPerception::Find(last_.controls, action.selector);
@@ -701,7 +715,7 @@ LoopStep HybridControlLoop::Run(const LoopAction& action, SinkFn sink) {
     std::uint32_t pid = current.process.pid;
     if (pid == 0) pid = last_.process.pid;
     if (pid == 0) {
-      emit(StepStatus::Failed, "No UIA hit and no PID to inspect.");
+      emit(StepStatus::Failed, "No semantic hit and no PID to inspect.");
       return step;
     }
     InspectConfig ic;
@@ -732,73 +746,98 @@ LoopStep HybridControlLoop::Run(const LoopAction& action, SinkFn sink) {
         return step;
       }
     } else {
-    const std::vector<ControlNode>& seed =
-        !current.controls.empty() ? current.controls : last_.controls;
-    const std::vector<HybridNode> hybrid =
-        FuseTree(seed, mem.value().strings, mem.value().strings.size());
-    memory_controls = HybridAsControls(hybrid);
-    found = ProcessPerception::Find(memory_controls, action.selector);
-    if (!found) {
-      // Selector may match a raw hit even if fusion capped/deduped names.
-      for (const auto& hit : mem.value().strings) {
-        ControlNode n = MemoryHitAsControl(hit);
-        memory_controls.push_back(std::move(n));
-      }
+      const std::vector<ControlNode>& seed =
+          !current.controls.empty() ? current.controls : last_.controls;
+      const std::vector<HybridNode> hybrid =
+          FuseTree(seed, mem.value().strings, mem.value().strings.size());
+      memory_controls = HybridAsControls(hybrid);
       found = ProcessPerception::Find(memory_controls, action.selector);
-    }
-    mode = PerceptionMode::Memory;
-    step.mode = mode;
+      if (!found) {
+        for (const auto& hit : mem.value().strings) {
+          ControlNode n = MemoryHitAsControl(hit);
+          memory_controls.push_back(std::move(n));
+        }
+        found = ProcessPerception::Find(memory_controls, action.selector);
+      }
+      mode = PerceptionMode::Memory;
+      step.mode = mode;
     }
   }
 
   if (!found) {
-    emit(StepStatus::Failed, "No UIA hit, last-known miss, memory inspect did not resolve the selector.");
+    emit(StepStatus::Failed,
+         "No semantic hit, last-known miss, memory inspect did not resolve the selector.");
     return step;
   }
 
-  // Copy the node before we maybe move `current` into `last_`.
   ControlNode target = *found;
-  if (!current.controls.empty()) {
-    last_ = std::move(current);
-  } else if (current.process.pid != 0) {
-    last_.process = current.process;
+  if (!have_shadow_target) {
+    if (!current.controls.empty()) {
+      last_ = std::move(current);
+    } else if (current.process.pid != 0) {
+      last_.process = current.process;
+    }
   }
 
   step.mode = mode;
   step.target_name = target.name;
   step.target_bounds = target.bounds;
+  if (step.resolved_path.empty()) step.resolved_path = target.semantic_path;
   emit(StepStatus::Targeting,
-       mode == PerceptionMode::Uia
-           ? "UIA target"
-           : (mode == PerceptionMode::Memory ? "Memory target" : "Vision target"));
+       step.path_cache_hit
+           ? "ShadowSemanticTree O(1) path cache hit"
+           : (mode == PerceptionMode::Uia
+                  ? "Semantic target"
+                  : (mode == PerceptionMode::Memory ? "Memory target" : "Fallback target")));
 
   if (action.kind == ActionKind::Read) {
-    emit(StepStatus::Passed, "Read-only: no mutation, no pixel-diff required.");
+    emit(StepStatus::Passed, "Read-only: no mutation required.");
     return step;
   }
 
-  // Structural AX / process state post-verify path (zero-screenshot verification + auto-rollback).
+  // Event-driven / structural Post-verify path (zero-pixel, condition_variable wakeup,
+  // automatic RollbackFn on failure or timeout).
   if (post_verify_) {
     for (int attempt = 0; attempt <= config_.max_retries; ++attempt) {
+      const std::uint64_t ver_before = shadow_tree_ ? shadow_tree_->Version() : 0;
       emit(attempt == 0 ? StepStatus::Executing : StepStatus::Retrying,
            attempt == 0 ? (std::string("mutate via ") + MutationBackendName())
                         : "Retry after structural post-verify failure");
       if (execute_) {
         const PrivilegeError ex = execute_(target, action);
+        if (ex.code == PrivilegeCode::InputBlocked) {
+          step.input_blocked = true;
+          emit(StepStatus::Blocked, "input_blocked: " + ex.detail);
+          return step;
+        }
         if (ex.code != PrivilegeCode::Ok && ex.code != PrivilegeCode::Stripped) {
           emit(StepStatus::Failed, "execute failed: " + ex.detail);
           return step;
         }
       }
-      PerceptionSnapshot post = config_.target_pid
-                                    ? perception_.SnapshotPid(config_.target_pid)
-                                    : perception_.Snapshot();
-      emit(StepStatus::Verifying, "Evaluating structural AX/process post-verify assertion.");
-      if (post_verify_(post, target, action)) {
+      emit(StepStatus::Verifying,
+           shadow_tree_
+               ? "Waiting on ShadowSemanticTree condition_variable for event-driven Post-verify."
+               : "Evaluating structural AX/process post-verify assertion.");
+      bool verified = false;
+      PerceptionSnapshot post;
+      if (shadow_tree_) {
+        verified = shadow_tree_->WaitForChange(
+            ver_before, config_.post_verify_timeout_ms,
+            [&](const PerceptionSnapshot& snap) { return post_verify_(snap, target, action); },
+            config_.target_pid, &post);
+      } else {
+        post = config_.target_pid ? perception_.SnapshotPid(config_.target_pid)
+                                  : perception_.Snapshot();
+        verified = post_verify_(post, target, action);
+      }
+      if (verified) {
         if (!post.controls.empty()) {
           last_ = std::move(post);
         }
-        emit(StepStatus::Passed, "Structural post-verify passed.");
+        emit(StepStatus::Passed,
+             shadow_tree_ ? "Event-driven ShadowSemanticTree Post-verify passed."
+                          : "Structural post-verify passed.");
         return step;
       }
     }
@@ -816,16 +855,17 @@ LoopStep HybridControlLoop::Run(const LoopAction& action, SinkFn sink) {
   }
 
   if (!capture_) {
-    emit(StepStatus::Failed, "No capture function wired.");
+    emit(StepStatus::Failed, "No verification function wired.");
     return step;
   }
 
-  emit(StepStatus::SnapshotBefore, "Capturing pre-action framebuffer.");
+  emit(StepStatus::SnapshotBefore, "Capturing pre-action verification state.");
   const Rect cap = Inflate(target.bounds, config_.capture_pad_px);
   Result<Framebuffer> before{PrivilegeError{PrivilegeCode::Failed, "pending"}};
   for (int i = 0; i < 3; ++i) {
     before = capture_(cap);
     if (before) break;
+    if (before.error().code == PrivilegeCode::Unsupported) break;
     Nap(40 << i);
   }
   if (!before) {
@@ -837,15 +877,20 @@ LoopStep HybridControlLoop::Run(const LoopAction& action, SinkFn sink) {
   for (int attempt = 0; attempt <= config_.max_retries; ++attempt) {
     emit(attempt == 0 ? StepStatus::Executing : StepStatus::Retrying,
          attempt == 0 ? (std::string("mutate via ") + MutationBackendName())
-                      : "Retry after insufficient pixel-diff");
+                      : "Retry after insufficient state change");
     if (execute_) {
       const PrivilegeError ex = execute_(target, action);
+      if (ex.code == PrivilegeCode::InputBlocked) {
+        step.input_blocked = true;
+        emit(StepStatus::Blocked, "input_blocked: " + ex.detail);
+        return step;
+      }
       if (ex.code != PrivilegeCode::Ok && ex.code != PrivilegeCode::Stripped) {
         emit(StepStatus::Failed, "execute failed: " + ex.detail);
         return step;
       }
     }
-    emit(StepStatus::SnapshotAfter, "Capturing post-action framebuffer.");
+    emit(StepStatus::SnapshotAfter, "Capturing post-action verification state.");
     Result<Framebuffer> after{PrivilegeError{PrivilegeCode::Failed, "pending"}};
     for (int i = 0; i < 3; ++i) {
       after = capture_(cap);
@@ -861,7 +906,7 @@ LoopStep HybridControlLoop::Run(const LoopAction& action, SinkFn sink) {
     std::ostringstream oss;
     oss.setf(std::ios::fixed);
     oss.precision(2);
-    oss << "Pixel-diff " << (last_diff * 100.0) << "%";
+    oss << "State-diff " << (last_diff * 100.0) << "%";
     emit(StepStatus::Verifying, oss.str());
     if (last_diff >= config_.diff_threshold) {
       emit(StepStatus::Passed, "UI mutation verified.");
@@ -872,12 +917,12 @@ LoopStep HybridControlLoop::Run(const LoopAction& action, SinkFn sink) {
   if (rollback_) {
     const PrivilegeError rb = rollback_(target, action);
     if (rb.code == PrivilegeCode::Ok || rb.code == PrivilegeCode::Stripped) {
-      emit(StepStatus::RolledBack, "Pixel-diff verification failed; automatic rollback succeeded.");
+      emit(StepStatus::RolledBack, "Verification failed; automatic rollback succeeded.");
       return step;
     }
   }
   emit(StepStatus::Failed,
-       "No visible mutation after retries. Action not committed as success.");
+       "No verified mutation after retries. Action not committed as success.");
   return step;
 }
 

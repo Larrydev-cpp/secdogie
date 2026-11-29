@@ -1,5 +1,7 @@
+#include "atlas_ipc.h"
 #include "mct_command.h"
 #include "mct_server.h"
+#include "shadow_tree.h"
 
 #include <cstdio>
 #include <cstring>
@@ -16,15 +18,16 @@ using namespace secdogie::atlas;
 static void Usage() {
   std::fputs(
       "atlas_mct — 应用程式 (Windows EXE / Linux / macOS app)\n"
-      "read-only hybrid UIA + process-memory inspector\n"
+      "read-only zero-pixel UIA/AX + ShadowSemanticTree + process-memory inspector\n"
       "\n"
       "  Native application command plane (not a web script).\n"
-      "  Binds 127.0.0.1 only. 0.0.0.0 / LAN / wildcard refused.\n"
+      "  Binds 127.0.0.1 / local IPC only. 0.0.0.0 / LAN / wildcard refused.\n"
       "  Port is operator-chosen (default 17890, 0 = ephemeral).\n"
       "  Commands: list · inspect <pid|name> · find <control> · chain · link · job report / 报表\n"
       "  Never writes the target. TI / PPL / VM_WRITE / ALL_ACCESS refused.\n"
       "\n"
       "  atlas_mct.exe --listen 127.0.0.1:17890\n"
+      "  atlas_mct --listen 127.0.0.1:0 --ipc /tmp/secdogie-atlas.sock\n"
       "  atlas_mct --listen 127.0.0.1:0 --repl\n"
       "  POST /cmd  {\"line\":\"inspect atlas_target\"}\n"
       "  GET  /health   GET /list   POST /inspect\n",
@@ -36,6 +39,7 @@ int main(int argc, char** argv) {
   ListenSpec spec;
   bool repl = false;
   bool listen = true;
+  std::string ipc_endpoint;
   std::string err;
 
   for (int i = 1; i < argc; ++i) {
@@ -51,6 +55,10 @@ int main(int argc, char** argv) {
     if (std::strcmp(a, "--no-listen") == 0) {
       listen = false;
       repl = true;
+      continue;
+    }
+    if (std::strcmp(a, "--ipc") == 0 && i + 1 < argc) {
+      ipc_endpoint = argv[++i];
       continue;
     }
     if (std::strcmp(a, "--listen") == 0 && i + 1 < argc) {
@@ -85,6 +93,21 @@ int main(int argc, char** argv) {
     return 2;
   }
 
+  ShadowSemanticTree shadow_tree;
+  ShadowTreeWatcher watcher(&shadow_tree);
+  AtlasIpcServer ipc_server(&shadow_tree);
+  if (!ipc_endpoint.empty()) {
+    ProcessPerception init_p;
+    PerceptionSnapshot init_snap = init_p.Snapshot();
+    shadow_tree.ReplaceTree(init_snap.process.pid, std::move(init_snap));
+    (void)watcher.Start(0);
+    const PrivilegeError ipc_err = ipc_server.Start(ipc_endpoint);
+    if (ipc_err.code != PrivilegeCode::Ok) {
+      std::fprintf(stderr, "atlas_mct ipc: %s\n", ipc_err.detail.c_str());
+      return 1;
+    }
+  }
+
   MctEnsureFixture();
 
 #if !defined(_WIN32)
@@ -107,14 +130,22 @@ int main(int argc, char** argv) {
     });
     if (!listen) {
       repl_thr.join();
+      ipc_server.Stop();
+      watcher.Stop();
       return 0;
     }
     repl_thr.detach();
   }
 
-  if (!listen) return 0;
+  if (!listen) {
+    ipc_server.Stop();
+    watcher.Stop();
+    return 0;
+  }
   ListenSpec bound;
   const int rc = ServeMct(spec, &bound, &err);
+  ipc_server.Stop();
+  watcher.Stop();
   if (rc != 0) {
     std::fprintf(stderr, "atlas_mct: %s\n", err.c_str());
     return rc;
