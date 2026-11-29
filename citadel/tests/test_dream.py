@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-
 from secdogie_citadel.action_gate import GateContext
 from secdogie_citadel.cortex.curriculum import Lesson
 from secdogie_citadel.cortex.episode_vsa import decode_episode
@@ -27,7 +26,6 @@ from secdogie_citadel.mind.dream import (
     TargetDomain,
     analogical_transfer,
     compositional_replay,
-    deconstruct_anchor,
     deconstruct_hippocampus,
     dream_cycle,
     promote_macro_skill,

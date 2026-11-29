@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import threading
 from pathlib import Path
 
 from . import config as config_mod
@@ -217,6 +218,17 @@ def handle_init_config(args: argparse.Namespace, prog: str) -> int:
     return 0
 
 
+def _can_notify_dialog(prog: str) -> bool:
+    """Only show a blocking Tk dialog for interactive GUI launchers on the main
+    thread -- never inside a headless resident daemon (``secdogie-citadel``) or
+    a background worker thread where a modal box would hang the daemon."""
+    return (
+        _no_console()
+        and prog != "secdogie-citadel"
+        and threading.current_thread() is threading.main_thread()
+    )
+
+
 def resolve_provider(args: argparse.Namespace, prog: str) -> VisionProvider | None:
     from . import dialog
 
@@ -232,7 +244,7 @@ def resolve_provider(args: argparse.Namespace, prog: str) -> VisionProvider | No
             f"--api-key, the {resolved.env_var} environment variable, or Set up / edit API key."
         )
         print(f"error: {msg}", file=sys.stderr)
-        if _no_console():
+        if _can_notify_dialog(prog):
             dialog.notify("secdogie-agent — missing API key", msg, error=True)
         return None
     proxy = getattr(args, "proxy", None)
@@ -242,7 +254,7 @@ def resolve_provider(args: argparse.Namespace, prog: str) -> VisionProvider | No
         )
     except Exception as e:
         print(f"error: {e}", file=sys.stderr)
-        if _no_console():
+        if _can_notify_dialog(prog):
             from . import dialog
             dialog.notify("secdogie-agent — cannot start model", str(e), error=True)
         return None

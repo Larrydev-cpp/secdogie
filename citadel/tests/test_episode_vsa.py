@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-
 from secdogie_citadel.cortex.curriculum import Lesson
 from secdogie_citadel.cortex.episode_vsa import (
     MAX_EPISODE_SLOTS,

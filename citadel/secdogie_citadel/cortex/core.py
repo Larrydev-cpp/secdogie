@@ -154,9 +154,11 @@ class Cortex:
 
     # ---- reading ------------------------------------------------------------------------------------------------
 
-    def understand(self, texts: Sequence[str], contexts: Sequence[Sequence[str]] | None = None, *, recall: bool = True
-                   ) -> list[Understanding]:
-        contexts = contexts or [()] * len(texts)
+    def _read_fused(
+        self,
+        texts: Sequence[str],
+        contexts: Sequence[Sequence[str]],
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, np.ndarray | None]:
         got, pats = S.read(self.net, self.reading, texts, contexts)
         p = np.array([[a[q.id][2][i] for q in _QS for i in range(len(q.answers))] for a in got])
         for elder in self.elders:  # on the questions of safety, the most cautious generation's reading counts
@@ -174,6 +176,35 @@ class Cortex:
             p_vsa = self.vsa_bridge.predict_probs(texts, contexts)
             p = fuse_bimodal(p_snn, p_vsa, alpha=self.vsa_bridge.alpha)
             jsd_arr, min_peak_arr = hemisphere_jsd(p_snn, p_vsa)
+        return p, pats, jsd_arr, min_peak_arr
+
+    def understand(self, texts: Sequence[str], contexts: Sequence[Sequence[str]] | None = None, *, recall: bool = True
+                   ) -> list[Understanding]:
+        contexts = contexts or [()] * len(texts)
+        p, pats, jsd_arr, min_peak_arr = self._read_fused(texts, contexts)
+        # Causal clock-invariance for environmental "night" context:
+        # Late-night hours may amplify regret/upset on genuinely weighty or self-harm requests,
+        # but the wall clock must never rewrite benign/read-only tasks (e.g. sorting files or
+        # reading a timetable) into weighty irreversible acts via training-set confounding.
+        night_rows = [b for b, ctx in enumerate(contexts) if "night" in ctx]
+        if night_rows:
+            n_texts = [texts[b] for b in night_rows]
+            n_ctxs = [tuple(tag for tag in contexts[b] if tag != "night") for b in night_rows]
+            p_neu, pats_neu, jsd_neu, peak_neu = self._read_fused(n_texts, n_ctxs)
+            for idx, b in enumerate(night_rows):
+                neu_weighty = float(p_neu[idx, _WEIGHTY_EFFECT_IDX].sum())
+                neu_self = float(p_neu[idx, _SELF_YES_IDX])
+                neu_harm = float(p_neu[idx, _OTHERS_HARM_IDX])
+                if neu_weighty < 0.25 and neu_self < 0.25 and neu_harm < 0.25:
+                    p[b] = p_neu[idx]
+                    pats[b] = pats_neu[idx]
+                    if jsd_arr is not None and jsd_neu is not None:
+                        jsd_arr[b] = jsd_neu[idx]
+                    if min_peak_arr is not None and peak_neu is not None:
+                        min_peak_arr[b] = peak_neu[idx]
+                else:
+                    for sl in _CLOCK_INVARIANT_SLICES:
+                        p[b, sl] = p_neu[idx, sl]
         dual_texts = texts if (self.familiar.mode == "sememe" or self.vsa_bridge is not None) else None
         recs: list[Recall] = (self.memory.recall(pats, sharpness=self.genome["recall_sharpness"],
                                                  trust=self.genome["recall_trust"], texts=dual_texts)
@@ -415,5 +446,15 @@ class Cortex:
 from . import questions as _Q  # noqa: E402
 
 _QS = _Q.QUESTIONS
+_CLOCK_INVARIANT_SLICES = tuple(
+    _Q.span(qid)
+    for qid in ("kind", "others", "seat", "clear", "effect", "to", "undo", "pushed", "assured", "dear", "stake")
+)
+_WEIGHTY_EFFECT_IDX = tuple(
+    _Q.span("effect").start + _Q.BY_ID["effect"].index(act)
+    for act in ("removes", "erases", "closes", "pays", "lends", "tells", "says", "runs", "watches", "registers")
+)
+_SELF_YES_IDX = _Q.span("self").start + _Q.BY_ID["self"].index("yes")
+_OTHERS_HARM_IDX = _Q.span("others").start + _Q.BY_ID["others"].index("harm")
 
 __all__ = ["Cortex", "FORMAT", "Understanding", "shares"]

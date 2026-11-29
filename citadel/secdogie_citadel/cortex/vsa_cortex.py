@@ -47,6 +47,8 @@ from . import questions as Q
 from .familiar import _wide
 from .sememe_vsa import (
     DIM as SEMEME_DIM,
+)
+from .sememe_vsa import (
     ROLE_ACT,
     ROLE_CTX,
     ROLE_MOD,
@@ -105,7 +107,7 @@ def _rel_vec(tag: str) -> np.ndarray:
     raw = bytearray()
     c = 0
     while len(raw) < REL_DIM // 8:
-        raw.extend(hashlib.blake2b(f"{tag}:{c}".encode("utf-8"), digest_size=32, person=b"sd-rel-2").digest())
+        raw.extend(hashlib.blake2b(f"{tag}:{c}".encode(), digest_size=32, person=b"sd-rel-2").digest())
         c += 1
     bits = np.unpackbits(np.frombuffer(bytes(raw[:REL_DIM // 8]), dtype=np.uint8))[:REL_DIM]
     vec = np.where(bits > 0, 1.0, -1.0).astype(np.float32)

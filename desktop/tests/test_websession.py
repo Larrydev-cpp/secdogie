@@ -13,6 +13,7 @@ from secdogie_desktop.websession import (
     RawPage,
     flatten_nodes,
     normalize_ax_snapshot,
+    parse_aria_snapshot,
     read_page,
     safe_url,
 )
@@ -149,6 +150,31 @@ def test_read_page_validates_context_before_navigating():
     assert driver.calls == []
 
 
+def test_parse_aria_snapshot_builds_ax_tree():
+    aria = (
+        '- heading "Title" [level=1]\n'
+        '- button "Go"\n'
+        "- paragraph: hi\n"
+        '- link "Home":\n'
+        "  - /url: /\n"
+        '  - text: Home\n'
+    )
+    snap = parse_aria_snapshot(aria, title="Example")
+    roots = normalize_ax_snapshot(snap)
+    assert len(roots) == 1
+    assert roots[0].role == "WebArea" and roots[0].name == "Example"
+    flat = flatten_nodes(roots)
+    assert [(n.role, n.name) for n in flat[1:]] == [
+        ("heading", "Title"),
+        ("button", "Go"),
+        ("paragraph", "hi"),
+        ("link", "Home"),
+        ("text", "Home"),
+    ]
+    link = roots[0].children[3]
+    assert link.value == "/"
+
+
 # --- real browser (skips without Playwright installed) ----------------------
 
 
@@ -164,3 +190,5 @@ def test_real_browser_smoke_reads_a_data_document(tmp_path):
     # directly here with a data URL for the smoke.
     raw = PlaywrightDriver().fetch(cfg, "data:text/html,<button>Go</button><p>hi</p>")
     assert raw.ax_snapshot is not None
+    flat = flatten_nodes(normalize_ax_snapshot(raw.ax_snapshot))
+    assert any(n.role == "button" and n.name == "Go" for n in flat)
