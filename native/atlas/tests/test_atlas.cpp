@@ -453,21 +453,27 @@ int main() {
 
     // Concurrent multi-thread reader + incremental writer stress test
     std::atomic<bool> done{false};
+    std::atomic<int> readers_started{0};
     std::atomic<int> read_ok{0};
     std::thread reader1([&]() {
-      while (!done.load()) {
+      ++readers_started;
+      do {
         ControlNode n;
         if (shadow.FindByPath(expected_btn_path, &n) && n.pid == 4242) {
           ++read_ok;
         }
-      }
+      } while (!done.load());
     });
     std::thread reader2([&]() {
-      while (!done.load()) {
+      ++readers_started;
+      do {
         const PerceptionSnapshot s = shadow.ReadSnapshot(4242);
         if (!s.controls.empty()) ++read_ok;
-      }
+      } while (!done.load());
     });
+    while (readers_started.load() < 2) {
+      std::this_thread::yield();
+    }
     for (int i = 0; i < 40; ++i) {
       ControlNode upd = status;
       upd.semantic_path = "Window:WIN_MAIN#0/Text:TXT_STATUS#1";
@@ -478,7 +484,7 @@ int main() {
     done.store(true);
     reader1.join();
     reader2.join();
-    Expect(read_ok.load() > 0 && shadow.FocusedPath() == expected_btn_path,
+    Expect(read_ok.load() >= 2 && shadow.FocusedPath() == expected_btn_path,
            "ShadowSemanticTree handles concurrent shared_mutex reads during incremental writes",
            shadow.FocusedPath().c_str());
 
