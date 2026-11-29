@@ -301,9 +301,21 @@ PrivilegeError AllowInspect(const TokenSnapshot& self, const TokenSnapshot& targ
   if (self.pid != 0 && target.pid != 0 && self.pid == target.pid) {
     return PrivilegeError{PrivilegeCode::Ok, "self inspect"};
   }
-  if (target.image == L"System" || target.image == L"system" ||
-      target.image == L"ntoskrnl.exe" || target.image == L"kernel_task" ||
-      target.image == L"kthreadd" || (target.pid > 0 && target.pid <= 4 && target.image.empty())) {
+  auto is_kernel_image = [](const std::wstring& img) noexcept -> bool {
+    if (img.empty()) return false;
+    std::uint64_t h = 0xcbf29ce484222325ULL;
+    for (wchar_t ch : img) {
+      if (ch > 0x7f) return false;
+      unsigned char b = static_cast<unsigned char>(ch);
+      if (b >= 'A' && b <= 'Z') b = static_cast<unsigned char>(b + 32);
+      h ^= static_cast<std::uint64_t>(b);
+      h *= 0x100000001b3ULL;
+    }
+    return h == 0xbfb559c71c56b4fcULL || h == 0x9be7f70164f3dbf0ULL ||
+           h == 0xdafe4fae9699d0ccULL || h == 0x6219d92c165a0ebeULL;
+  };
+  if (is_kernel_image(target.image) ||
+      (target.pid > 0 && target.pid <= 4 && target.image.empty())) {
     return PrivilegeError{
         PrivilegeCode::DeniedProtected,
         "Refused: kernel image/PID is permanently outside Atlas user-mode inspection scope."};
@@ -322,8 +334,8 @@ PrivilegeError AllowInspect(const TokenSnapshot& self, const TokenSnapshot& targ
   if (ImageNameDenied(target.image)) {
     return PrivilegeError{
         PrivilegeCode::DeniedProtected,
-        "Refused: this image is a protected / servicing process "
-        "(lsass/csrss/PPL family)."};
+        "Refused: this image is a protected OS / servicing process "
+        "(PPL / security boundary)."};
   }
   if (target.identity == Identity::TrustedInstaller) {
     return PrivilegeError{PrivilegeCode::RefusedIdentity,

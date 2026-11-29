@@ -274,11 +274,11 @@ window.addEventListener('pageshow', (event) => {
 });
 
 (async function start() {
-  if (!globalThis.isSecureContext || !globalThis.crypto?.subtle) {
+  if (typeof globalThis.crypto?.getRandomValues !== 'function') {
     document.body.dataset.phase = 'insecure';
     $('lede').textContent = lang === 'zh'
-      ? '这个页面要在 https:// 或 localhost 下打开：浏览器只在那里提供签名用的密钥功能。'
-      : 'Open this page over https:// or on localhost: browsers only provide the signing keys there.';
+      ? '当前浏览器不支持安全随机数（crypto.getRandomValues），无法生成设备密钥。'
+      : 'This browser lacks crypto.getRandomValues, so a device key cannot be generated.';
     $('title').textContent = t('title');
     return;
   }

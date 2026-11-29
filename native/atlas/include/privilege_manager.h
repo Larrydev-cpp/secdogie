@@ -8,7 +8,7 @@
 //   * NT SERVICE\TrustedInstaller impersonation is REFUSED. Token theft of
 //     the servicing identity is a security-boundary bypass; Atlas will not
 //     implement it.
-//   * Anti-EDR, unhooking, and handle-hiding are REFUSED.
+//   * Security-product interference or bypass is REFUSED.
 //   * Process handles are opened read-only (see ReadOnlyProcessHandle).
 //
 // The vision model never chooses the allowlist. Commands must be declared

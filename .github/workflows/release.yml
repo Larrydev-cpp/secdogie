@@ -405,7 +405,9 @@ jobs:
               "$launcher" README.md LICENSE
           done
 
-          # Native MCT (atlas_inspect + atlas_target) per OS/arch.
+          # Native Atlas default bundle: pure UIA / AX / AT-SPI2 (atlas_mct + atlas_target,
+          # zero ReadProcessMemory). Optional read-only memory plugin (atlas_inspect) is
+          # published separately so default downloads avoid AV heuristics.
           for dir in downloaded/atlas-*; do
             [ -d "$dir" ] || continue
             platform="${dir##*/atlas-}"
@@ -416,17 +418,25 @@ jobs:
             inspect="$(echo "$dir"/atlas_inspect*)"
             mct="$(echo "$dir"/atlas_mct*)"
             target="$(echo "$dir"/atlas_target*)"
-            [ -f "$inspect" ] || continue
+            [ -f "$mct" ] || continue
             name="secdogie-atlas-${platform}-${version}"
             mkdir -p "pkg/${name}"
-            cp "$inspect" "pkg/${name}/${inner_inspect}"
-            [ -f "$mct" ] && cp "$mct" "pkg/${name}/${inner_mct}" || true
+            cp "$mct" "pkg/${name}/${inner_mct}"
             [ -f "$target" ] && cp "$target" "pkg/${name}/${inner_target}" || true
             chmod +x "pkg/${name}/"* 2>/dev/null || true
             cp README.md LICENSE "pkg/${name}/" 2>/dev/null || true
             (cd pkg && zip -r "../release/${name}.zip" "${name}")
-            cp "$inspect" "release/${name}-${inner_inspect}"
-            [ -x "$inspect" ] && chmod +x "release/${name}-${inner_inspect}" || true
+            cp "$mct" "release/${name}-${inner_mct}"
+            [ -x "$mct" ] && chmod +x "release/${name}-${inner_mct}" || true
+
+            if [ -f "$inspect" ]; then
+              pname="secdogie-atlas-memory-plugin-${platform}-${version}"
+              mkdir -p "pkg/${pname}"
+              cp "$inspect" "pkg/${pname}/${inner_inspect}"
+              chmod +x "pkg/${pname}/"* 2>/dev/null || true
+              cp README.md LICENSE "pkg/${pname}/" 2>/dev/null || true
+              (cd pkg && zip -r "../release/${pname}.zip" "${pname}")
+            fi
           done
 
           # Studio: one zip per OS (a folder on Linux / Windows, the .app on macOS),

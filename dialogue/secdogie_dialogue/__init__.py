@@ -32,6 +32,7 @@ from .microplanner import (
     is_dead_end,
     is_internal_survey_prompt,
     register_for_novelty,
+    resolve_clarify_choice,
     select_max_ig_question,
 )
 from .protocol import (
@@ -63,6 +64,7 @@ from .protocol import (
     seal,
 )
 from .view import InspectorView, ViewMode, render_view
+from .web_answer import WebSnippet, answer_without_key, extract_query, search_web_summary
 from .wireframe import (
     RADAR_OPTIONS,
     SVG_OPTIONS,
@@ -128,7 +130,13 @@ __all__ = [
     "is_dead_end",
     "is_internal_survey_prompt",
     "register_for_novelty",
+    "resolve_clarify_choice",
     "select_max_ig_question",
+    # zero-API-key lightweight web answer synthesis
+    "WebSnippet",
+    "answer_without_key",
+    "extract_query",
+    "search_web_summary",
     # structural view + geometry
     "InspectorView",
     "ViewMode",

@@ -116,3 +116,93 @@ def test_an_openai_compatible_endpoint_is_asked_over_plain_http(monkeypatch):
     assert sent["url"] == "https://api.deepseek.com/chat/completions" and sent["timeout"] == T.TIMEOUT
     assert sent["headers"]["Authorization"] == "Bearer sk-xyz" and sent["body"]["model"] == "deepseek-chat"
     assert sent["body"]["response_format"] == {"type": "json_object"}
+
+
+def test_thinker_errors_are_classified_redacted_and_surfaced_without_swallowing():
+    import urllib.error
+
+    secret = "sk-ant-api03-SUPERSECRETKEY9999"
+    cfg = T.ThinkerConfig(T.OPENAI, "gpt-4o-mini", "https://api.openai.com/v1", secret)
+
+    def raise_401(*_a):
+        raise urllib.error.HTTPError(
+            "https://api.openai.com/v1/chat/completions",
+            401,
+            f"Unauthorized for {secret}",
+            hdrs=None,
+            fp=None,
+        )
+
+    got, err = T.Thinker(cfg, backend=raise_401).teach_with_status("hi")
+    assert got is None and err is not None
+    assert err.code == "auth_failed" and err.status_code == 401
+    assert "401" in err.message("zh") and "本地模式" in err.message("zh")
+    assert "401" in err.message("en") and "local mode" in err.message("en")
+    assert secret not in err.detail and secret not in err.message("zh")
+
+    def raise_429(*_a):
+        raise urllib.error.HTTPError("https://api.openai.com/v1/chat/completions", 429, "Too Many Requests", None, None)
+
+    _, err429 = T.Thinker(cfg, backend=raise_429).teach_with_status("hi")
+    assert err429 is not None and err429.code == "rate_limited" and err429.status_code == 429
+
+    _, err_to = T.Thinker(cfg, backend=lambda *a: (_ for _ in ()).throw(TimeoutError("timed out"))).teach_with_status("hi")
+    assert err_to is not None and err_to.code == "timeout"
+
+    _, err_net = T.Thinker(cfg, backend=lambda *a: (_ for _ in ()).throw(urllib.error.URLError("dns failed"))).teach_with_status("hi")
+    assert err_net is not None and err_net.code == "network"
+
+    _, err_bad = T.Thinker(cfg, backend=lambda *a: {"wrong": 1}).teach_with_status("hi")
+    assert err_bad is not None and err_bad.code == "invalid_response"
+
+
+def test_apprentice_records_thinker_error_instead_of_alone_and_consults_for_unanswered_ask():
+    import urllib.error
+
+    from secdogie_citadel.cortex import genome as G
+    from secdogie_citadel.cortex.apprentice import Ledger
+    from secdogie_citadel.cortex.core import Understanding
+    from secdogie_citadel.deliberate import deliberate
+
+    def _ask_understanding(text: str) -> Understanding:
+        ans = {}
+        for q in Q.QUESTIONS:
+            a = "ask" if q.id == "kind" else q.default
+            sure = 0.98
+            rest = (1.0 - sure) / (len(q.answers) - 1)
+            ans[q.id] = (a, sure, tuple(sure if c == a else rest for c in q.choices))
+        return Understanding(text, ans, 0.0, (), 0.0, (), "test", "", "")
+
+    class _Cortex:
+        def __init__(self):
+            self.genome = G.default()
+            self.genome["spot_check"] = 0.0
+            self.ledger = Ledger()
+            self.learned = []
+
+        def understand(self, texts, contexts=None, recall=True):
+            return [_ask_understanding(t) for t in texts]
+
+        def learn(self, lesson, surprise=1.0):
+            self.learned.append(lesson)
+
+    cfg = T.ThinkerConfig(T.OPENAI, "deepseek-chat", "https://api.deepseek.com/v1", "sk-bad-key-123456")
+
+    def fail_401(*_a):
+        raise urllib.error.HTTPError("https://api.deepseek.com/v1/chat/completions", 401, "Unauthorized", None, None)
+
+    c_fail = _Cortex()
+    d_fail = deliberate("今天天气怎么样", cortex=c_fail, teacher=T.Thinker(cfg, backend=fail_401).teach)
+    assert c_fail.ledger.errors == 1
+    assert c_fail.ledger.alone == 0
+    assert c_fail.ledger.last_error is not None and c_fail.ledger.last_error["code"] == "auth_failed"
+    assert d_fail.teacher_error is not None and d_fail.teacher_error["code"] == "auth_failed"
+    assert d_fail.journal_body("今天天气怎么样")["teacher_error"]["code"] == "auth_failed"
+
+    c_ok = _Cortex()
+    good_ask = {**{q.id: q.default for q in Q.QUESTIONS}, "kind": "ask", "reply": "黑洞是引力极强的天体区域。"}
+    d_ok = deliberate("给我讲讲黑洞", cortex=c_ok, teacher=T.Thinker(cfg, backend=lambda *a: good_ask).teach)
+    assert d_ok.teacher_error is None
+    assert d_ok.says == "黑洞是引力极强的天体区域。" and d_ok.source == "teacher"
+    assert c_ok.ledger.errors == 0
+

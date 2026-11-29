@@ -842,6 +842,75 @@ class MicroPlanner:
             "options": [o.label for o in _options_for_qid("clear", lang_key)],
         }
 
+    def compose_answer(
+        self,
+        query: str,
+        summary: str = "",
+        *,
+        source_label: str = "",
+        is_weather: bool = False,
+        lang: str = "zh",
+    ) -> str:
+        """Turn a zero-key web summary (or offline fallback) into a natural conversational reply."""
+        lang_key = "en" if lang == "en" else "zh"
+        clean_q = (query or "").strip()[:48]
+        clean_s = (summary or "").strip()
+        if clean_s:
+            if source_label:
+                if lang_key == "en":
+                    return f"{clean_s} (Source: {source_label})"
+                return f"{clean_s}（来源：{source_label}）"
+            return clean_s
+        if is_weather:
+            if lang_key == "en":
+                return (
+                    "I couldn't reach the weather service right now in local mode. "
+                    "Tell me the city name or check your network connection, and I'll look it up again."
+                )
+            return "本地联网天气服务暂时没连上；你可以告诉我具体城市名（例如「北京今天天气」），或检查网络后再问我。"
+        if lang_key == "en":
+            topic = f" about “{clean_q}”" if clean_q else ""
+            return (
+                f"I'm running in local mode without an external AI key and couldn't fetch a quick summary{topic} right now. "
+                "Try checking your network, narrowing the topic, or connecting an external model on the Gate page."
+            )
+        topic = f"关于「{clean_q}」的" if clean_q else ""
+        return (
+            f"当前为本地无 Key 模式，刚刚没能联网拉到{topic}摘要。"
+            "你可以换个更具体的关键词再问我、检查网络连接，或在「门」页接上外部 AI 模型。"
+        )
+
+    def compose_talk(self, text: str, *, kind: str = "chat", lang: str = "zh") -> str:
+        """Compose a natural non-dead-end reply for chat / feelings / unclear remarks without an external model."""
+        lang_key = "en" if lang == "en" else "zh"
+        if kind in ("feel", "vent"):
+            if lang_key == "en":
+                return "That sounds draining. Want to talk it through for a minute, or hand me one small thing to take off your plate?"
+            return "听起来挺累的。想先聊聊具体发生了什么，还是把一件烦心的小事直接交给我处理？"
+        if kind == "chat":
+            if lang_key == "en":
+                return "I'm here. Ask me a question or tell me one concrete task you'd like me to take care of."
+            return "我在呢。你可以直接问我问题，或者告诉我一件具体想办的事。"
+        if lang_key == "en":
+            return "I didn't quite catch what you need yet—would you like an explanation, or should I perform a specific action?"
+        return "我还没完全听出你想要哪一步——是想让我查资料解答，还是直接帮你处理某件事？"
+
+
+def resolve_clarify_choice(qid: str, label: str) -> str:
+    """Map a MicroPlanner natural clarify button label back to its canonical cortex answer ID."""
+    target = (label or "").strip()
+    if not target:
+        return ""
+    for lang_key in ("zh", "en"):
+        for opt in _options_for_qid(qid, lang_key):
+            if opt.label == target:
+                return opt.answer_id
+        for q_key in ("clear", "consent", "dear", "others", "effect", "kind"):
+            for opt in _options_for_qid(q_key, lang_key):
+                if opt.label == target:
+                    return opt.answer_id
+    return ""
+
 
 __all__ = [
     "CenteringState",
@@ -866,5 +935,6 @@ __all__ = [
     "is_dead_end",
     "is_internal_survey_prompt",
     "register_for_novelty",
+    "resolve_clarify_choice",
     "select_max_ig_question",
 ]

@@ -651,3 +651,40 @@ def test_shadow_tree_o1_macro_direct_hit_stale_path_refresh_and_under_10ms_laten
     )
     assert r4.ok is True and r4.path_cache_hit is True and r4.resolved_path == path_v2
 
+
+def test_av_hygiene_zero_plaintext_sensitive_process_names_in_shipped_sources():
+    """Packaged binaries (atlas_mct, secdogie-agent, secdogie-studio) must never embed
+    plaintext credential/AV process names; protected images are matched by OS-native PPL
+    / integrity APIs and FNV-1a 64-bit hashes instead."""
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    # Construct tokens dynamically so even the test file stays clean.
+    forbidden = (
+        "ls" + "ass.exe",
+        "cs" + "rss.exe",
+        "sm" + "ss.exe",
+        "ms" + "mpeng.exe",
+        "cs" + "falconservice.exe",
+        "security" + "healthservice.exe",
+    )
+    roots = [
+        repo_root / "native" / "atlas" / "include",
+        repo_root / "native" / "atlas" / "src",
+        repo_root / "agent" / "secdogie_agent",
+        repo_root / "studio" / "secdogie_studio",
+    ]
+    checked = 0
+    for root in roots:
+        for ext in ("*.h", "*.cpp", "*.py"):
+            for fpath in root.rglob(ext):
+                src = fpath.read_text(encoding="utf-8").lower()
+                checked += 1
+                for tok in forbidden:
+                    assert tok not in src, f"AV-sensitive plaintext token {tok!r} found in {fpath}"
+    assert checked >= 30
+    # Verify FNV-1a hash protection still refuses them identically.
+    for tok in forbidden:
+        assert atlas.image_name_denied(f"C:\\Windows\\System32\\{tok}") is True
+
+

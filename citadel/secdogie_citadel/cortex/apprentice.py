@@ -36,6 +36,8 @@ class Ledger:
     learned: list = field(default_factory=list)  # the last few lessons it took (text, the answers that changed)
     observed: int = 0  # shadow record: every external output inspected (learn, disputed, or drop)
     observations: list = field(default_factory=list)  # last 20 shadow observation records
+    errors: int = 0  # external model calls that failed (401/timeout/network/invalid) - never counted as alone
+    last_error: dict | None = None
 
     @property
     def independence(self) -> float:
@@ -49,7 +51,7 @@ class Ledger:
             del self.observations[:-20]
 
     def view(self) -> dict:
-        return {
+        out = {
             "alone": self.alone,
             "consulted": self.consulted,
             "agreed": self.agreed,
@@ -57,7 +59,11 @@ class Ledger:
             "learned": self.learned[-20:],
             "observed": self.observed,
             "observations": self.observations[-20:],
+            "errors": self.errors,
         }
+        if self.last_error is not None:
+            out["last_error"] = self.last_error
+        return out
 
 
 @dataclass(frozen=True)
@@ -105,15 +111,26 @@ def _learn_compat(cortex, lesson, *, surprise: float, trust_clip: float | None, 
 
 def consult(cortex, teacher, text: str, context: tuple[str, ...], u) -> Taught | None:
     """Watch the external model handle ``text`` and learn from it, if the cortex needs to. None when it decided
-    alone (or the external model gave nothing usable / was dropped by observational guards)."""
+    alone (or the external model failed / gave nothing usable / was dropped by observational guards)."""
     ledger = cortex.ledger
-    if not needs(u, cortex.genome, text):
+    kind_ans = (u.answers.get("kind") or ("",))[0]
+    unanswered_ask = kind_ans == "ask" and not getattr(u, "reply", "")
+    if not needs(u, cortex.genome, text) and not unanswered_ask:
         ledger.alone += 1
         return None
+    owner = getattr(teacher, "__self__", None)
+    if owner is not None and hasattr(owner, "last_error"):
+        owner.last_error = None
     got = teacher(text)
     if not got:
+        err = getattr(owner, "last_error", None) if owner is not None else None
+        if err is not None:
+            ledger.errors += 1
+            ledger.last_error = err.view() if hasattr(err, "view") else {"code": "error", "detail": str(err)}
+            return None
         ledger.alone += 1
         return None
+    ledger.last_error = None
     theirs, reply = got
     obs = O.observe_thinker(cortex, text, context, u, theirs, reply)
     ledger.record_observation(text, obs)

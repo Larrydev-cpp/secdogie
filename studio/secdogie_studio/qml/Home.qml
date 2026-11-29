@@ -698,6 +698,41 @@ Window {
                 font.pixelSize: Theme.lang === "en" ? 40 : 36
                 font.letterSpacing: Theme.lang === "en" ? -0.8 : 0.4
             }
+            Rectangle {
+                id: thinkerErrorBanner
+                objectName: "thinkerErrorBanner"
+                visible: !!(P.thinkerError && P.thinkerError.length > 0)
+                x: talk.inset
+                anchors.top: talkTitle.bottom
+                anchors.topMargin: 10
+                width: talk.measure
+                height: visible ? (thinkerErrRow.implicitHeight + 18) : 0
+                radius: 14
+                color: Theme.tinted(Theme.warm, Theme.dark ? 0.22 : 0.14)
+                border.color: Theme.tinted(Theme.warm, Theme.dark ? 0.60 : 0.45)
+                border.width: 1
+                Row {
+                    id: thinkerErrRow
+                    x: 16; y: 9
+                    width: parent.width - 32
+                    spacing: 12
+                    Dot { anchors.verticalCenter: parent.verticalCenter; color: Theme.warm }
+                    Text {
+                        width: parent.width - 130
+                        text: P.thinkerError || ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Theme.text
+                        font.pixelSize: Theme.meta
+                        lineHeight: 1.4
+                    }
+                    Link {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: home.t("检查模型设置", "Model settings")
+                        onClicked: home.page = 3
+                    }
+                }
+            }
             Surface {                                                    // the thread sits on a soft sheet, like a notebook
                 x: talk.inset - 40
                 y: chat.y - 28
@@ -708,8 +743,8 @@ Window {
                 id: chat
                 x: talk.inset
                 width: talk.measure
-                anchors.top: talkTitle.bottom
-                anchors.topMargin: 52
+                anchors.top: thinkerErrorBanner.visible ? thinkerErrorBanner.bottom : talkTitle.bottom
+                anchors.topMargin: thinkerErrorBanner.visible ? 36 : 52
                 anchors.bottom: dock.top
                 anchors.bottomMargin: 44
                 clip: true
@@ -737,11 +772,37 @@ Window {
                     readonly property real gap: index === 0 ? 0 : (opens ? 22 : 8)
                     readonly property bool mine: who === "you"
                     readonly property bool its: who === "it"
+                    readonly property bool isWarn: who === "warn"
                     readonly property var parts: words.split("\n\n")
                     readonly property bool letter: its && parts.length > 1
                     width: chat.width - 12
-                    height: gap + (who === "note" ? note.implicitHeight : (mine ? bubble.height
-                                                                           : (letter ? paper.height : said.implicitHeight)))
+                    height: gap + (who === "note" ? note.implicitHeight
+                                                  : (isWarn ? warnPill.height
+                                                            : (mine ? bubble.height
+                                                                    : (letter ? paper.height : said.implicitHeight))))
+                    Rectangle {
+                        id: warnPill
+                        visible: msg.isWarn
+                        x: 30
+                        y: msg.gap
+                        width: parent.width - 30
+                        height: warnText.implicitHeight + 16
+                        radius: 12
+                        color: Theme.tinted(Theme.warm, Theme.dark ? 0.20 : 0.12)
+                        border.color: Theme.tinted(Theme.warm, Theme.dark ? 0.50 : 0.35)
+                        border.width: 1
+                        Text {
+                            id: warnText
+                            x: 14; y: 8
+                            width: parent.width - 28
+                            text: msg.words
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            color: Theme.warm
+                            font.pixelSize: Theme.meta
+                            lineHeight: 1.45
+                        }
+                    }
                     Text {
                         id: note
                         visible: msg.who === "note"

@@ -91,6 +91,10 @@ void RunMemoryInspectorTests() {
     Expect(ImageNameDenied(L"C:\\Windows\\System32\\lsass.exe"), "lsass.exe denied",
            "protected");
     Expect(ImageNameDenied(L"csrss.exe"), "csrss.exe denied", "protected");
+    Expect(ImageNameDenied(L"C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\MsMpEng.exe"),
+           "MsMpEng.exe denied by FNV-1a hash", "protected");
+    Expect(ImageNameDenied(L"SecurityHealthService.exe"),
+           "SecurityHealthService.exe denied by FNV-1a hash", "protected");
     Expect(!ImageNameDenied(L"acad.exe"), "acad.exe allowed", "protected");
   }
   {

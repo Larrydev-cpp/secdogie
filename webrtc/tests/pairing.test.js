@@ -119,3 +119,45 @@ test('fingerprints and names are normalized the same way as in Python', () => {
   assert.equal(cleanName('  我的\u0000手机​  '), '我的手机');
   assert.equal(Array.from(cleanName('长'.repeat(100))).length, 40);
 });
+
+test('pure-JS Ed25519 and SHA-256 match Python golden vectors byte-for-byte on LAN http:// (without crypto.subtle)', async () => {
+  const { createHash } = await import('node:crypto');
+  const { sha256Pure, sha512Pure } = await import('../client/pairing.js');
+
+  for (const sample of ['', 'abc', 'a'.repeat(128), '你好 SecDogie LAN http:// 配对']) {
+    const buf = new TextEncoder().encode(sample);
+    assert.deepEqual(Buffer.from(sha256Pure(buf)), createHash('sha256').update(buf).digest());
+    assert.deepEqual(Buffer.from(sha512Pure(buf)), createHash('sha512').update(buf).digest());
+  }
+
+  // Simulate mobile browser opening http://192.168.x.x (isSecureContext = false)
+  const prevSecure = Object.getOwnPropertyDescriptor(globalThis, 'isSecureContext');
+  Object.defineProperty(globalThis, 'isSecureContext', { value: false, configurable: true, writable: true });
+  try {
+    const pureOwner = await identityFromSeed(V.keys.owner.seed_hex, { pureJs: true });
+    const purePhone = await identityFromSeed(V.keys.phone.seed_hex, { pureJs: true });
+    assert.equal(pureOwner.did, V.keys.owner.did);
+    assert.equal(purePhone.did, V.keys.phone.did);
+
+    const a = V.invite.args;
+    const inv = await createInvite(pureOwner, a.mesh, { room: a.room, signal: a.signal, ttl: a.ttl, now: a.clock });
+    assert.deepEqual(inv, V.invite.signed);
+    assert.ok((await verifyInvite(inv, { now: V.now })).ok);
+
+    const b = V.binds.phone.args;
+    const bind = await createBind(purePhone, {
+      inviteId: inv.invite_id, role: DEVICE, nonce: b.nonce, localFp: b.local_fp, remoteFp: b.remote_fp, name: b.name, now: b.clock,
+    });
+    assert.deepEqual(bind, V.binds.phone.signed);
+    assert.equal(await checkCode(inv.invite_id, V.binds.owner.signed, bind), V.check_code);
+
+    const fresh = await generateIdentity();
+    assert.equal(fresh.keyPair.kind, 'ed25519-raw');
+    const signedInv = await createInvite(fresh, 'home', { room: `lan-${randomHex32()}`, signal: 'ws://192.168.1.10:8787/ws' });
+    assert.ok((await verifyInvite(signedInv)).ok);
+    assert.equal((await verifyPayload({ ...signedInv, mesh: 'tampered' })).ok, false);
+  } finally {
+    if (prevSecure) Object.defineProperty(globalThis, 'isSecureContext', prevSecure);
+    else delete globalThis.isSecureContext;
+  }
+});

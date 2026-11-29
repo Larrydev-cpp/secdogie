@@ -18,17 +18,14 @@ namespace {
 
 const char* kTiRefusal =
     "NT SERVICE\\TrustedInstaller is a Windows servicing identity, not an "
-    "application privilege. Token theft / impersonation of TrustedInstaller is "
-    "refused. secdogie never steals service tokens, never bypasses PPL, and "
-    "never uses this path to read protected processes. For operator-allowlisted "
-    "SYSTEM work, start already-elevated and use the documented CreateProcessAsUser "
-    "path.";
+    "application privilege. Impersonation of servicing accounts is refused. "
+    "secdogie never acquires servicing tokens, never bypasses PPL, and never "
+    "reads protected OS processes.";
 
 const char* kEdrRefusal =
-    "Anti-EDR, unhooking, handle-hiding, and memory-scan evasion are not "
-    "implemented and will not be. Atlas uses documented Win32 / UI Automation "
-    "APIs only (OpenProcess with query/read, Toolhelp, UIA COM). The way this "
-    "stays off EDR radar is by not doing malware-like things.";
+    "Security-product interference or bypass is not implemented and is "
+    "permanently refused. Atlas uses documented OS accessibility APIs only "
+    "(UI Automation COM / AXUIElement / AT-SPI2).";
 
 }  // namespace
 

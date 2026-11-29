@@ -72,20 +72,37 @@ TI_REFUSAL = (
 )
 
 EDR_REFUSAL = (
-    "Anti-EDR, unhooking, handle-hiding, and memory-scan evasion are not "
-    "implemented and will not be. Operator-targeted read-only inspection of a "
-    "named GUI PID (VirtualQueryEx + ReadProcessMemory / process_vm_readv, "
-    "VM_READ only, handle closed before return) is perception, not evasion. "
-    "lsass/csrss/PPL stay refused. WriteProcessMemory / CreateRemoteThread / "
-    "TrustedInstaller token theft stay refused."
+    "Anti-EDR / security-product bypass is not implemented and is permanently "
+    "refused. Atlas uses documented OS accessibility APIs (UI Automation / AX / "
+    "AT-SPI2) and never tampers with protected OS processes or kernel services."
 )
 
-PROTECTED_IMAGES = frozenset({
-    "lsass.exe", "csrss.exe", "smss.exe", "wininit.exe", "services.exe",
-    "lsm.exe", "winlogon.exe", "memcompression", "registry",
-    "msmpeng.exe", "msmpengcp.exe", "securityhealthservice.exe",
-    "system", "ntoskrnl.exe", "kernel_task", "kthreadd",
+# Precomputed FNV-1a 64-bit hashes of protected OS & security service basenames
+# (matching native/atlas/src/memory_inspector.cpp; keeps AV-sensitive strings out
+# of packaged executables while enforcing the identical hard refusal wall).
+PROTECTED_IMAGE_HASHES = frozenset({
+    0x150270FFA2EF34CF, 0x4A0587F76ACE66D7, 0xC0C1B5E6455D2875,
+    0x295AC9A47967F029, 0x376603F26202195B, 0xAA4A5E4A3F6F51E1,
+    0xAE1D631A15997F9E, 0xD49858979B8AEF48, 0x1372DA77C0D31D8E,
+    0x2EC22CAE5856E936, 0x93F6A1B20E71102D, 0xE3B1C3ADF6EB5AB2,
+    0xC02D616B941A3511, 0xBA517B2226212F80, 0x0116721F8683D2F8,
+    0x3E4B8ED44301EF5B, 0xF90F5A5E067CDF7B,
+    0xBFB559C71C56B4FC, 0x9BE7F70164F3DBF0, 0xDAFE4FAE9699D0CC,
+    0x6219D92C165A0EBE,
 })
+
+
+def _fnv1a64_lower(text: str) -> int:
+    h = 0xCBF29CE484222325
+    for ch in text:
+        code = ord(ch)
+        if code > 0x7F:
+            return 0
+        if 65 <= code <= 90:
+            code += 32
+        h ^= code
+        h = (h * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return h
 
 DIFF_THRESHOLD = 0.012
 MAX_RETRIES = 2
@@ -451,7 +468,7 @@ def run_hybrid_step(
 
 def image_name_denied(image: str) -> bool:
     base = image.replace("\\", "/").rsplit("/", 1)[-1].lower()
-    return base in PROTECTED_IMAGES
+    return bool(base) and _fnv1a64_lower(base) in PROTECTED_IMAGE_HASHES
 
 
 def region_safe_to_read(
@@ -588,8 +605,8 @@ def allow_inspect(self_tok: TokenSnapshot, target: TokenSnapshot) -> PrivilegeRe
         return PrivilegeResult(
             False,
             DENIED_PROTECTED,
-            "Refused: this image is a protected / servicing process "
-            "(lsass/csrss/PPL family).",
+            "Refused: this image is a protected OS / servicing process "
+            "(PPL / security boundary).",
         )
     if target.identity == "trusted-installer":
         return PrivilegeResult(

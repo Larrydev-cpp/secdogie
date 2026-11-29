@@ -13,7 +13,8 @@
 //   * after 接纳 the device holds an admission any node would verify;
 //   * 不一样 admits nothing;
 //   * a link whose invitation was altered is refused, with no agree button;
-//   * opened on a plain-http LAN address, the page says why it cannot work.
+//   * opened on a plain-http LAN address (isSecureContext === false, no crypto.subtle),
+//     the page still verifies, pairs, and stores an Ed25519 admission via pure-JS fallback.
 'use strict';
 
 const assert = require('node:assert/strict');
@@ -141,14 +142,41 @@ async function shot(page, name) {
     await shot(stranger, 'stranger-invalid');
     console.log('ok  an altered invitation is refused offline, with no agree button');
 
-    // ---- a plain-http LAN address: no keys in the browser, and the page says so -------
+    // ---- a plain-http LAN address: pure-JS Ed25519 pairs without HTTPS/crypto.subtle ---
+    await owner.goto(`${origin}/pair.html?debug&signal=${encodeURIComponent(origin.replace('http', 'ws'))}/ws`);
+    await phase(owner, 'form');
+    await owner.click('#write');
+    await phase(owner, 'waiting');
+    const third = await owner.inputValue('#link');
+    const lanToken = third.split('#invite=')[1];
     const lan = await device({ width: 390, height: 844 });
-    await lan.goto(`http://lan.test:${server.address().port}/pair.html#invite=${token}`);
-    await phase(lan, 'invalid');
-    assert.match(await lan.textContent('#invalid-reason'), /https:\/\/ 或 localhost/);
-    assert.equal(net.opened(lan), 0);
-    await shot(lan, 'lan-insecure');
-    console.log('ok  on a plain-http LAN address the page explains it needs https or localhost');
+    await lan.goto(`http://lan.test:${server.address().port}/pair.html?debug#invite=${lanToken}`);
+    await phase(lan, 'card');
+    const lanCtx = await lan.evaluate(() => ({
+      secure: window.isSecureContext,
+      subtle: Boolean(globalThis.crypto && globalThis.crypto.subtle),
+    }));
+    assert.equal(lanCtx.secure, false, 'lan.test must be a non-secure plain-http origin');
+    assert.equal(lanCtx.subtle, false, 'crypto.subtle must be unavailable on plain-http LAN');
+    assert.equal(net.opened(lan), 0, 'LAN page must not connect before the person agrees');
+    await lan.fill('#device-name', '局域网手机');
+    await lan.click('#agree');
+    await Promise.all([phase(owner, 'compare'), phase(lan, 'compare')]);
+    const [lanCodeA, lanCodeB] = [await code(owner), await code(lan)];
+    assert.match(lanCodeA, /^\d{6}$/);
+    assert.equal(lanCodeA, lanCodeB, 'LAN http:// pairing must produce the same 6-digit code');
+    await owner.click('#admit');
+    await Promise.all([phase(owner, 'done'), phase(lan, 'done')]);
+    const lanStored = await lan.evaluate(async (owners) => {
+      const keys = await import('./client/keystore.js');
+      const pairing = await import('./client/pairing.js');
+      const [admission] = await keys.listMemberships();
+      return { admission, checked: await pairing.verifyAdmission(admission, { owners, mesh: 'home' }) };
+    }, [ownerDid]);
+    assert.ok(lanStored.checked.ok, lanStored.checked.reason);
+    assert.equal(lanStored.admission.name, '局域网手机');
+    await shot(lan, 'lan-paired');
+    console.log(`ok  plain-http LAN pairing succeeded without crypto.subtle (code ${lanCodeA})`);
 
     assert.deepEqual(pageErrors, [], 'a page threw');
   } catch (err) {

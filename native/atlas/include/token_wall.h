@@ -5,7 +5,7 @@
 // Atlas may QUERY a target token (TOKEN_QUERY only). It never:
 //   * TOKEN_DUPLICATE / TOKEN_IMPERSONATE / TOKEN_ASSIGN_PRIMARY
 //   * impersonates NT SERVICE\TrustedInstaller
-//   * inspects PPL / lsass / csrss / services
+//   * inspects PPL / protected OS & security services
 //   * inspects a higher-integrity identity than the operator holds
 //     (DeniedEscalate). SYSTEM inspect requires the operator already be
 //     SYSTEM. That is a downgrade wall, not a UAC bypass.
