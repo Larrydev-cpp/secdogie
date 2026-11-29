@@ -1,0 +1,156 @@
+"""Tests for zero-API-key lightweight web search & MicroPlanner reply synthesis."""
+from __future__ import annotations
+
+import json
+import urllib.parse
+
+from secdogie_dialogue.microplanner import MicroPlanner, is_dead_end, resolve_clarify_choice
+from secdogie_dialogue.web_answer import answer_without_key, extract_query, search_web_summary
+
+
+def test_extract_query_handles_weather_and_knowledge_questions():
+    q, is_w, city = extract_query("今天天气怎么样")
+    assert is_w is True and city == ""
+
+    q, is_w, city = extract_query("北京今天天气怎么样？")
+    assert is_w is True and city == "北京"
+
+    q, is_w, city = extract_query("What is the weather in Tokyo?")
+    assert is_w is True and city == "Tokyo"
+
+    q, is_w, city = extract_query("给我讲讲黑洞")
+    assert is_w is False and city == "" and q == "黑洞"
+
+    q, is_w, city = extract_query("What is a black hole?")
+    assert is_w is False and city == "" and q.lower() == "black hole"
+
+
+def test_answer_without_key_weather_via_wttr():
+    seen_urls: list[str] = []
+
+    def fake_fetch(url: str, timeout: float) -> tuple[int, str]:
+        seen_urls.append(url)
+        if "wttr.in" in url:
+            payload = {
+                "current_condition": [{
+                    "temp_C": "22",
+                    "FeelsLikeC": "21",
+                    "humidity": "45",
+                    "windspeedKmph": "12",
+                    "lang_zh": [{"value": "晴"}],
+                    "weatherDesc": [{"value": "Sunny"}],
+                }],
+                "nearest_area": [{"areaName": [{"value": "Shanghai"}]}],
+                "weather": [{"mintempC": "16", "maxtempC": "24"}],
+            }
+            return 200, json.dumps(payload, ensure_ascii=False)
+        return 404, ""
+
+    reply, src = answer_without_key("今天天气怎么样", kind="ask", lang="zh", fetcher=fake_fetch)
+    assert src == "web"
+    assert "22°C" in reply and "晴" in reply
+    assert "我读到的" not in reply and not is_dead_end(reply)
+    assert any("wttr.in" in u for u in seen_urls)
+
+    reply_bj, src_bj = answer_without_key("北京今天天气怎么样", kind="ask", lang="zh", fetcher=fake_fetch)
+    assert src_bj == "web" and "北京" in reply_bj and "22°C" in reply_bj
+
+
+def test_answer_without_key_wikipedia_direct_and_search_fallback():
+    def direct_wiki(url: str, timeout: float) -> tuple[int, str]:
+        if "zh.wikipedia.org/api/rest_v1/page/summary/" in url:
+            return 200, json.dumps({
+                "title": "黑洞",
+                "type": "standard",
+                "extract": "黑洞是时空展现出极强引力，以至于连光也无法逃逸的区域。",
+                "content_urls": {"desktop": {"page": "https://zh.wikipedia.org/wiki/黑洞"}},
+            }, ensure_ascii=False)
+        return 404, ""
+
+    reply, src = answer_without_key("给我讲讲黑洞", kind="ask", lang="zh", fetcher=direct_wiki)
+    assert src == "web"
+    assert "黑洞" in reply and "引力" in reply and "维基百科" in reply
+    assert "我读到的" not in reply and not is_dead_end(reply)
+
+    calls: list[str] = []
+
+    def search_then_summary(url: str, timeout: float) -> tuple[int, str]:
+        calls.append(url)
+        if "api/rest_v1/page/summary/" in url:
+            if url.endswith("/" + urllib.parse.quote("量子纠缠", safe="")):
+                return 200, json.dumps({
+                    "title": "量子纠缠",
+                    "type": "standard",
+                    "extract": "量子纠缠是多个粒子在量子态上彼此关联的现象。",
+                }, ensure_ascii=False)
+            return 404, ""
+        if "w/api.php" in url:
+            return 200, json.dumps({"query": {"search": [{"title": "量子纠缠"}]}}, ensure_ascii=False)
+        return 404, ""
+
+    reply2, src2 = answer_without_key("科普一下量子纠缠原理", kind="ask", lang="zh", fetcher=search_then_summary)
+    assert src2 == "web" and "量子纠缠" in reply2
+    assert any("w/api.php" in u for u in calls)
+
+
+def test_answer_without_key_duckduckgo_fallback_and_antibot_backoff():
+    def ddg_api(url: str, timeout: float) -> tuple[int, str]:
+        if "api.duckduckgo.com" in url:
+            return 200, json.dumps({
+                "Heading": "Ed25519",
+                "AbstractText": "Ed25519 is an Edwards-curve digital signature algorithm using SHA-512 and Curve25519.",
+                "AbstractSource": "Wikipedia",
+            })
+        return 404, ""
+
+    hit = search_web_summary("what is Ed25519?", lang="en", fetcher=ddg_api)
+    assert hit is not None and "Curve25519" in hit.summary
+
+    def ddg_html_ok(url: str, timeout: float) -> tuple[int, str]:
+        if "html.duckduckgo.com" in url:
+            return 200, '<div class="result"><a class="result__snippet">Black holes form when massive stars collapse under gravity.</a></div>'
+        return 404, ""
+
+    hit_html = search_web_summary("what is a black hole?", lang="en", fetcher=ddg_html_ok)
+    assert hit_html is not None and "massive stars" in hit_html.summary
+
+    def ddg_challenge(url: str, timeout: float) -> tuple[int, str]:
+        if "html.duckduckgo.com" in url:
+            return 200, "<html><body>Please complete the CAPTCHA to verify you are human.</body></html>"
+        return 404, ""
+
+    assert search_web_summary("black hole", lang="en", fetcher=ddg_challenge) is None
+
+
+def test_answer_without_key_offline_and_chat_are_never_dead_end():
+    called = []
+
+    def offline(url: str, timeout: float) -> tuple[int, str]:
+        called.append(url)
+        return 0, ""
+
+    reply_w, src_w = answer_without_key("今天天气怎么样", kind="ask", lang="zh", fetcher=offline)
+    assert src_w == "local-microplanner"
+    assert "天气" in reply_w and "我读到的" not in reply_w and not is_dead_end(reply_w)
+
+    reply_k, src_k = answer_without_key("给我讲讲黑洞", kind="ask", lang="zh", fetcher=offline)
+    assert src_k == "local-microplanner"
+    assert "黑洞" in reply_k and "我读到的" not in reply_k and not is_dead_end(reply_k)
+
+    called.clear()
+    reply_chat, src_chat = answer_without_key("早上好呀", kind="chat", lang="zh", fetcher=offline)
+    assert src_chat == "local-microplanner"
+    assert called == []  # casual chat never fires web search
+    assert not is_dead_end(reply_chat) and "我读到的" not in reply_chat
+
+
+def test_resolve_clarify_choice_maps_microplanner_labels_to_cortex_answers():
+    planner = MicroPlanner()
+    planned_zh = planner.plan_clarify(unsure=("kind",), lang="zh")
+    assert [resolve_clarify_choice("kind", opt) for opt in planned_zh.option_labels] == ["ask", "task", "drop"]
+
+    planned_en = planner.plan_clarify(unsure=("kind",), lang="en")
+    assert [resolve_clarify_choice("kind", opt) for opt in planned_en.option_labels] == ["ask", "task", "drop"]
+
+    planned_clear = planner.plan_clarify(unsure=("clear",), lang="zh")
+    assert [resolve_clarify_choice("clear", opt) for opt in planned_clear.option_labels] == ["yes", "no", "drop"]

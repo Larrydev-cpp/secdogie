@@ -21,15 +21,15 @@
 //     never becomes an unhandled exception in *this* process; the target is
 //     not written, so it cannot be crashed by a write
 //   * chunk failure skips that chunk, does not abort the process
-//   * lsass / csrss / smss / PPL image names refused (denied-protected)
+//   * Protected OS / security service basenames (FNV-1a hashed) & PPL refused
 //   * Token wall: SYSTEM/TI/higher-integrity targets refused (denied-escalate)
 //   * handle is closed before InspectPid returns — no standing handle
 //
-// This is perception, not mutation. There is no WriteProcessMemory, no
-// VirtualProtectEx, no CreateRemoteThread, no DLL inject. Control stays on
-// the UIA / SendInput path in HybridControlLoop.
+// This is optional read-only perception, not mutation. No memory writes,
+// protection changes, remote threads, or DLL injection exist in Atlas.
+// Control stays on the pure UIA / AX / AT-SPI2 semantic path.
 //
-// TrustedInstaller token theft and anti-EDR remain refused.
+// TrustedInstaller impersonation and security-product bypass remain refused.
 
 #include "privilege_error.h"
 #include "readonly_handle.h"

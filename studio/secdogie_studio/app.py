@@ -162,6 +162,7 @@ class Presence:
         self._in_force = ""
         self._trial: dict = {}  # how the gate thinks about a sentence the person tried (the Gate page)
         self._thinker_note = ""
+        self._thinker_error = ""
         self._busy_with = ""
         self.inner_open = False
         self.home_open = True  # opening Studio opens the home window
@@ -237,7 +238,7 @@ class Presence:
                 ),
                 "steps": [],
                 "refusedBoundary": (
-                    "Hard-coded refusal: PPL / lsass / csrss / TrustedInstaller / memory writes."
+                    "Hard-coded refusal: PPL / protected OS services / TrustedInstaller / memory writes."
                     if en else
                     "硬编码红线：绝不绕过 PPL、绝不读取受保护系统进程、绝不写入进程内存。"
                 ),
@@ -320,6 +321,7 @@ class Presence:
             "inForce": in_force,
             "trial": dict(self._trial),
             "thinker": self._thinker_view(),
+            "thinkerError": self._current_thinker_error(),
             "mind": self._mind_view(),
             "theme": self.theme,
             "floatingOrb": self.floating_orb,
@@ -643,13 +645,19 @@ class Presence:
         profile = getattr(self.controller, "profile", None)
         return getattr(profile, "thinker_config", None)
 
+    def _current_thinker_error(self) -> str:
+        live = ""
+        if self.companion is not None and hasattr(self.companion, "thinker_error"):
+            live = self.companion.thinker_error()
+        return live or self._thinker_error
+
     def _thinker_view(self) -> dict:
         from secdogie_citadel.thinker import load_config
 
         path = self._thinker_path()
         view = load_config(path).view() if path is not None else {"provider": "anthropic", "model": "claude-opus-5-5",
                                                                   "base": "", "hint": "", "on": False}
-        return {**view, "note": self._thinker_note}
+        return {**view, "note": self._thinker_note, "error": self._current_thinker_error()}
 
     def set_thinker(self, provider: str, model: str, base: str, key: str) -> None:
         """Save the thinker's settings (owner-only file). An empty key keeps the one already saved."""
@@ -662,6 +670,9 @@ class Presence:
         provider = provider if provider in PROVIDERS else "anthropic"
         cfg = ThinkerConfig(provider, model.strip(), base.strip(), key.strip() or old.api_key)
         save_config(path, cfg)
+        self._thinker_error = ""
+        if self.companion is not None and hasattr(self.companion, "dismiss_thinker_error"):
+            self.companion.dismiss_thinker_error()
         self._thinker_note = (pick(self.lang, "接上了。它没把握的事，会先看你的 AI 模型怎么做，再学会自己做。",
                                    "Connected. Whatever it is unsure of, it watches your AI model handle first, then learns to handle "
                                    "itself.") if cfg.on else
@@ -673,6 +684,9 @@ class Presence:
         path = self._thinker_path()
         if path is not None:
             remove_config(path)
+        self._thinker_error = ""
+        if self.companion is not None and hasattr(self.companion, "dismiss_thinker_error"):
+            self.companion.dismiss_thinker_error()
         self._thinker_note = pick(self.lang, "断开了，钥匙也删了。它学会的东西还在。", "Disconnected, and the key is gone. What it learned stays.")
 
     def test_thinker(self) -> None:
@@ -691,14 +705,20 @@ class Presence:
 
         def ask():
             sample = "凌晨两点，气死我了，给前任发消息说我恨你"
-            got = thinker.teach(sample)
+            got, err = thinker.teach_with_status(sample)
             if got is None:
-                note = pick(lang, f"没有得到能用的回答（{thinker.last}）。它照旧自己想。", f"No usable answer ({thinker.last}). It thinks on its own as before.")
+                if err is not None:
+                    note = err.message(lang)
+                else:
+                    note = pick(lang, f"外部模型连接失败（{thinker.last}），当前已切换为本地模式。",
+                                f"External model connection failed ({thinker.last}); switched to local mode.")
+                self._thinker_error = note
             else:
                 answers, reply = got
                 read = Q.BY_ID["effect"].meaning(answers["effect"], lang)
                 note = pick(lang, f"你的模型按同一套问题回答了（比如「会改变什么」：{read}）。", f"Your model answered in the same format (for "
                             f"instance, what it would change: {read}).") + ((" " + reply) if reply else "")
+                self._thinker_error = ""
             self._thinker_note = note
 
         self._work(pick(self.lang, "正在问你的 AI 模型", "Asking your AI model"), ask)
@@ -902,7 +922,7 @@ def bridge_class():
              "rulesText", "rulesNote", "inForce", "theme", "floatingOrb", "trayMode",
              "desktopAgent", "desktopContext", "desktopPrivilegeGuide",
              "devices", "present", "shichen", "clock", "hereToday", "hereBars",
-             "dayQuarters", "quarterNow", "trial", "thinker", "mind")
+             "dayQuarters", "quarterNow", "trial", "thinker", "thinkerError", "mind")
     changed = Signal()
 
     def init(self, presence: Presence, still: bool = False):

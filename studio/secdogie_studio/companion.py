@@ -227,17 +227,25 @@ def line(who: str, text: str, tone: str = "", *, key: str = "") -> dict:
 _FINISHED = re.compile(r"^goal (\S+) finished: exit (-?\d+)")
 
 
-def reading_words(r: dict, lang: str) -> str:
-    """What the cortex made of a request (a node's ``read:`` line), in labels: how it read it, and what decided."""
-    from secdogie_citadel.cortex import questions as Q
+def format_thinker_error(err: dict, lang: str = "zh") -> str:
+    """Format a structured external-model failure dict into an explicit user-facing notice."""
+    if not isinstance(err, dict):
+        return ""
+    if lang == "en":
+        reason = str(err.get("reason_en") or err.get("detail") or err.get("code") or "unknown error")
+        return f"External model connection failed ({reason}); switched to local mode."
+    reason = str(err.get("reason_zh") or err.get("reason_en") or err.get("detail") or err.get("code") or "未知原因")
+    return f"外部模型连接失败（{reason}），当前已切换为本地模式。"
 
-    kind = (r.get("answers") or {}).get("kind", [""])[0]
-    read = Q.BY_ID["kind"].meaning(kind, lang) if kind else ""
+
+def reading_words(r: dict, lang: str) -> str:
+    """Human-facing explanation when a non-talk refusal/hold carries no separate letter.
+    Never dumps raw internal classifier labels ('我读到的：提问或求建议…') to the user."""
     words = pick(lang, *BECAUSE_WORDS.get(r.get("because", ""), ("", "")))
-    strange = r.get("strange") or []
-    unknown = pick(lang, "没见过：", "never met: ") + pick(lang, "、", ", ").join(strange) if strange else ""
-    head = pick(lang, f"我读到的：{read}。", f"How I read it: {read}.") if read else ""
-    return " ".join(x for x in (head, words, unknown) if x)
+    if words:
+        return words
+    return pick(lang, "这件事我先停在这里，需要的话告诉我你想怎么调整。",
+                "I'm holding off on this for now; let me know how you'd like to adjust it.")
 
 
 def line_from(entry, titles: dict[str, str], lang: str = "zh") -> dict | None:
@@ -245,15 +253,19 @@ def line_from(entry, titles: dict[str, str], lang: str = "zh") -> dict | None:
     None for what the conversation does not show (replies to requests)."""
     if entry.who == "you":
         return line("you", entry.text)
-    if entry.text.startswith("read: "):  # the cortex's reading: shown when nothing else says what it decided
-        import json
-
+    if entry.text.startswith("thinker_err: "):
+        try:
+            err = json.loads(entry.text[len("thinker_err: "):])
+        except ValueError:
+            err = {"code": "error", "detail": entry.text[len("thinker_err: "):]}
+        return line("warn", format_thinker_error(err, lang), "warn")
+    if entry.text.startswith("read: "):  # internal reading: never shown as raw self-description for talk/proceed/clarify
         try:
             r = json.loads(entry.text[len("read: "):])
         except ValueError:
             return None
-        if r.get("verdict") in ("proceed", "clarify") or r.get("source"):
-            return None  # the task's own line, the question, or the reply says it
+        if r.get("verdict") in ("proceed", "clarify", "talk") or r.get("source"):
+            return None  # the task's own line, the question, or the synthesized reply says it
         tone = "warm" if r.get("verdict") in ("refuse", "dissuade", "support") else "calm"
         return line("it", reading_words(r, lang), tone)
     if entry.who == "app":
@@ -300,18 +312,23 @@ def line_from(entry, titles: dict[str, str], lang: str = "zh") -> dict | None:
 
 
 def whisper_from(entry, index: int, now: float, lang: str = "zh") -> Whisper | None:
-    if entry.kind is not DialogueType.SYSTEM_STATUS:
-        return None
-    if entry.text.startswith("read: "):
-        said = line_from(entry, {}, lang)
-        return Whisper(f"w{index}", said["text"], said["tone"], now) if said else None
-    for prefix, tone in (("note: ", "calm"), ("begin: ", "calm"), ("hold: ", "warm")):
-        if entry.text.startswith(prefix):
-            return Whisper(f"w{index}", entry.text[len(prefix):], tone, now)
-    if entry.text.startswith("letter: "):  # the first paragraph in passing; the rest is read in the home window
-        return Whisper(f"w{index}", entry.text[len("letter: "):].split("\n\n", 1)[0], "warm", now)
-    if entry.text.startswith("say: "):
-        return Whisper(f"w{index}", entry.text[len("say: "):].split("\n\n", 1)[0], "calm", now)
+    if entry.kind is DialogueType.SYSTEM_STATUS:
+        if entry.text.startswith("thinker_err: "):
+            try:
+                err = json.loads(entry.text[len("thinker_err: "):])
+            except ValueError:
+                err = {"code": "error", "detail": entry.text[len("thinker_err: "):]}
+            return Whisper(f"w{index}", format_thinker_error(err, lang), "warm", now)
+        if entry.text.startswith("read: "):
+            said = line_from(entry, {}, lang)
+            return Whisper(f"w{index}", said["text"], said["tone"], now) if said else None
+        for prefix, tone in (("note: ", "calm"), ("begin: ", "calm"), ("hold: ", "warm")):
+            if entry.text.startswith(prefix):
+                return Whisper(f"w{index}", entry.text[len(prefix):], tone, now)
+        if entry.text.startswith("letter: "):  # the first paragraph in passing; the rest is read in the home window
+            return Whisper(f"w{index}", entry.text[len("letter: "):].split("\n\n", 1)[0], "warm", now)
+        if entry.text.startswith("say: "):
+            return Whisper(f"w{index}", entry.text[len("say: "):].split("\n\n", 1)[0], "calm", now)
     return None
 
 
@@ -343,6 +360,7 @@ class Companion:
             raise
         self._arrived: dict[str, float] = {}
         self._seen = 0
+        self._err_cleared_at = 0
         self.lang = "zh"  # Studio's language for the words it composes (the node's own words are its own)
         self._said: list[tuple[int, str]] = []  # (transcript length when said, what the person said)
         self._titles: dict[str, str] = {}  # goal id -> what the person asked for
@@ -350,6 +368,29 @@ class Companion:
     def close(self) -> None:
         self.ctl.close()
         self.channel.close()
+
+    def dismiss_thinker_error(self) -> None:
+        self._err_cleared_at = len(self.ctl.transcript())
+
+    def thinker_error(self) -> str:
+        """Latest live external-model error banner text, or '' once resolved/dismissed."""
+        entries = self.ctl.transcript()
+        for idx in range(len(entries) - 1, self._err_cleared_at - 1, -1):
+            txt = entries[idx].text
+            if txt.startswith("thinker_err: "):
+                try:
+                    err = json.loads(txt[len("thinker_err: "):])
+                except ValueError:
+                    err = {"code": "error", "detail": txt[len("thinker_err: "):]}
+                return format_thinker_error(err, self.lang)
+            if txt.startswith("read: "):
+                try:
+                    r = json.loads(txt[len("read: "):])
+                except ValueError:
+                    continue
+                if r.get("teacher") and not r.get("teacher_error"):
+                    return ""
+        return ""
 
     # -- reading -------------------------------------------------------------------------
 
@@ -767,4 +808,5 @@ def try_rules(body: dict, sample: str, lang: str = "zh") -> str:
 
 
 __all__ = ["Companion", "FORGET", "KEEP", "RULES_TEMPLATE", "VERDICT_WORDS", "check_rules", "cortex_at", "explain_errors",
-           "line_from", "mind_view", "moments_from", "parse_rules", "think_through", "thinking_view", "try_rules", "whisper_from"]
+           "format_thinker_error", "line_from", "mind_view", "moments_from", "parse_rules", "think_through", "thinking_view",
+           "try_rules", "whisper_from"]

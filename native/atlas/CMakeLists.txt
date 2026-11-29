@@ -11,7 +11,11 @@ project(secdogie_atlas LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_library(secdogie_atlas STATIC
+option(SECDOGIE_ATLAS_MCT_MEMORY_FALLBACK
+  "Link optional ReadProcessMemory fallback into atlas_mct (OFF by default: pure UIA/AX/AT-SPI2)"
+  OFF)
+
+set(SECD_ATLAS_SOURCES
   src/readonly_handle.cpp
   src/unique_handle.cpp
   src/privilege_manager.cpp
@@ -27,27 +31,36 @@ add_library(secdogie_atlas STATIC
   src/shadow_tree.cpp
   src/atlas_ipc.cpp
 )
+
+# Default pure UIA / AX / AT-SPI2 semantic library: ZERO ReadProcessMemory imports.
+add_library(secdogie_atlas_uia STATIC ${SECD_ATLAS_SOURCES})
+target_include_directories(secdogie_atlas_uia PUBLIC include)
+target_compile_definitions(secdogie_atlas_uia PRIVATE SECDOGIE_ATLAS_NO_MEMORY_READ=1)
+
+# Optional read-only memory plugin library (used by standalone atlas_inspect plugin & tests).
+add_library(secdogie_atlas STATIC ${SECD_ATLAS_SOURCES})
 target_include_directories(secdogie_atlas PUBLIC include)
 
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
-target_link_libraries(secdogie_atlas PUBLIC Threads::Threads)
-
-if (WIN32)
-  target_compile_definitions(secdogie_atlas PRIVATE UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
-  target_compile_definitions(secdogie_atlas PUBLIC NOMINMAX)
-  target_link_libraries(secdogie_atlas PUBLIC
-    ole32 oleaut32 oleacc uuid psapi advapi32 wtsapi32 user32 gdi32 shell32 ws2_32
-  )
-endif()
-if (APPLE)
-  target_link_libraries(secdogie_atlas PUBLIC
-    "-framework ApplicationServices"
-    "-framework CoreFoundation"
-    "-framework CoreGraphics"
-    "-framework CoreServices"
-  )
-endif()
+foreach(lib secdogie_atlas_uia secdogie_atlas)
+  target_link_libraries(${lib} PUBLIC Threads::Threads)
+  if (WIN32)
+    target_compile_definitions(${lib} PRIVATE UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+    target_compile_definitions(${lib} PUBLIC NOMINMAX)
+    target_link_libraries(${lib} PUBLIC
+      ole32 oleaut32 oleacc uuid psapi advapi32 wtsapi32 user32 gdi32 shell32 ws2_32
+    )
+  endif()
+  if (APPLE)
+    target_link_libraries(${lib} PUBLIC
+      "-framework ApplicationServices"
+      "-framework CoreFoundation"
+      "-framework CoreGraphics"
+      "-framework CoreServices"
+    )
+  endif()
+endforeach()
 
 add_executable(atlas_test
   tests/test_atlas.cpp
@@ -63,7 +76,11 @@ target_link_libraries(atlas_inspect PRIVATE secdogie_atlas)
 target_include_directories(atlas_inspect PRIVATE include)
 
 add_executable(atlas_mct src/atlas_mct.cpp)
-target_link_libraries(atlas_mct PRIVATE secdogie_atlas)
+if (SECDOGIE_ATLAS_MCT_MEMORY_FALLBACK)
+  target_link_libraries(atlas_mct PRIVATE secdogie_atlas)
+else()
+  target_link_libraries(atlas_mct PRIVATE secdogie_atlas_uia)
+endif()
 target_include_directories(atlas_mct PRIVATE include)
 
 add_executable(atlas_target src/atlas_target.cpp)
@@ -72,7 +89,7 @@ if (WIN32)
   target_compile_definitions(atlas_target PRIVATE UNICODE _UNICODE)
   target_link_libraries(atlas_target PRIVATE user32)
   if (MSVC)
-    foreach(tgt secdogie_atlas atlas_test atlas_inspect atlas_mct atlas_target)
+    foreach(tgt secdogie_atlas_uia secdogie_atlas atlas_test atlas_inspect atlas_mct atlas_target)
       target_compile_options(${tgt} PRIVATE /utf-8 /W3 /EHsc)
     endforeach()
   endif()

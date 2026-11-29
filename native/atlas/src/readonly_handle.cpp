@@ -44,7 +44,7 @@ namespace {
 // Pure-C helper so MSVC __try never sees C++ objects that need unwind
 // (C2712). Keep this function free of any class with a non-trivial
 // destructor.
-#if defined(_WIN32) && defined(_MSC_VER)
+#if defined(_WIN32) && defined(_MSC_VER) && !defined(SECDOGIE_ATLAS_NO_MEMORY_READ)
 BOOL SafeReadProcessMemory(HANDLE h, LPCVOID addr, void* dst, SIZE_T n,
                            SIZE_T* got) {
   BOOL ok = FALSE;
@@ -154,16 +154,30 @@ Result<ReadOnlyProcessHandle> ReadOnlyProcessHandle::Open(std::uint32_t pid,
   }
 
 #if defined(_WIN32)
-  HANDLE h = OpenProcess(gate.granted, FALSE, pid);
+#if defined(SECDOGIE_ATLAS_NO_MEMORY_READ)
+  const DWORD open_mask = gate.granted & ~kProcessVmRead;
+  if (open_mask == 0) {
+    return PrivilegeError{
+        PrivilegeCode::Unsupported,
+        "Optional read-only memory plugin is not bundled; Atlas is running in pure UIA/AX semantic mode."};
+  }
+  HANDLE h = OpenProcess(open_mask, FALSE, pid);
+#else
+  const DWORD open_mask = gate.granted;
+  HANDLE h = OpenProcess(open_mask, FALSE, pid);
+#endif
   if (!h) {
     const DWORD err = GetLastError();
     std::ostringstream oss;
-    oss << "OpenProcess(" << pid << ", 0x" << std::hex << gate.granted
+    oss << "OpenProcess(" << pid << ", 0x" << std::hex << open_mask
         << ") failed, GetLastError=" << std::dec << err;
     return PrivilegeError{PrivilegeCode::AccessDenied, oss.str()};
   }
-  return ReadOnlyProcessHandle(h, gate.granted, pid, true);
+  return ReadOnlyProcessHandle(h, open_mask, pid, true);
 #elif defined(__APPLE__)
+#if defined(SECDOGIE_ATLAS_NO_MEMORY_READ)
+  return ReadOnlyProcessHandle(nullptr, gate.granted & ~kProcessVmRead, pid, true);
+#else
   mach_port_t task = MACH_PORT_NULL;
   if (pid == static_cast<std::uint32_t>(getpid())) {
     task = mach_task_self();
@@ -178,6 +192,7 @@ Result<ReadOnlyProcessHandle> ReadOnlyProcessHandle::Open(std::uint32_t pid,
   }
   return ReadOnlyProcessHandle(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(task)),
                                gate.granted, pid, true);
+#endif
 #else
   if (kill(static_cast<pid_t>(pid), 0) != 0 && errno != EPERM) {
     return PrivilegeError{PrivilegeCode::AccessDenied,
@@ -197,6 +212,7 @@ Result<std::wstring> ReadOnlyProcessHandle::ImageName() const {
   if (QueryFullProcessImageNameW(handle_, 0, buf, &n)) {
     return std::wstring(buf, n);
   }
+#if !defined(SECDOGIE_ATLAS_NO_MEMORY_READ)
   HMODULE mod = nullptr;
   DWORD needed = 0;
   if ((granted_ & kProcessVmRead) &&
@@ -206,8 +222,9 @@ Result<std::wstring> ReadOnlyProcessHandle::ImageName() const {
       return std::wstring(name);
     }
   }
+#endif
   return PrivilegeError{PrivilegeCode::AccessDenied,
-                        "QueryFullProcessImageNameW / EnumProcessModules failed"};
+                        "QueryFullProcessImageNameW failed"};
 #elif defined(__APPLE__)
   char buf[PROC_PIDPATHINFO_MAXSIZE];
   const int n = proc_pidpath(static_cast<int>(pid_), buf, sizeof(buf));
@@ -251,6 +268,10 @@ Result<std::wstring> ReadOnlyProcessHandle::CommandLine() const {
     return PrivilegeError{PrivilegeCode::Failed, "handle closed"};
   }
 #if defined(_WIN32)
+#if defined(SECDOGIE_ATLAS_NO_MEMORY_READ)
+  return PrivilegeError{PrivilegeCode::Unsupported,
+                        "command line query disabled in pure UIA semantic mode"};
+#else
   using NtQip = LONG(WINAPI*)(HANDLE, ULONG, PVOID, ULONG, PULONG);
   HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
   if (!ntdll) {
@@ -289,6 +310,7 @@ Result<std::wstring> ReadOnlyProcessHandle::CommandLine() const {
     return PrivilegeError{PrivilegeCode::Failed, "empty command line"};
   }
   return std::wstring(src, chars);
+#endif
 #elif defined(__APPLE__)
   int mib[3] = {CTL_KERN, KERN_PROCARGS2, static_cast<int>(pid_)};
   std::size_t len = 0;
@@ -369,7 +391,12 @@ Result<std::size_t> ReadOnlyProcessHandle::Read(std::uint64_t addr, void* dst,
   if (!dst || n == 0) {
     return PrivilegeError{PrivilegeCode::DeniedEmpty, "empty read"};
   }
-#if defined(_WIN32)
+#if defined(SECDOGIE_ATLAS_NO_MEMORY_READ)
+  (void)addr;
+  return PrivilegeError{
+      PrivilegeCode::Unsupported,
+      "Optional read-only memory plugin is not bundled; Atlas is running in pure UIA/AX semantic mode."};
+#elif defined(_WIN32)
   SIZE_T got = 0;
   BOOL ok = FALSE;
 #if defined(_MSC_VER)
@@ -414,6 +441,11 @@ Result<std::vector<std::wstring>> ReadOnlyProcessHandle::ModuleNames() const {
   if (!valid()) {
     return PrivilegeError{PrivilegeCode::Failed, "handle closed"};
   }
+#if defined(SECDOGIE_ATLAS_NO_MEMORY_READ)
+  return PrivilegeError{
+      PrivilegeCode::Unsupported,
+      "Optional read-only memory plugin is not bundled; Atlas is running in pure UIA/AX semantic mode."};
+#else
   std::vector<std::wstring> out;
 #if defined(_WIN32)
   HMODULE mods[512];
@@ -483,6 +515,7 @@ Result<std::vector<std::wstring>> ReadOnlyProcessHandle::ModuleNames() const {
     if (!seen) out.push_back(std::move(w));
   }
   return out;
+#endif
 #endif
 }
 

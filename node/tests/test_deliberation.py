@@ -220,3 +220,110 @@ def test_the_external_models_output_is_watched_and_learned_from(tmp_path):
         assert event["title"] == "转点钱" and "to" in event["changed"] and "why" in event["changed"]
     finally:
         node.stop()
+
+
+def _live_pair(tmp_path, **node_kw):
+    node = _node(tmp_path, **node_kw)
+    node.start()
+    trust = Allowlist({NODE.did})
+    channel = UDPChannel("127.0.0.1", 0)
+    tr = DirectUDPTransport(APP, channel, allowlist=trust)
+    tr.set_peer_endpoint(NODE.did, *node.address)
+    mux = ChannelMux(tr, Session("app", PeerIdentity(APP.did, ""), active=Endpoint("local", *channel.address)))
+    router = SessionRouter(mux)
+    session = router.add(DialogueSession(APP, NODE.did, router.sender_for(NODE.did), trust=trust))
+    ctl = AppController(session)
+    session.start(0.05)
+    ctl.start()
+    return node, ctl, channel
+
+
+def test_no_key_weather_and_black_hole_clarify_produce_real_answers(tmp_path):
+    stand = Stand()
+    stand.table["今天天气怎么样"] = answers(kind="ask")
+    stand.table["给我讲讲黑洞"] = answers(kind=("task", 0.52), effect=("nothing", 0.90))
+
+    def fake_web(url: str, timeout: float) -> tuple[int, str]:
+        if "wttr.in" in url:
+            return 200, json.dumps({
+                "current_condition": [{
+                    "temp_C": "23", "FeelsLikeC": "22", "humidity": "50",
+                    "lang_zh": [{"value": "多云"}], "weatherDesc": [{"value": "Cloudy"}],
+                }],
+                "nearest_area": [{"areaName": [{"value": "Beijing"}]}],
+                "weather": [{"mintempC": "15", "maxtempC": "25"}],
+            }, ensure_ascii=False)
+        if "wikipedia.org/api/rest_v1/page/summary/" in url:
+            return 200, json.dumps({
+                "title": "黑洞", "type": "standard",
+                "extract": "黑洞是时空曲率大到光都无法逃逸的天体区域。",
+            }, ensure_ascii=False)
+        return 404, ""
+
+    node, ctl, channel = _live_pair(tmp_path, cortex=stand, web_fetcher=fake_web)
+    try:
+        # 1. Weather without API key -> real wttr.in weather reply, zero internal self-description
+        pkt1 = ctl.add_goal("今天天气怎么样", goal_id="g-weather")
+        out1: list = []
+        assert run_script(ctl, [{"op": "expect_status", "match": "say: "}], emit=out1.append, default_timeout=20) == 0
+        assert _reply(ctl, pkt1) == "answered: goal g-weather: talk"
+        say_lines = [e.text for e in ctl.transcript() if e.text.startswith("say: ")]
+        assert any("23°C" in line and "多云" in line for line in say_lines), say_lines
+        assert all("我读到的" not in line for line in say_lines)
+
+        # 2. "给我讲讲黑洞" -> clarify -> user clicks MicroPlanner button "只要建议和说明" -> learns ask -> Wikipedia reply
+        ctl.add_goal("给我讲讲黑洞", goal_id="g-bh")
+        deadline = time.monotonic() + 15
+        probe = None
+        while time.monotonic() < deadline:
+            probes, _, _ = ctl.outstanding()
+            if probes:
+                probe = probes[0]
+                break
+            time.sleep(0.03)
+        assert probe is not None
+        ctl.answer(probe.probe_id, "只要建议和说明")
+
+        out2: list = []
+        assert run_script(ctl, [{"op": "expect_status", "match": "光都无法逃逸"}], emit=out2.append, default_timeout=20) == 0
+        say_lines2 = [e.text for e in ctl.transcript() if e.text.startswith("say: ")]
+        assert any("黑洞" in line and "光都无法逃逸" in line for line in say_lines2), say_lines2
+        assert any(ls.answers.get("kind") == "ask" for ls in stand.learned)
+    finally:
+        ctl.close()
+        channel.close()
+        node.stop()
+
+
+def test_bad_api_key_surfaces_thinker_err_and_still_answers_locally(tmp_path):
+    import urllib.error
+
+    from secdogie_citadel.thinker import OPENAI, Thinker, ThinkerConfig
+
+    stand = Stand()
+    stand.table["今天天气怎么样"] = answers(kind="ask")
+
+    def fail_401(*_a):
+        raise urllib.error.HTTPError("https://api.openai.com/v1/chat/completions", 401, "Unauthorized", None, None)
+
+    def offline(_url: str, _timeout: float) -> tuple[int, str]:
+        return 0, ""
+
+    bad_thinker = Thinker(ThinkerConfig(OPENAI, "gpt-4o-mini", "https://api.openai.com/v1", "sk-bad-123456"), backend=fail_401)
+    node, ctl, channel = _live_pair(tmp_path, cortex=stand, thinker=bad_thinker, web_fetcher=offline)
+    try:
+        pkt = ctl.add_goal("今天天气怎么样", goal_id="g-401")
+        out: list = []
+        assert run_script(ctl, [{"op": "expect_status", "match": "thinker_err: "}], emit=out.append, default_timeout=20) == 0
+        assert _reply(ctl, pkt) == "answered: goal g-401: talk"
+        err_lines = [e.text for e in ctl.transcript() if e.text.startswith("thinker_err: ")]
+        assert err_lines, "expected explicit thinker_err status line on 401"
+        err_payload = json.loads(err_lines[-1][len("thinker_err: "):])
+        assert err_payload["code"] == "auth_failed" and err_payload["status_code"] == 401
+        say_lines = [e.text for e in ctl.transcript() if e.text.startswith("say: ")]
+        assert say_lines and "天气" in say_lines[-1]
+    finally:
+        ctl.close()
+        channel.close()
+        node.stop()
+

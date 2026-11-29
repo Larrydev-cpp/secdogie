@@ -125,6 +125,7 @@ class Deliberation:
     sure: float = 0.0
     answers: dict = field(default_factory=dict, compare=False)
     vte: dict | None = None
+    teacher_error: dict | None = None
 
     def journal_body(self, title: str) -> dict:
         body = {"title": title, "verdict": self.verdict, "category": self.category, "final": self.final,
@@ -132,7 +133,7 @@ class Deliberation:
         for k in ("until",):
             if getattr(self, k):
                 body[k] = getattr(self, k)
-        for k in ("thought", "understanding", "decision", "teacher", "vte"):
+        for k in ("thought", "understanding", "decision", "teacher", "vte", "teacher_error"):
             if getattr(self, k) is not None:
                 body[k] = getattr(self, k)
         if self.question is not None:
@@ -184,12 +185,18 @@ def deliberate(title: str, review: socratic.Review | None = None, *, cortex=None
     u = c.understand([text], [context])[0]
     answers = dict(u.answers)
     taught = None
+    teacher_error: dict | None = None
     if teacher is not None:
         from .cortex.apprentice import consult
 
         taught = consult(c, teacher, text, context, u)
         if taught is not None:
             answers = taught.answers
+        else:
+            owner = getattr(teacher, "__self__", None)
+            err = getattr(owner, "last_error", None) if owner is not None else None
+            if err is not None:
+                teacher_error = err.view() if hasattr(err, "view") else {"code": "error", "detail": str(err)}
     known = known_from(standing.records())
     g = c.genome
     eff_novelty = 0.0 if taught is not None else u.novelty
@@ -271,7 +278,8 @@ def deliberate(title: str, review: socratic.Review | None = None, *, cortex=None
             until = max(until, prior.until)
     return Deliberation(verdict, category, says, "", (), verdict == REFUSE, CONTEXT if answered else REPLACE, until,
                         d.thought.journal() if d.thought is not None else None, u.journal(), d.journal(), question,
-                        taught.view() if taught is not None else None, source, effect, why, sure, answers, vte_journal)
+                        taught.view() if taught is not None else None, source, effect, why, sure, answers, vte_journal,
+                        teacher_error)
 
 
 def drops(answer: str) -> bool:

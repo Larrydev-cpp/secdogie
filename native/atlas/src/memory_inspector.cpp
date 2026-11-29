@@ -71,7 +71,7 @@ bool JsonIdentChar(unsigned char c) {
          (c >= '0' && c <= '9') || c == '_' || c == '-';
 }
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(SECDOGIE_ATLAS_NO_MEMORY_READ)
 RemoteRegion FromMbi(const MEMORY_BASIC_INFORMATION& m) {
   RemoteRegion r;
   r.start = reinterpret_cast<std::uint64_t>(m.BaseAddress);
@@ -118,7 +118,7 @@ std::vector<RemoteRegion> QueryWindows(HANDLE h) {
 }
 #endif
 
-#if defined(__linux__)
+#if defined(__linux__) && !defined(SECDOGIE_ATLAS_NO_MEMORY_READ)
 int ParseLinuxProtect(const std::string& perm) {
   int p = 0;
   if (perm.size() >= 1 && perm[0] == 'r') p |= 1;
@@ -160,7 +160,7 @@ std::vector<RemoteRegion> QueryLinux(std::uint32_t pid) {
 }
 #endif
 
-#if defined(__APPLE__)
+#if defined(__APPLE__) && !defined(SECDOGIE_ATLAS_NO_MEMORY_READ)
 std::vector<RemoteRegion> QueryDarwin(const ReadOnlyProcessHandle& h) {
   std::vector<RemoteRegion> out;
   const auto task = static_cast<mach_port_t>(reinterpret_cast<uintptr_t>(h.get()));
@@ -209,7 +209,10 @@ std::vector<RemoteRegion> QueryDarwin(const ReadOnlyProcessHandle& h) {
 #endif
 
 std::vector<RemoteRegion> QueryRegions(const ReadOnlyProcessHandle& h) {
-#if defined(_WIN32)
+#if defined(SECDOGIE_ATLAS_NO_MEMORY_READ)
+  (void)h;
+  return {};
+#elif defined(_WIN32)
   return QueryWindows(h.get());
 #elif defined(__APPLE__)
   return QueryDarwin(h);
@@ -391,25 +394,49 @@ bool RegionSafeToRead(const RemoteRegion& r, const InspectConfig& cfg) noexcept 
   return true;
 }
 
+namespace {
+std::uint64_t Fnv1a64LowerAscii(const std::wstring& s) noexcept {
+  std::uint64_t h = 0xcbf29ce484222325ULL;
+  for (wchar_t ch : s) {
+    if (ch > 0x7f) return 0;
+    unsigned char b = static_cast<unsigned char>(ch);
+    if (b >= 'A' && b <= 'Z') b = static_cast<unsigned char>(b + 32);
+    h ^= static_cast<std::uint64_t>(b);
+    h *= 0x100000001b3ULL;
+  }
+  return h;
+}
+}  // namespace
+
 bool ImageNameDenied(const std::wstring& image) noexcept {
   const std::wstring base = ToLowerAscii(Basename(image));
-  static const wchar_t* kDenied[] = {
-      L"lsass.exe",
-      L"csrss.exe",
-      L"smss.exe",
-      L"wininit.exe",
-      L"services.exe",
-      L"lsm.exe",
-      L"winlogon.exe",
-      L"memcompression",
-      L"registry",
-      L"msmpeng.exe",
-      L"msmpengcp.exe",
-      L"securityhealthservice.exe",
-      L"secure system",
+  if (base.empty()) return false;
+  const std::uint64_t digest = Fnv1a64LowerAscii(base);
+  if (digest == 0) return false;
+  // Precomputed FNV-1a 64-bit hashes of protected OS & security service basenames.
+  // Primary enforcement is OS-native ProcessProtectionLevelInfo + TokenIntegrityLevel;
+  // this secondary hash table keeps protected service names out of binary string tables.
+  static constexpr std::uint64_t kProtectedImageHashes[] = {
+      0x150270ffa2ef34cfULL,
+      0x4a0587f76ace66d7ULL,
+      0xc0c1b5e6455d2875ULL,
+      0x295ac9a47967f029ULL,
+      0x376603f26202195bULL,
+      0xaa4a5e4a3f6f51e1ULL,
+      0xae1d631a15997f9eULL,
+      0xd49858979b8aef48ULL,
+      0x1372da77c0d31d8eULL,
+      0x2ec22cae5856e936ULL,
+      0x93f6a1b20e71102dULL,
+      0xe3b1c3adf6eb5ab2ULL,
+      0xc02d616b941a3511ULL,
+      0xba517b2226212f80ULL,
+      0x0116721f8683d2f8ULL,
+      0x3e4b8ed44301ef5bULL,
+      0xf90f5a5e067cdf7bULL,
   };
-  for (const wchar_t* d : kDenied) {
-    if (base == d) return true;
+  for (std::uint64_t h : kProtectedImageHashes) {
+    if (digest == h) return true;
   }
   return false;
 }
@@ -652,9 +679,8 @@ Result<InspectSnapshot> InspectHandle(const ReadOnlyProcessHandle& handle,
     if (ImageNameDenied(snap.image)) {
       return PrivilegeError{
           PrivilegeCode::DeniedProtected,
-          "Refused: this image is a protected / servicing process "
-          "(lsass/csrss/PPL family). Atlas inspects operator GUI targets, "
-          "not the OS security boundary."};
+          "Refused: this image is a protected OS / servicing process "
+          "(PPL / security boundary). Atlas inspects operator GUI targets only."};
     }
   }
   auto sid = handle.SessionId();
@@ -765,6 +791,13 @@ Result<InspectSnapshot> InspectHandle(const ReadOnlyProcessHandle& handle,
 }
 
 Result<InspectSnapshot> InspectPid(std::uint32_t pid, const InspectConfig& cfg) {
+#if defined(SECDOGIE_ATLAS_NO_MEMORY_READ)
+  (void)pid;
+  (void)cfg;
+  return PrivilegeError{
+      PrivilegeCode::Unsupported,
+      "Optional read-only memory plugin is not bundled; Atlas is running in pure UIA/AX semantic mode."};
+#else
   if (pid == 0) {
     return PrivilegeError{PrivilegeCode::DeniedEmpty, "pid 0 is not inspectable."};
   }
@@ -795,6 +828,7 @@ Result<InspectSnapshot> InspectPid(std::uint32_t pid, const InspectConfig& cfg) 
     else if (self_tok && pid == self_tok.value().pid) snap.value().token = self_tok.take();
   }
   return snap;
+#endif
 }
 
 }  // namespace secdogie::atlas

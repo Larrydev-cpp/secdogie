@@ -737,7 +737,7 @@ for (const b of document.querySelectorAll('.lang button')) {
 async function start() {
   const fragment = new URLSearchParams(location.hash.slice(1));
   const link = fragment.get('invite');
-  if (!globalThis.isSecureContext || !globalThis.crypto?.subtle) {
+  if (typeof globalThis.crypto?.getRandomValues !== 'function') {
     ctx.mode = link === null ? 'owner' : 'device';
     ctx.insecure = true;
     setPhase('invalid');

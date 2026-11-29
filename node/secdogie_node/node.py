@@ -93,9 +93,11 @@ from secdogie_citadel.thinker import Thinker, load_config
 from secdogie_citadel.usage import read_usage
 from secdogie_dialogue.agent_bridge import OperatorBridge
 from secdogie_dialogue.dialogue import system_status
+from secdogie_dialogue.microplanner import MicroPlanner, resolve_clarify_choice
 from secdogie_dialogue.protocol import ControlOp, MemoryCandidatePacket
 from secdogie_dialogue.publisher import SnapshotPublisher
 from secdogie_dialogue.session import DialogueSession, SessionRouter
+from secdogie_dialogue.web_answer import answer_without_key
 from secdogie_identity import Allowlist, require_trust
 from secdogie_transport import (
     ChannelMux,
@@ -150,6 +152,8 @@ class NodeConfig:
     thinker: object = None  # a Thinker to use instead (tests)
     cortex_path: str = ""  # where the living cortex is kept (a generation folder); empty: in memory only
     cortex: object = None  # a Cortex to use instead (tests)
+    web_search: bool = True  # zero-key lightweight web search for non-task questions when no external model answers
+    web_fetcher: Callable | None = None  # optional fetcher(url, timeout) -> (status, body) for tests
 
 
 class _AppLink:
@@ -181,6 +185,7 @@ class Node:
         self._worker: threading.Thread | None = None
         self._refused: set[str] = set()
         self._started_at = 0.0
+        self._planner = MicroPlanner()
         self.read_usage = cfg.usage if cfg.usage is not None else read_usage
         self.cortex = cfg.cortex if cfg.cortex is not None else load_cortex(cfg.cortex_path)
         self.channel = UDPChannel(*cfg.listen)
@@ -440,29 +445,56 @@ class Node:
         self._wake.set()
         self._send(system_status(f"begin: {says or f'好，我开始做「{title}」。'}"))  # "begin": a task has started
 
-    def _read(self, title: str, d) -> None:
+    def _read(self, title: str, d, *, source_override: str = "") -> None:
         """What the cortex made of the request, for the Studio to show as its thinking."""
         import json
 
         u = d.understanding or {}
-        self._send(system_status("read: " + json.dumps({
+        payload = {
             "title": title, "verdict": d.verdict, "because": d.category, "effect": d.effect, "answers": u.get("answers", {}),
-            "strange": u.get("strange", []), "recalled": u.get("recalled", 0.0), "source": d.source,
+            "strange": u.get("strange", []), "recalled": u.get("recalled", 0.0), "source": source_override or d.source,
             "question": None if d.question is None else {"qid": d.question.qid, "text": d.question.text,
                                                           "options": list(d.question.labels)},
-            "teacher": d.teacher is not None}, ensure_ascii=False)))
+            "teacher": d.teacher is not None,
+        }
+        if getattr(d, "teacher_error", None):
+            payload["teacher_error"] = d.teacher_error
+        self._send(system_status("read: " + json.dumps(payload, ensure_ascii=False)))
+
+    def _emit_thinker_error(self, title: str, err: dict | None) -> None:
+        """Surface an external-model failure explicitly so Studio notifies the user instead of hiding it."""
+        if not err:
+            return
+        import json
+
+        log.warning("external model failed for %r (%s): %s", title, err.get("code", "error"), err.get("reason_en", ""))
+        self._send(system_status("thinker_err: " + json.dumps(err, ensure_ascii=False)))
 
     def _settle(self, goal_id: str, title: str, d, involvement) -> str | None:
         """Act on a verdict that needs no question: a hold, an answer in words, or the task begins."""
+        self._emit_thinker_error(title, getattr(d, "teacher_error", None))
+        if involvement.disposition == SAY:
+            says = d.says
+            reply_source = d.source
+            if not says:
+                kind_ans = (d.answers.get("kind") or ("ask",))[0] if d.answers else "ask"
+                says, reply_source = answer_without_key(
+                    title,
+                    kind=kind_ans,
+                    lang=language(title),
+                    enable_web=self.cfg.web_search,
+                    fetcher=self.cfg.web_fetcher,
+                    planner=self._planner,
+                )
+            self._read(title, d, source_override=reply_source)
+            if says:
+                self._say(says)
+            return f"answered: goal {goal_id}: {d.category or 'talk'}"
         self._read(title, d)
         if involvement.disposition == HOLD:
             if d.says:
                 self._letter(d.says)
             return f"refused: goal {goal_id}: {d.category or 'held'}"
-        if involvement.disposition == SAY:
-            if d.says:
-                self._say(d.says)
-            return f"answered: goal {goal_id}: {d.category or 'talk'}"
         if involvement.disposition != ASK:
             self._queue(goal_id, title, d.says)
             return f"accepted: goal {goal_id} queued"
@@ -520,7 +552,10 @@ class Node:
             if answer is None or drops(answer) or not answer.strip():
                 self._send(system_status(f"note: 好，「{title}」先不做了。" if drop == DROP_ZH else f"note: Okay, I'll leave “{title}”."))
                 return
-            chosen = q.answer_for(answer.strip())
+            chosen = q.answer_for(answer.strip()) or resolve_clarify_choice(q.qid, answer.strip())
+            if chosen == "drop":
+                self._send(system_status(f"note: 好，「{title}」先不做了。" if drop == DROP_ZH else f"note: Okay, I'll leave “{title}”."))
+                return
             if not chosen:
                 continue
             given = {k: v[0] for k, v in d.answers.items()}

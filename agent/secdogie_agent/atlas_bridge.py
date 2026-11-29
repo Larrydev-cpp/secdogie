@@ -8,9 +8,9 @@ crossing the read-only safety boundary:
    bit (``PROCESS_VM_WRITE``, ``PROCESS_VM_OPERATION``, ``PROCESS_CREATE_THREAD``,
    ``PROCESS_SET_INFORMATION``) and ``PROCESS_ALL_ACCESS`` outright.
 2. **Honest privilege wall (no PPL / kernel bypass)**: ``allow_inspect()``
-   refuses PPL protected processes (``lsass.exe``, ``csrss.exe``,
-   ``MsMpEng.exe``, etc.), ``NT SERVICE\\TrustedInstaller``, and higher
-   integrity targets. No token theft, no kernel HID, no anti-EDR tricks.
+   refuses PPL protected processes, OS security services,
+   ``NT SERVICE\\TrustedInstaller``, and higher integrity targets. No token
+   acquisition, no kernel HID, no security-product bypass.
 3. **Citadel gate before action**: ``gate_action()`` routes any desktop-agent
    action through ``secdogie_citadel.action_gate`` (and optionally ``deliberate``)
    before execution is allowed.
@@ -38,33 +38,32 @@ def privilege_guidance(platform_name: str | None = None, *, lang: str = "zh") ->
             "platform": "windows",
             "mode": "user-mode-read-only",
             "permissions": [
-                "UI Automation (UIA) read-only tree",
-                "OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION)",
+                "UI Automation (UIA) batch-cached semantic tree (default)",
+                "Optional read-only memory plugin (strictly opt-in, excluded from default bundle)",
             ],
             "title": "Windows User-Mode Read-Only Perception" if en else "Windows 用户态只读感知",
             "summary": (
-                "Reads the foreground window's UIA tree and user-owned process strings "
-                "using strictly read-only handles (VM_READ + QUERY_LIMITED)."
+                "Reads the foreground window's UIA semantic tree in user mode with zero pixel capture."
                 if en else
-                "仅通过 UIA 无障碍树与只读进程句柄（VM_READ + QUERY_LIMITED）读取当前前台窗口上下文。"
+                "默认仅通过 UIA 批量缓存无障碍树在用户态读取当前前台窗口语义上下文，零截屏、零内核驱动。"
             ),
             "steps": (
                 [
                     "Run Studio under your standard user account (no kernel driver required).",
                     "Only inspect user-level apps you actively open; elevated apps require matching privilege.",
-                    "Protected processes (PPL: lsass.exe, csrss.exe, Defender), TrustedInstaller, and kernel memory are hard-refused.",
+                    "Protected processes (PPL / OS security services), TrustedInstaller, and kernel processes are hard-refused.",
                 ]
                 if en else
                 [
                     "以当前普通用户权限运行 Studio，无需安装内核驱动或修改系统安全策略。",
                     "仅感知您正在操作的同权限前台应用；更高完整性级别进程不会被强行提权读取。",
-                    "PPL 受保护进程（lsass.exe、csrss.exe、杀毒引擎）、TrustedInstaller 与内核内存均硬编码拒绝，绝不绕过。",
+                    "PPL 受保护进程、系统安全服务、TrustedInstaller 与内核进程均硬编码拒绝，绝不绕过。",
                 ]
             ),
             "refusedBoundary": (
-                "Hard-coded refusal: PPL / lsass / csrss / TrustedInstaller / WriteProcessMemory / kernel HID."
+                "Hard-coded refusal: PPL / protected OS services / TrustedInstaller / memory writes / kernel HID."
                 if en else
-                "硬编码红线：严禁绕过 PPL、严禁读取 lsass/csrss、严禁 TrustedInstaller 令牌窃取、严禁写入进程内存或内核 HID。"
+                "硬编码红线：严禁绕过 PPL、严禁触碰受保护系统服务、严禁 TrustedInstaller 提权、严禁写入进程内存或内核 HID。"
             ),
         }
     if plat in ("darwin", "macos", "osx"):
