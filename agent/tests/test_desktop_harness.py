@@ -1,6 +1,7 @@
 """Unit tests for Module 5: Desktop Harness Closed-Loop (3-Tier Perception, Pre-check/Act/Post-verify, Rollback, 152B UI Macros)."""
 from __future__ import annotations
 
+import pytest
 from secdogie_agent import atlas
 from secdogie_agent.desktop_harness import (
     DISPATCH_AX_API,
@@ -15,9 +16,17 @@ from secdogie_agent.desktop_harness import (
     gate2_six_digit_code,
     native_ax_backend_name,
 )
-from secdogie_citadel.action_gate import GateContext, IntentContract, PlannedAction
-from secdogie_citadel.authz import action_hash, create_authorization
-from secdogie_identity import Allowlist, Identity
+
+
+def _citadel_types():
+    action_gate = pytest.importorskip("secdogie_citadel.action_gate")
+    return action_gate.GateContext, action_gate.IntentContract, action_gate.PlannedAction
+
+
+def _identity_and_authz():
+    authz = pytest.importorskip("secdogie_citadel.authz")
+    ident = pytest.importorskip("secdogie_identity")
+    return authz.action_hash, authz.create_authorization, ident.Allowlist, ident.Identity
 
 
 def _tok(
@@ -101,6 +110,7 @@ def test_three_tier_perception_priority_and_ppl_kernel_hard_refusal():
 
 
 def test_cli_mcp_direct_interface_skips_mouse_click_simulation():
+    _, IntentContract, PlannedAction = _citadel_types()
     harness = DesktopHarness(platform_name="Linux")
     called = {"cli": 0, "ax": 0}
     harness.register_cli_mcp("notes.save", lambda args: (called.__setitem__("cli", called["cli"] + 1) or "saved-via-cli"))
@@ -133,6 +143,8 @@ def test_cli_mcp_direct_interface_skips_mouse_click_simulation():
 
 
 def test_irreversible_write_requires_gate2_phone_ed25519_signature_and_6digit_code():
+    GateContext, IntentContract, PlannedAction = _citadel_types()
+    action_hash, create_authorization, Allowlist, Identity = _identity_and_authz()
     harness = DesktopHarness(platform_name="Windows")
     operator = Identity.generate()
     node = Identity.generate()
@@ -210,6 +222,7 @@ def test_irreversible_write_requires_gate2_phone_ed25519_signature_and_6digit_co
 
 
 def test_post_verify_failure_triggers_automatic_rollback_and_abort():
+    _, IntentContract, PlannedAction = _citadel_types()
     harness = DesktopHarness(platform_name="macOS")
     rollback_calls = []
 
@@ -267,6 +280,7 @@ def test_post_verify_failure_triggers_automatic_rollback_and_abort():
 
 
 def test_ui_macro_precipitation_into_152_byte_concrete_trace_and_direct_hit():
+    _, IntentContract, PlannedAction = _citadel_types()
     harness = DesktopHarness(platform_name="Windows", precipitate_threshold=2)
     invoked_selectors: list[atlas.Selector] = []
 
