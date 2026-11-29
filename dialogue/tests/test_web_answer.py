@@ -154,3 +154,45 @@ def test_resolve_clarify_choice_maps_microplanner_labels_to_cortex_answers():
 
     planned_clear = planner.plan_clarify(unsure=("clear",), lang="zh")
     assert [resolve_clarify_choice("clear", opt) for opt in planned_clear.option_labels] == ["yes", "no", "drop"]
+
+
+def test_lookup_shorthand_meaning_and_microplanner_shorthand_replies():
+    from secdogie_dialogue.web_answer import lookup_shorthand_meaning
+
+    def ddg_meaning(url: str, timeout: float) -> tuple[int, str]:
+        if "api.duckduckgo.com" in url:
+            return 200, json.dumps({
+                "Heading": "IYKYK",
+                "AbstractText": "IYKYK stands for 'if you know you know', an internet slang acronym.",
+                "AbstractSource": "Wiktionary",
+            })
+        return 404, ""
+
+    got = lookup_shorthand_meaning("IYKYK", lang="zh", fetcher=ddg_meaning)
+    assert got is not None
+    expansion, summary, src = got
+    assert expansion.lower() == "if you know you know" and src == "Wiktionary"
+
+    def zh_wiki_meaning(url: str, timeout: float) -> tuple[int, str]:
+        if "zh.wikipedia.org/api/rest_v1/page/summary/" in url:
+            return 200, json.dumps({
+                "title": "XSWL",
+                "type": "standard",
+                "extract": "XSWL是「笑死我了」的拼音首字母缩写，常用于网络聊天。",
+            }, ensure_ascii=False)
+        return 404, ""
+
+    got_zh = lookup_shorthand_meaning("XSWL", lang="zh", fetcher=zh_wiki_meaning)
+    assert got_zh is not None and got_zh[0] == "笑死我了"
+
+    assert lookup_shorthand_meaning("NOPE", fetcher=lambda _u, _t: (0, "")) is None
+
+    mp = MicroPlanner()
+    ask = mp.ask_unknown_shorthand("XSWL", lang="zh")
+    assert "XSWL" in ask and "记住" in ask
+    clar = mp.explain_previous_turn("黑洞是光无法逃逸的天体。", last_user_text="给我讲讲黑洞", lang="zh")
+    assert "黑洞" in clar and "光无法逃逸" in clar
+    assert not is_dead_end(mp.respond_discourse_intent("uncertain", active_goal="整理桌面", lang="zh"))
+    assert "确认" in mp.respond_discourse_intent("confirm", active_goal="整理桌面", lang="zh")
+    assert "取消" in mp.respond_discourse_intent("cancel", active_goal="整理桌面", lang="zh")
+

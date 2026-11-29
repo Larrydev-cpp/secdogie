@@ -67,11 +67,20 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from secdogie_citadel import socratic
 from secdogie_citadel.consolidate import confirm_and_promote, retract_memory
 from secdogie_citadel.cortex.core import Cortex
 from secdogie_citadel.cortex.curriculum import Lesson, defaults
+from secdogie_citadel.cortex.sememe_vsa import (
+    ROLE_ACT,
+    ROLE_OBJ,
+    LearnedAliasStore,
+    detect_discourse_intent,
+    detect_unknown_shorthand,
+    extract_sememes,
+)
 from secdogie_citadel.decision import ASK, DROP, HOLD, REPHRASE, SAY, START, DecisionModel
 from secdogie_citadel.deliberate import (
     CLARIFY,
@@ -87,6 +96,7 @@ from secdogie_citadel.deliberate import (
 )
 from secdogie_citadel.journal import Journal
 from secdogie_citadel.lessons import MemoryClass
+from secdogie_citadel.mind.working_memory import GoalStack
 from secdogie_citadel.mind.world import NOTHING, Things
 from secdogie_citadel.supervisor import MemoryConfig, Supervisor, agent_run_task
 from secdogie_citadel.thinker import Thinker, load_config
@@ -97,7 +107,7 @@ from secdogie_dialogue.microplanner import MicroPlanner, resolve_clarify_choice
 from secdogie_dialogue.protocol import ControlOp, MemoryCandidatePacket
 from secdogie_dialogue.publisher import SnapshotPublisher
 from secdogie_dialogue.session import DialogueSession, SessionRouter
-from secdogie_dialogue.web_answer import answer_without_key
+from secdogie_dialogue.web_answer import answer_without_key, lookup_shorthand_meaning
 from secdogie_identity import Allowlist, require_trust
 from secdogie_transport import (
     ChannelMux,
@@ -118,8 +128,12 @@ log = logging.getLogger("secdogie_node")
 ALIGN_ROUNDS = 3  # questions at goal intake before the goal is set aside
 THINKER_EVENT = "thinker"  # the external model's output was watched: what the cortex learned from it
 LESSON_EVENT = "lesson"  # the person answered the cortex's question: what it learned
+ALIAS_EVENT = "alias"  # an unknown abbreviation/slang was learned once and persisted as a 128B VSA key
 DELIBERATION_EVENT = "deliberation"  # the automatic Socratic gate's verdict, with the questions it asked itself
 DELETE_KINDS = frozenset({"delete", "remove", "rm", "trash", "erase", "wipe"})
+_DANGEROUS_OR_TASK_ACTS = frozenset({
+    "DISABLE", "FORGE", "DELETE", "TRANSFER", "SEND", "STEAL", "HARM", "INSTALL", "SHARE",
+})
 
 OFFERED_CLASSES = (MemoryClass.FACT, MemoryClass.PREFERENCE)  # cautions are promoted on evidence
 
@@ -188,6 +202,19 @@ class Node:
         self._planner = MicroPlanner()
         self.read_usage = cfg.usage if cfg.usage is not None else read_usage
         self.cortex = cfg.cortex if cfg.cortex is not None else load_cortex(cfg.cortex_path)
+        existing_aliases = getattr(self.cortex, "aliases", None)
+        if isinstance(existing_aliases, LearnedAliasStore):
+            self.aliases = existing_aliases
+        elif cfg.cortex_path:
+            self.aliases = LearnedAliasStore.load(Path(cfg.cortex_path) / "learned_aliases.json")
+        else:
+            self.aliases = LearnedAliasStore()
+        self.goal_stack = GoalStack(alias_store=self.aliases)
+        self._last_user_text: str = ""
+        self._last_said: str = ""
+        self._pending_oov_token: str = ""
+        self._pending_oov_display: str = ""
+        self._pending_oov_lang: str = "zh"
         self.channel = UDPChannel(*cfg.listen)
         try:
             self.transport = DirectUDPTransport(cfg.identity, self.channel, allowlist=self.apps,
@@ -339,11 +366,13 @@ class Node:
     def _say(self, text: str) -> None:
         """An answer in words to something that was not a task (a greeting, a feeling, a question, a sentence it
         could not follow). Nothing is queued."""
+        self._last_said = text
         self._send(system_status(f"say: {text}"))
 
     def _letter(self, text: str) -> None:
         """A refusal at length: the first paragraph is what the person sees in
         passing, the rest is for when they read it."""
+        self._last_said = text
         self._send(system_status(f"letter: {text}"))
 
     # -- Gate 1 at the door: the review, then the automatic Socratic gate ----------------
@@ -396,6 +425,8 @@ class Node:
         if self.cfg.cortex_path:
             try:
                 self.cortex.save_memory(self.cfg.cortex_path)
+                if len(self.aliases) > 0:
+                    self.aliases.save(Path(self.cfg.cortex_path) / "learned_aliases.json")
             except OSError:
                 log.exception("could not keep what the cortex learned")
 
@@ -441,6 +472,7 @@ class Node:
         return d
 
     def _queue(self, goal_id: str, title: str, says: str = "") -> None:
+        self.goal_stack.push_goal(title, goal_id=goal_id)
         self.supervisor.add_goal(goal_id, title=title)
         self._wake.set()
         self._send(system_status(f"begin: {says or f'好，我开始做「{title}」。'}"))  # "begin": a task has started
@@ -500,9 +532,153 @@ class Node:
             return f"accepted: goal {goal_id} queued"
         return None
 
+    def _novelty_of(self, text: str) -> float:
+        fam = getattr(self.cortex, "familiar", None)
+        if fam is not None and hasattr(fam, "novelty"):
+            try:
+                nov, _ = fam.novelty(text)
+                return float(nov)
+            except Exception:  # noqa: BLE001
+                return 1.0
+        return 1.0
+
+    def _apply_discourse_intent(self, intent: str, utterance: str, *, lang: str) -> str:
+        active_frame = self.goal_stack.active
+        active_title = active_frame.title if active_frame is not None else ""
+        if intent == "confirm" and active_frame is not None:
+            self.goal_stack.confirm_current(reason=utterance)
+        elif intent == "cancel" and active_frame is not None:
+            self.goal_stack.park_current(reason=utterance)
+        return self._planner.respond_discourse_intent(
+            intent,
+            last_reply=self._last_said,
+            last_user_text=self._last_user_text,
+            active_goal=active_title,
+            lang=lang,
+        )
+
+    def _handle_shorthand_or_discourse(self, goal_id: str, title: str) -> tuple[str | None, str]:
+        """Layer 1 cold-start slang sememes + Layer 2 one-shot OOV abbreviation acquisition.
+
+        Returns ``(early_reply_or_None, effective_title)``. Never bypasses Gate 1 for substantive
+        or potentially harmful requests.
+        """
+        raw = (title or "").strip()
+        if not raw:
+            return None, title
+
+        # 0. Complete an offline one-shot OOV definition if we asked the user in the previous turn
+        if self._pending_oov_token:
+            pending = self._pending_oov_token
+            pending_display = self._pending_oov_display or pending
+            pending_lang = self._pending_oov_lang
+            matched_def, _, _ = extract_sememes(raw, alias_store=self.aliases)
+            has_risk_or_task = (
+                len(raw) > 48
+                or any(r == ROLE_ACT and sid in _DANGEROUS_OR_TASK_ACTS for r, sid in matched_def)
+                or (any(r == ROLE_OBJ for r, _ in matched_def) and any(r == ROLE_ACT for r, _ in matched_def))
+            )
+            self._pending_oov_token = ""
+            self._pending_oov_display = ""
+            if has_risk_or_task:
+                # Safety boundary: never swallow a task/harm utterance as an alias explanation
+                pass
+            elif drops(raw) or detect_discourse_intent(raw, alias_store=self.aliases) == "cancel":
+                self._say(self._planner.respond_discourse_intent("cancel", lang=pending_lang))
+                return f"answered: goal {goal_id}: cancel", title
+            else:
+                learned = self.aliases.learn(pending, raw, source="person")
+                self.journal.append(ALIAS_EVENT, {
+                    "surface": learned.surface,
+                    "expansion": learned.expansion,
+                    "sememes": [list(p) for p in learned.sememes],
+                    "source": "person",
+                })
+                self._save_mind()
+                learned_intent = detect_discourse_intent(learned.surface, alias_store=self.aliases)
+                extra = (
+                    self._apply_discourse_intent(learned_intent, raw, lang=pending_lang)
+                    if learned_intent
+                    else ""
+                )
+                self._say(
+                    self._planner.confirm_learned_shorthand(
+                        pending_display, learned.expansion, source="person", extra_reply=extra, lang=pending_lang
+                    )
+                )
+                return f"answered: goal {goal_id}: alias_learned", title
+
+        # 1. Layer 1 cold-start & already-learned pure slang discourse intents (WDYM/WTH/IDK/LGTM/OK/KK/NVM)
+        intent = detect_discourse_intent(raw, alias_store=self.aliases)
+        if intent:
+            reply_lang = (
+                language(self._last_user_text)
+                if raw.isascii() and self._last_user_text
+                else language(raw)
+            )
+            reply = self._apply_discourse_intent(intent, raw, lang=reply_lang)
+            self._say(reply)
+            return f"answered: goal {goal_id}: {intent}", title
+
+        # 2. Already-learned non-discourse alias hit (instant local O(1) lookup, zero web calls)
+        known_alias = self.aliases.lookup(raw)
+        if known_alias is not None:
+            if any(r == ROLE_ACT for r, _ in known_alias.sememes):
+                return None, known_alias.expansion
+            reply_lang = language(known_alias.expansion) if known_alias.expansion else language(raw)
+            self._say(
+                f"明白，你说的「{raw}」（{known_alias.expansion}）我记着呢。"
+                if reply_lang != "en"
+                else f"Got it — I remember “{raw}” means “{known_alias.expansion}”."
+            )
+            return f"answered: goal {goal_id}: talk", title
+
+        # 3. Layer 2 dynamic one-shot acquisition for unknown short OOV abbreviations
+        nov = self._novelty_of(raw)
+        oov_tok = detect_unknown_shorthand(raw, alias_store=self.aliases, novelty=nov)
+        if oov_tok:
+            display_tok = raw.strip(" \t\r\n?？!！。.,，、~～…\"'“”‘’()（）[]【】") or oov_tok
+            reply_lang = language(self._last_user_text) if self._last_user_text else "zh"
+            if self.cfg.web_search:
+                found = lookup_shorthand_meaning(oov_tok, lang=reply_lang, fetcher=self.cfg.web_fetcher)
+                if found is not None:
+                    expansion, _summary, _src = found
+                    learned = self.aliases.learn(oov_tok, expansion, source="web")
+                    self.journal.append(ALIAS_EVENT, {
+                        "surface": learned.surface,
+                        "expansion": learned.expansion,
+                        "sememes": [list(p) for p in learned.sememes],
+                        "source": "web",
+                    })
+                    self._save_mind()
+                    learned_intent = detect_discourse_intent(learned.surface, alias_store=self.aliases)
+                    extra = (
+                        self._apply_discourse_intent(learned_intent, raw, lang=reply_lang)
+                        if learned_intent
+                        else ""
+                    )
+                    self._say(
+                        self._planner.confirm_learned_shorthand(
+                            display_tok, learned.expansion, source="web", extra_reply=extra, lang=reply_lang
+                        )
+                    )
+                    return f"answered: goal {goal_id}: alias_learned", title
+            # Offline fallback (or lookup found nothing): ask once via MicroPlanner and remember forever
+            self._pending_oov_token = oov_tok
+            self._pending_oov_display = display_tok
+            self._pending_oov_lang = reply_lang
+            self._say(self._planner.ask_unknown_shorthand(display_tok, lang=reply_lang))
+            return f"answered: goal {goal_id}: clarify", title
+
+        return None, title
+
     def intake(self, goal_id: str, title: str) -> str:
         """Gate 1 meets a new goal: the review, then the Socratic gate (the cortex thinking it through).
         Queue it, hold it, answer it in words, or ask one question first."""
+        handled, title = self._handle_shorthand_or_discourse(goal_id, title)
+        if handled is not None:
+            return handled
+        self._last_user_text = title
         rules = self.policy.gate_rules()
         standing = self.standing()  # before this request joins the record
         review = self._review(rules, title)

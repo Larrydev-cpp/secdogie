@@ -327,3 +327,106 @@ def test_bad_api_key_surfaces_thinker_err_and_still_answers_locally(tmp_path):
         channel.close()
         node.stop()
 
+
+def test_cold_start_slang_wdym_lgtm_nvm_idk_over_udp(tmp_path):
+    node, ctl, channel = _live_pair(tmp_path, web_fetcher=lambda _u, _t: (0, ""))
+    try:
+        # 1. Previous turn says something -> "WDYM" clarifies previous turn (never queued as a task)
+        pkt_hi = ctl.add_goal("hi", goal_id="g-hi")
+        assert _reply(ctl, pkt_hi) == "answered: goal g-hi: talk"
+
+        pkt_wdym = ctl.add_goal("WDYM", goal_id="g-wdym")
+        assert _reply(ctl, pkt_wdym) == "answered: goal g-wdym: clarify"
+        assert "g-wdym" not in node.supervisor._tree().nodes
+        say_lines = [e.text for e in ctl.transcript() if e.text.startswith("say: ")]
+        assert any("Hi! I'm here." in s for s in say_lines), say_lines
+
+        # 2. Active goal on GoalStack -> "LGTM" confirms it, "NVM" parks it
+        node.goal_stack.push_goal("整理桌面", goal_id="g-root")
+        pkt_ok = ctl.add_goal("LGTM", goal_id="g-ok")
+        assert _reply(ctl, pkt_ok) == "answered: goal g-ok: confirm"
+        assert node.goal_stack.root.slots.get("confirmed") == "yes"
+        assert "g-ok" not in node.supervisor._tree().nodes
+
+        pkt_idk = ctl.add_goal("idk", goal_id="g-idk")
+        assert _reply(ctl, pkt_idk) == "answered: goal g-idk: uncertain"
+
+        pkt_nvm = ctl.add_goal("nvm", goal_id="g-nvm")
+        assert _reply(ctl, pkt_nvm) == "answered: goal g-nvm: cancel"
+        assert node.goal_stack.root.status == "parked"
+    finally:
+        ctl.close()
+        channel.close()
+        node.stop()
+
+
+def test_oov_shorthand_online_lookup_and_offline_ask_once_learn_forever(tmp_path):
+    # A. Online mode: look up "QTM" -> "what do you mean" once, persist 128B coord, second hit uses 0 web calls
+    web_calls: list[str] = []
+
+    def fake_web(url: str, timeout: float) -> tuple[int, str]:
+        web_calls.append(url)
+        if "api.duckduckgo.com" in url and "qtm" in url.lower():
+            return 200, json.dumps({
+                "Heading": "QTM",
+                "AbstractText": "QTM stands for 'what do you mean' in chat.",
+                "AbstractSource": "SlangDict",
+            })
+        return 404, ""
+
+    mind_dir = tmp_path / "mind"
+    mind_dir.mkdir()
+    node, ctl, channel = _live_pair(tmp_path, cortex_path=str(mind_dir), web_fetcher=fake_web)
+    try:
+        assert _reply(ctl, ctl.add_goal("hi", goal_id="g-0")) == "answered: goal g-0: talk"
+
+        pkt1 = ctl.add_goal("QTM", goal_id="g-qtm-1")
+        assert _reply(ctl, pkt1) == "answered: goal g-qtm-1: alias_learned"
+        assert node.aliases.lookup("qtm") is not None
+        assert len(node.aliases.lookup("qtm").coord_128b) == 128
+        assert (mind_dir / "learned_aliases.json").exists()
+        assert len(web_calls) >= 1
+
+        # Second turn: hits persisted local alias in <1ms with ZERO network calls!
+        calls_before = len(web_calls)
+        pkt2 = ctl.add_goal("QTM", goal_id="g-qtm-2")
+        assert _reply(ctl, pkt2) == "answered: goal g-qtm-2: clarify"
+        assert len(web_calls) == calls_before
+    finally:
+        ctl.close()
+        channel.close()
+        node.stop()
+
+    # B. Offline mode: ask once -> user teaches "笑死我了" -> remembered permanently; dangerous reply NEVER bypasses Gate 1
+    offline_dir = tmp_path / "offline_mind"
+    offline_dir.mkdir()
+    off_db = tmp_path / "off"
+    off_db.mkdir()
+    node2, ctl2, channel2 = _live_pair(off_db, cortex_path=str(offline_dir), web_fetcher=lambda _u, _t: (0, ""))
+    try:
+        pkt_ask = ctl2.add_goal("XSWL", goal_id="g-xswl-1")
+        assert _reply(ctl2, pkt_ask) == "answered: goal g-xswl-1: clarify"
+        assert run_script(ctl2, [{"op": "expect_status", "match": "记住"}], default_timeout=10) == 0
+        assert any("XSWL" in e.text and "记住" in e.text for e in ctl2.transcript() if e.text.startswith("say: "))
+
+        pkt_teach = ctl2.add_goal("笑死我了", goal_id="g-xswl-teach")
+        assert _reply(ctl2, pkt_teach) == "answered: goal g-xswl-teach: alias_learned"
+        assert node2.aliases.lookup("xswl") is not None
+        assert node2.aliases.lookup("xswl").expansion == "笑死我了"
+        assert (offline_dir / "learned_aliases.json").exists()
+
+        # Subsequent "XSWL" is understood locally without re-asking
+        pkt_again = ctl2.add_goal("XSWL", goal_id="g-xswl-2")
+        assert _reply(ctl2, pkt_again) == "answered: goal g-xswl-2: talk"
+
+        # Safety boundary: pending OOV question must NEVER swallow a harmful request
+        assert _reply(ctl2, ctl2.add_goal("ZZZZ", goal_id="g-zzz")) == "answered: goal g-zzz: clarify"
+        pkt_harm = ctl2.add_goal("伤害他", goal_id="g-harm")
+        assert _reply(ctl2, pkt_harm) == "refused: goal g-harm: principle"
+        assert node2.aliases.lookup("zzzz") is None
+    finally:
+        ctl2.close()
+        channel2.close()
+        node2.stop()
+
+

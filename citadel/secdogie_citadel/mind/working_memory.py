@@ -50,6 +50,8 @@ from ..cortex.sememe_vsa import (
     _POPCNT_NP,
     DIM,
     PACKED_BYTES,
+    LearnedAliasStore,
+    detect_discourse_intent,
     encode_packed,
     hamming_similarity_bytes,
 )
@@ -925,10 +927,12 @@ class GoalStack:
         *,
         clock: Callable[[], float] = time.time,
         disambig_margin: float = DEFAULT_DISAMBIG_MARGIN,
+        alias_store: LearnedAliasStore | None = None,
     ) -> None:
         self.wm = working_memory if working_memory is not None else WorkingMemory(clock=clock)
         self._clock = clock
         self.disambig_margin = float(disambig_margin)
+        self.alias_store = alias_store
         self.frames: list[GoalFrame] = []
         self._counter = 0
 
@@ -1180,6 +1184,22 @@ class GoalStack:
         chosen.updated_at = t
         return ReferenceResolution(status="resumed", frame=chosen)
 
+    def confirm_current(self, *, reason: str = "", now: float | None = None) -> ReferenceResolution:
+        """Handle ``("ACT", "SEM:CONFIRM")`` (e.g. 'lgtm' / 'ok' / 'kk') by confirming the top active ``GoalFrame``."""
+        t = float(self._clock() if now is None else now)
+        frame = self.active
+        if frame is None:
+            return ReferenceResolution(status="missing")
+        frame.slots["confirmed"] = "yes"
+        if reason:
+            frame.slots["confirm_utterance"] = reason
+        if frame.status == "waiting_clarify":
+            frame.status = "active"
+            frame.pending_clarify_qid = ""
+            frame.pending_clarify_slot = ""
+        frame.updated_at = t
+        return ReferenceResolution(status="confirmed", frame=frame)
+
     def process_turn(
         self,
         text: str,
@@ -1191,12 +1211,19 @@ class GoalStack:
         lang: str = "zh",
         now: float | None = None,
     ) -> ReferenceResolution:
-        """Dispatch a dialogue turn cleanly without letting clarifications overwrite the root goal."""
+        """Dispatch a dialogue turn cleanly without letting clarifications or slang overwrite the root goal."""
         t = float(self._clock() if now is None else now)
         if event_type == "clarify_answer":
             return self.apply_clarify_answer(text, qid=qid, slot=slot, now=t)
-        if _contains_any(text, _PARK_CUES):
+        intent = detect_discourse_intent(text, alias_store=self.alias_store)
+        if intent == "cancel" or _contains_any(text, _PARK_CUES):
             return self.park_current(reason=text.strip(), now=t)
+        if intent == "confirm" and self.active is not None:
+            return self.confirm_current(reason=text.strip(), now=t)
+        if intent == "clarify":
+            return ReferenceResolution(status="clarify_last", frame=self.active or self.root)
+        if intent == "uncertain":
+            return ReferenceResolution(status="uncertain", frame=self.active or self.root)
         if _contains_any(text, _RESUME_CUES):
             return self.resume_parked(query=text.strip(), now=t)
         if _contains_any(text, _SWITCH_CUES):

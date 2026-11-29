@@ -36,6 +36,7 @@ from .familiar import Familiarity
 from .hippocampus import Hippocampus, Recall, blend
 from .neurons import Dynamics, Net, answers, run, shares
 from .plasticity import Adam, eprop, tick_weights
+from .sememe_vsa import LearnedAliasStore
 from .senses import Reading, block
 from .vsa_cortex import AssociativeVSACortex, fuse_bimodal, hemisphere_jsd
 
@@ -89,6 +90,7 @@ class Cortex:
     ledger: Ledger = field(default_factory=Ledger)
     elders: list = field(default_factory=list, repr=False)  # the generations before it, newest first (at most ELDERS)
     vsa_bridge: AssociativeVSACortex | None = field(default=None, repr=False)  # optional bimodal VSA semantic stream
+    aliases: LearnedAliasStore = field(default_factory=LearnedAliasStore, repr=False)  # learned OOV slang/abbreviations
 
     # ---- making one ---------------------------------------------------------------------------------------------
 
@@ -120,7 +122,8 @@ class Cortex:
         return Cortex(self.reading, dict(self.genome), self.net.copy(), self.familiar.copy(), mem, self.number,
                       self.parent, list(self.lineage), dict(self.scores), self.born, ledger=self.ledger,
                       elders=list(self.elders),
-                      vsa_bridge=None if self.vsa_bridge is None else self.vsa_bridge.copy())
+                      vsa_bridge=None if self.vsa_bridge is None else self.vsa_bridge.copy(),
+                      aliases=self.aliases.copy())
 
     def mount_vsa_bridge(self, lessons: Sequence[C.Lesson] | None = None, *, epochs: int = 24,
                          alpha: float = 0.65, seed: int = 0) -> AssociativeVSACortex:
@@ -391,6 +394,11 @@ class Cortex:
             vsa_path.write_bytes(self.vsa_bridge.save_bytes())
         elif vsa_path.exists():
             vsa_path.unlink()
+        alias_path = folder / "learned_aliases.json"
+        if len(self.aliases) > 0:
+            self.aliases.save(alias_path)
+        elif alias_path.exists():
+            alias_path.unlink()
 
     @classmethod
     def load(cls, folder: str | Path, *, elders: bool = True) -> Cortex:
@@ -438,6 +446,11 @@ class Cortex:
         vsa_path = folder / "vsa_bridge.npz"
         if vsa_path.exists():
             c.vsa_bridge = AssociativeVSACortex.load_bytes(vsa_path.read_bytes())
+        alias_path = folder / "learned_aliases.json"
+        if alias_path.exists():
+            c.aliases = LearnedAliasStore.load(alias_path)
+            if c.familiar.sememe is not None:
+                c.familiar.sememe.alias_store = c.aliases
         if rec.get("digest") and rec["digest"] != c.digest():
             raise ValueError("this generation's synapses do not match its record")
         return c
