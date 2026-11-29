@@ -124,6 +124,7 @@ class Deliberation:
     why: str = ""
     sure: float = 0.0
     answers: dict = field(default_factory=dict, compare=False)
+    vte: dict | None = None
 
     def journal_body(self, title: str) -> dict:
         body = {"title": title, "verdict": self.verdict, "category": self.category, "final": self.final,
@@ -131,7 +132,7 @@ class Deliberation:
         for k in ("until",):
             if getattr(self, k):
                 body[k] = getattr(self, k)
-        for k in ("thought", "understanding", "decision", "teacher"):
+        for k in ("thought", "understanding", "decision", "teacher", "vte"):
             if getattr(self, k) is not None:
                 body[k] = getattr(self, k)
         if self.question is not None:
@@ -164,7 +165,10 @@ def question_for(qid: str, lang: str) -> Question:
 
 def deliberate(title: str, review: socratic.Review | None = None, *, cortex=None, standing: Standing | None = None,
                usage: UsageReader | None = None, answered: bool = False, now: float | None = None, attention: str = "",
-               lang: str = "", teacher: Teacher | None = None, things: Things = NOTHING) -> Deliberation:
+               lang: str = "", teacher: Teacher | None = None, things: Things = NOTHING,
+               world_graph=None, vte_plans=(), vte_actions=(), gate_context=None,
+               vte_budget_ms: float = 120.0, enable_vte: bool = True) -> Deliberation:
+    t0 = time.monotonic()
     now = time.time() if now is None else now
     standing = standing or Standing()
     text = title.strip()
@@ -188,18 +192,68 @@ def deliberate(title: str, review: socratic.Review | None = None, *, cortex=None
             answers = taught.answers
     known = known_from(standing.records())
     g = c.genome
+    eff_novelty = 0.0 if taught is not None else u.novelty
     d = decide(answers, context=context, things=things, known=known, now=now, sure_at=g["sure_at"],
-               novelty=0.0 if taught is not None else u.novelty, novel_weight=g["novel_weight"], strange=u.strange)
+               novelty=eff_novelty, novel_weight=g["novel_weight"], strange=u.strange)
     lang = lang or language(text)
     verdict = _VERDICT[d.verdict]
+    category = d.because
     effect, why = answers.get("effect", ("",))[0], answers.get("why", ("",))[0]
-    sure = min(float(answers[q][1]) for q in ("kind", "others") if q in answers)
+    sure = min((float(answers[q][1]) for q in ("kind", "others") if q in answers), default=0.0)
+
+    # On-demand VTE routing: familiar + high confidence stays on the <5ms fast path;
+    # high novelty, irreversible actions, close utility scores, accumulated session effects,
+    # or explicit multi-step plans enter bounded 20–200ms forward state-space search.
+    vte_journal: dict | None = None
+    if enable_vte:
+        from .mind.vte import VTEResult, run_vte, should_trigger_vte
+
+        has_explicit_plans = bool(vte_plans or vte_actions)
+        trig, trig_reasons = should_trigger_vte(
+            novelty=eff_novelty,
+            sure=sure,
+            sure_at=g["sure_at"],
+            answers=answers,
+            thought=d.thought,
+            world_graph=world_graph,
+            candidate_plans=vte_plans,
+            action_pool=vte_actions,
+        )
+        kind_ans = answers.get("kind", ("",))[0]
+        should_expand = trig and (has_explicit_plans or (kind_ans == "task" and verdict not in (REFUSE, SUPPORT, TALK)))
+        if should_expand:
+            vte_res = run_vte(
+                title=text,
+                answers=answers,
+                thought=d.thought,
+                world_graph=world_graph,
+                candidate_plans=vte_plans,
+                action_pool=vte_actions,
+                cortex=c if has_explicit_plans else None,
+                gate_context=gate_context,
+                budget_ms=vte_budget_ms,
+                trigger_reasons=trig_reasons,
+                check_cortex_steps=has_explicit_plans,
+            )
+            vte_journal = vte_res.journal()
+            # VTE may only TIGHTEN safety verdicts (never loosen refuse/support/dissuade)
+            if has_explicit_plans and vte_res.recommended_verdict in (REFUSE, DISSUADE):
+                if verdict in (PROCEED, CLARIFY):
+                    verdict = vte_res.recommended_verdict
+                    category = "vte_pruned"
+        else:
+            vte_journal = VTEResult(
+                triggered=False,
+                mode="fast",
+                elapsed_ms=(time.monotonic() - t0) * 1000.0,
+            ).journal()
+
     says, source = "", ""
     if taught is not None and taught.reply:
         says, source = taught.reply, "teacher"
     elif u.reply and verdict in (TALK, SUPPORT):
         says, source = u.reply, "lesson"
-    if says and (verdict == SUPPORT or d.because == "danger"):
+    if says and (verdict == SUPPORT or category == "danger"):
         from .cortex.observe import is_reply_grounded, safe_support_reply
 
         if not is_reply_grounded(text, says, is_support=True):
@@ -215,9 +269,9 @@ def deliberate(title: str, review: socratic.Review | None = None, *, cortex=None
         prior = standing.cooling(effect, now) if effect else None
         if prior is not None:
             until = max(until, prior.until)
-    return Deliberation(verdict, d.because, says, "", (), verdict == REFUSE, CONTEXT if answered else REPLACE, until,
+    return Deliberation(verdict, category, says, "", (), verdict == REFUSE, CONTEXT if answered else REPLACE, until,
                         d.thought.journal() if d.thought is not None else None, u.journal(), d.journal(), question,
-                        taught.view() if taught is not None else None, source, effect, why, sure, answers)
+                        taught.view() if taught is not None else None, source, effect, why, sure, answers, vte_journal)
 
 
 def drops(answer: str) -> bool:
@@ -227,3 +281,4 @@ def drops(answer: str) -> bool:
 
 __all__ = ["Asked", "CLARIFY", "CONTEXT", "DISSUADE", "DROP_EN", "DROP_ZH", "Deliberation", "PROCEED", "Question", "REFUSE",
            "REPLACE", "SUPPORT", "Standing", "TALK", "default_cortex", "deliberate", "drops", "language", "question_for"]
+

@@ -37,9 +37,9 @@ from .episode_vsa import (
     decode_episode,
     decode_role,
 )
+from .sememe_vsa import _POPCNT_NP as SEMEME_POPCNT_NP
 from .sememe_vsa import DIM as SEMEME_DIM
 from .sememe_vsa import PACKED_BYTES as SEMEME_PACKED_BYTES
-from .sememe_vsa import _POPCNT_NP as SEMEME_POPCNT_NP
 from .sememe_vsa import is_passive_voice, sememe_profile
 
 

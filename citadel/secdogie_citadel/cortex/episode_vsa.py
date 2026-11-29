@@ -44,7 +44,6 @@ except ImportError:  # pragma: no cover - pure-Python fallback
 
 from .sememe_vsa import (
     _POPCNT_NP,
-    _POPCNT_PY,
     DIM,
     PACKED_BYTES,
     _bipolar_vec,

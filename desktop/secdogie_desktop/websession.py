@@ -30,11 +30,63 @@ navigate/extract flow is unit-tested headlessly with a fake driver.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import urlparse
 
 _ALLOWED_SCHEMES = frozenset({"http", "https"})
+_ARIA_LINE_RE = re.compile(
+    r'^(?P<indent>\s*)-\s+(?P<role>/[^\s:]+|[^\s":\[]+)'
+    r'(?:\s+"(?P<quoted>(?:[^"\\]|\\.)*)")?'
+    r'(?:\s+\[[^\]]*\])*'
+    r'(?::(?:\s+(?P<inline>.*))?)?$'
+)
+
+
+def parse_aria_snapshot(aria_text: str, *, title: str = "") -> dict:
+    """Parse Playwright's ``locator.aria_snapshot()`` YAML-like tree into the
+    legacy ``{role, name, value, children}`` dict shape consumed by
+    ``normalize_ax_snapshot``."""
+    root: dict = {"role": "WebArea", "name": title, "children": []}
+    if not aria_text or not aria_text.strip():
+        return root
+
+    stack: list[tuple[int, dict]] = [(-1, root)]
+    for raw_line in aria_text.splitlines():
+        if not raw_line.strip():
+            continue
+        m = _ARIA_LINE_RE.match(raw_line)
+        if not m:
+            continue
+        indent = len(m.group("indent"))
+        role = m.group("role")
+        quoted = m.group("quoted")
+        inline = (m.group("inline") or "").strip()
+        if inline.startswith('"') and inline.endswith('"') and len(inline) >= 2:
+            inline = inline[1:-1]
+        if quoted is not None:
+            quoted = quoted.replace('\\"', '"').replace("\\\\", "\\")
+
+        while len(stack) > 1 and stack[-1][0] >= indent:
+            stack.pop()
+        parent = stack[-1][1]
+
+        # Property directives like `- /url: /` annotate the parent node's value.
+        if role.startswith("/"):
+            if role == "/url" and inline and not parent.get("value"):
+                parent["value"] = inline
+            continue
+
+        name = quoted if quoted is not None else inline
+        value = inline if (quoted is not None and inline) else ""
+        node: dict = {"role": role, "name": name}
+        if value:
+            node["value"] = value
+        parent.setdefault("children", []).append(node)
+        stack.append((indent, node))
+
+    return root
 
 
 @dataclass(frozen=True)
@@ -60,7 +112,7 @@ class AuthorizedContext:
 @dataclass(frozen=True)
 class WebAxNode:
     """A node of the page's accessibility tree, normalized from Playwright's
-    `accessibility.snapshot()` ({role, name, value, children})."""
+    `accessibility.snapshot()` or `aria_snapshot()` ({role, name, value, children})."""
 
     role: str = ""
     name: str = ""
@@ -184,7 +236,14 @@ class PlaywrightDriver:
             try:
                 page.goto(url, wait_until=self.wait_until)
                 title = page.title()
-                snapshot = page.accessibility.snapshot()
+                if hasattr(page, "accessibility") and page.accessibility is not None:
+                    snapshot = page.accessibility.snapshot()
+                else:
+                    try:
+                        aria_text = page.locator("body").aria_snapshot()
+                    except Exception:
+                        aria_text = ""
+                    snapshot = parse_aria_snapshot(aria_text, title=title)
                 try:
                     text = page.inner_text("body")
                 except Exception:
@@ -202,6 +261,7 @@ __all__ = [
     "BrowserDriver",
     "PlaywrightDriver",
     "safe_url",
+    "parse_aria_snapshot",
     "normalize_ax_snapshot",
     "flatten_nodes",
     "read_page",

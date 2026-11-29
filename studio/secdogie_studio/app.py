@@ -209,6 +209,14 @@ class Presence:
                 "Read-only Atlas perception is idle." if en else "桌面代理未开启（仅采用无障碍树与只读进程视图）。"
             ),
             "capturedAt": 0.0,
+            "harness": {
+                "perceptionOrder": ["native_ax", "atlas_readonly_memory", "cli_mcp_direct"],
+                "directInterfaceCalls": 0,
+                "axApiCalls": 0,
+                "macroDirectHits": 0,
+                "precipitatedMacros": 0,
+                "lastExecution": None,
+            },
         }
 
     def _desktop_privilege_guide(self) -> dict:
@@ -737,6 +745,18 @@ class Presence:
             **context,
             "readOnly": True,
         }
+
+    def update_desktop_harness(self, summary: dict | None) -> None:
+        """Record structural desktop-harness closed-loop telemetry (zero capture, read-only boundary)."""
+        base = dict(self._desktop_context or self._empty_desktop_context())
+        default_harness = self._empty_desktop_context()["harness"]
+        if isinstance(summary, dict):
+            merged = {**default_harness, **summary, "readOnlyBoundary": True}
+        else:
+            merged = default_harness
+        base["harness"] = merged
+        base["readOnly"] = True
+        self._desktop_context = base
 
     def push_rules(self, text: str, passphrase: str) -> None:
         self.rules_text = text

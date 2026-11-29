@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from secdogie_identity import Identity, sign_payload
-
 from secdogie_citadel.cortex import neurons, senses
 from secdogie_citadel.cortex.shard import (
     EXACT,
@@ -16,6 +14,7 @@ from secdogie_citadel.cortex.shard import (
     unpack_spikes,
 )
 from secdogie_citadel.deliberate import default_cortex
+from secdogie_identity import Identity, sign_payload
 
 
 def test_pack_unpack_spikes_roundtrip_and_bandwidth():

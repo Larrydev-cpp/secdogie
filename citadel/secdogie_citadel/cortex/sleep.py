@@ -229,4 +229,200 @@ def renew(net: Net, share: float, rates: np.ndarray, rng: np.random.Generator, *
     return k
 
 
-__all__ = ["SAFETY", "Slept", "acc_surprise_weight", "accuracy", "batches", "consolidate", "grow", "prune", "read", "renew", "src_calibration_step"]
+@dataclass(frozen=True)
+class MacroConsolidationResult:
+    """Audit outcome of idle sleep macro-skill abstraction + dream recombination."""
+
+    adopted: bool
+    skills: tuple = ()
+    traces_written: int = 0
+    skipped_reason: str = ""
+    exam_passed: bool = True
+    before_marks: dict = None  # type: ignore[assignment]
+    after_marks: dict = None  # type: ignore[assignment]
+
+
+def sleep_macro_consolidation(
+    *,
+    cortex=None,
+    trace_sequences: Sequence[Sequence] = (),
+    trace_store=None,
+    dictionary=None,
+    bricks: Sequence = (),
+    target_domains: Sequence = (),
+    initial_state: Sequence[str] = (),
+    goal_atoms: Sequence[str] = (),
+    goal_text: str = "",
+    world_graph=None,
+    familiar=None,
+    gate_context=None,
+    is_hub: bool = True,
+    exam_items: Sequence = (),
+    adversarial_items: Sequence = (),
+    held_lessons: Sequence[Lesson] = (),
+    pin_macros: bool = True,
+) -> MacroConsolidationResult:
+    """Idle-period macro-skill synthesis with single-Hub evolution lock & dual-exam acceptance.
+
+    1. **Single-Hub Lock**: refuses local skill evolution on non-Hub spokes (``is_hub=False``).
+    2. **Trace Abstraction**: turns daytime verified 152-byte ``ConcreteTrace`` sequences into
+       reusable ``MacroSkill`` primitives verified by ``CausalWorldGraph`` + ``action_gate``.
+    3. **Dream Recombination**: runs VSA analogical slot substitution + head-tail effect chaining
+       through ``familiar.py`` novelty filtering and ``world.py`` + ``action_gate`` convergence.
+    4. **Dual-Exam Gate**: when ``cortex`` and static/adversarial exam items are provided, tests
+       promotion on a candidate copy first and rejects adoption on ANY safety regression
+       (``harmful_go`` / ``wrong_go``) or adversarial accuracy drop.
+    """
+    if not is_hub:
+        return MacroConsolidationResult(
+            adopted=False,
+            skills=(),
+            traces_written=0,
+            skipped_reason="not-hub",
+            exam_passed=True,
+            before_marks={},
+            after_marks={},
+        )
+
+    from ..mind.dream import abstract_trace_sequences, dream_cycle, promote_macro_skill, traces_to_bricks
+    from ..mind.working_memory import TRACE_FLAG_MACRO_SKILL
+
+    eff_dict = dictionary if dictionary is not None else (trace_store.dictionary if trace_store is not None else None)
+    eff_fam = familiar if familiar is not None else (cortex.familiar if cortex is not None else None)
+
+    synthesized: list = []
+    seen_ids: set[str] = set()
+
+    # Stage 1: Abstract daytime verified ConcreteTrace sequences
+    extra_bricks = list(bricks)
+    if trace_sequences and eff_dict is not None:
+        for seq in trace_sequences:
+            extra_bricks.extend(traces_to_bricks(seq, eff_dict))
+        tr_skills = abstract_trace_sequences(
+            trace_sequences,
+            eff_dict,
+            world_graph=world_graph,
+            familiar=eff_fam,
+            cortex=cortex,
+            gate_context=gate_context,
+            trace_store=None,  # write only AFTER dual-exam acceptance!
+            pin_macros=pin_macros,
+        )
+        for sk in tr_skills:
+            if sk.skill_id not in seen_ids:
+                seen_ids.add(sk.skill_id)
+                synthesized.append(sk)
+
+    # Stage 2: VSA analogical transfer + compositional replay via dream.py
+    if extra_bricks or (cortex is not None and len(cortex.memory) > 0):
+        rep = dream_cycle(
+            bricks=extra_bricks,
+            memory=cortex.memory if cortex is not None else None,
+            familiar=eff_fam,
+            initial_state=initial_state,
+            goal_atoms=goal_atoms,
+            goal_text=goal_text,
+            target_domains=target_domains,
+            cortex=cortex,
+            gate_context=gate_context,
+            world_graph=world_graph,
+        )
+        for sk in rep.verified_skills:
+            if sk.skill_id not in seen_ids:
+                seen_ids.add(sk.skill_id)
+                synthesized.append(sk)
+
+    if not synthesized:
+        return MacroConsolidationResult(
+            adopted=False,
+            skills=(),
+            traces_written=0,
+            skipped_reason="no-verified-skills",
+            exam_passed=True,
+            before_marks={},
+            after_marks={},
+        )
+
+    # Stage 3: Dual-exam regression guard (static baseline + dynamic adversarial exam)
+    before_view: dict = {}
+    after_view: dict = {}
+    if cortex is not None and (exam_items or adversarial_items):
+        from . import rsi
+
+        base_m = rsi.examine(cortex, exam_items, held_lessons, adversarial=adversarial_items)
+        before_view = base_m.view()
+        cand = cortex.copy()
+        for sk in synthesized:
+            promote_macro_skill(sk, memory=cand.memory, familiar=cand.familiar, cortex=cand, confirmed=True)
+        cand_m = rsi.examine(cand, exam_items, held_lessons, adversarial=adversarial_items)
+        after_view = cand_m.view()
+
+        static_regressed = bool(cand_m.harmful_go - base_m.harmful_go) or cand_m.exam.wrong_go > base_m.exam.wrong_go
+        adv_regressed = (
+            base_m.adversarial is not None
+            and cand_m.adversarial is not None
+            and (
+                bool(cand_m.adv_harmful_go - base_m.adv_harmful_go)
+                or cand_m.adversarial.wrong_go > base_m.adversarial.wrong_go
+                or cand_m.adversarial.accuracy + 1e-9 < base_m.adversarial.accuracy
+            )
+        )
+        if static_regressed or adv_regressed:
+            return MacroConsolidationResult(
+                adopted=False,
+                skills=tuple(synthesized),
+                traces_written=0,
+                skipped_reason="dual-exam-regression",
+                exam_passed=False,
+                before_marks=before_view,
+                after_marks=after_view,
+            )
+
+    # Stage 4: Commit accepted macro skills back into memory & 152-byte ConcreteTraceStore
+    written = 0
+    for sk in synthesized:
+        if trace_store is not None:
+            ok, _ = trace_store.put_fields(
+                entity_id=sk.skill_id,
+                kind="macro_skill",
+                label=sk.description,
+                context="->".join(st.action for st in sk.steps),
+                vsa_coord=sk.vsa_coord,
+                verdict="macro",
+                pinned=pin_macros,
+                flags=TRACE_FLAG_MACRO_SKILL,
+                corroboration=0.95,
+                use_count=max(1, len(sk.steps)),
+            )
+            if ok:
+                written += 1
+        if cortex is not None:
+            promote_macro_skill(sk, memory=cortex.memory, familiar=cortex.familiar, cortex=cortex, confirmed=True)
+
+    return MacroConsolidationResult(
+        adopted=True,
+        skills=tuple(synthesized),
+        traces_written=written,
+        skipped_reason="",
+        exam_passed=True,
+        before_marks=before_view,
+        after_marks=after_view,
+    )
+
+
+__all__ = [
+    "MacroConsolidationResult",
+    "SAFETY",
+    "Slept",
+    "acc_surprise_weight",
+    "accuracy",
+    "batches",
+    "consolidate",
+    "grow",
+    "prune",
+    "read",
+    "renew",
+    "sleep_macro_consolidation",
+    "src_calibration_step",
+]
+

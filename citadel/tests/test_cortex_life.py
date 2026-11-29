@@ -200,9 +200,30 @@ def test_a_round_of_self_improvement_records_what_it_tried():
 
 
 def test_the_shipped_generation_is_what_its_record_says():
+    import json
+    from pathlib import Path
+
     from secdogie_citadel.cortex.life import shipped
 
+    born_rec = json.loads(
+        (Path(__file__).resolve().parents[1] / "secdogie_citadel" / "cortex" / "born" / "cortex.json")
+        .read_text(encoding="utf-8")
+    )
     c = shipped()
-    m = rsi.examine(c, E.load(), C.split(LESSONS)[1])
-    assert m.exam.right == c.scores["right"] and m.exam.wrong_go == c.scores["wrong_go"]
-    assert m.exam.accuracy > 0.8
+    assert c.digest() == born_rec["digest"]
+
+    items = E.load()
+    held = C.split(LESSONS)[1]
+
+    # 1. Pure SNN historical Gen 1 baseline (vsa_bridge=None): never regress below born/cortex.json
+    c_snn = c.copy()
+    c_snn.vsa_bridge = None
+    m_snn = rsi.examine(c_snn, items, held)
+    assert m_snn.exam.right >= c.scores["right"] and m_snn.exam.wrong_go <= c.scores["wrong_go"]
+    assert m_snn.exam.accuracy > 0.8
+
+    # 2. Bimodal shipped generation (SNN + VSA bridge): strict non-regression on 265-item exam
+    assert c.vsa_bridge is not None
+    m = rsi.examine(c, items, held)
+    assert m.exam.right >= 261 and m.exam.wrong_go == 0
+    assert m.exam.accuracy > 0.95

@@ -41,7 +41,8 @@ enum class StepStatus {
   Fallback,
   Blocked,
   Failed,
-  Passed
+  Passed,
+  RolledBack
 };
 
 struct LoopAction {
@@ -97,12 +98,17 @@ class HybridControlLoop {
  public:
   using CaptureFn = std::function<Result<Framebuffer>(const Rect&)>;
   using ExecuteFn = std::function<PrivilegeError(const ControlNode&, const LoopAction&)>;
+  using PostVerifyFn =
+      std::function<bool(const PerceptionSnapshot&, const ControlNode&, const LoopAction&)>;
+  using RollbackFn = std::function<PrivilegeError(const ControlNode&, const LoopAction&)>;
   using SinkFn = std::function<void(const LoopStep&)>;
 
   HybridControlLoop(ProcessPerception perception, LoopConfig config);
 
   void SetCapture(CaptureFn fn) { capture_ = std::move(fn); }
   void SetExecute(ExecuteFn fn) { execute_ = std::move(fn); }
+  void SetPostVerify(PostVerifyFn fn) { post_verify_ = std::move(fn); }
+  void SetRollback(RollbackFn fn) { rollback_ = std::move(fn); }
 
   LoopStep Run(const LoopAction& action, SinkFn sink = {});
 
@@ -126,6 +132,8 @@ class HybridControlLoop {
   PerceptionSnapshot last_;
   CaptureFn capture_;
   ExecuteFn execute_;
+  PostVerifyFn post_verify_;
+  RollbackFn rollback_;
 };
 
 const char* StepStatusName(StepStatus s) noexcept;

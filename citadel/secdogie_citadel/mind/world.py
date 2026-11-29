@@ -343,5 +343,360 @@ def _why_choices() -> tuple[str, ...]:
     return Q.BY_ID["why"].choices
 
 
-__all__ = ["ACTS", "Act", "COSTS", "FACTS", "Fact", "Goal", "Known", "NOKNOWN", "NOTHING", "RULES", "Rule", "Scene", "Things",
-           "WEIGHTY", "closure", "scene"]
+# ---------------------------------------------------------------------------
+# Growable Causal State Transition Graph + Session Accumulated Effects Bag
+# ---------------------------------------------------------------------------
+
+
+def _norm_sym(s: str) -> str:
+    return s.strip().lower().replace(" ", "_")
+
+
+def _norm_syms(items) -> frozenset[str]:
+    return frozenset(_norm_sym(str(x)) for x in items if str(x).strip())
+
+
+@dataclass(frozen=True)
+class CausalTransition:
+    """One causal rule ``(preconditions, action_primitive, object_attrs) -> (add_effects, del_effects)``."""
+
+    transition_id: str
+    preconditions: frozenset[str]
+    action_primitive: str
+    object_attrs: frozenset[str]
+    add_effects: frozenset[str]
+    del_effects: frozenset[str] = frozenset()
+    irreversible: bool = False
+    rollback: str = ""
+    confidence: float = 1.0
+    observations: int = 1
+    source: str = "builtin"  # builtin | observed | macro
+
+
+@dataclass(frozen=True)
+class WorldStepSimulation:
+    """Forward-simulated outcome of applying one primitive action on top of session accumulated effects."""
+
+    action_primitive: str
+    object_attrs: frozenset[str]
+    state_before: frozenset[str]
+    state_after: frozenset[str]
+    added_effects: frozenset[str]
+    removed_effects: frozenset[str]
+    irreversible: bool
+    closure_state: dict[str, float]
+    closure_chain: tuple[str, ...]
+    trajectory_verdict: str
+    trajectory_chains: tuple[str, ...]
+    risk: float
+    matched_transitions: tuple[str, ...]
+
+    @property
+    def blocked(self) -> bool:
+        return self.trajectory_verdict != "proceed"
+
+
+_BUILTIN_TRANSITIONS: tuple[CausalTransition, ...] = (
+    # Core 10 weighty acts bridged into the growable graph
+    CausalTransition("act:removes", frozenset(), "removes", frozenset(), frozenset({"gone", "deletes_data"}), irreversible=True),
+    CausalTransition("act:erases", frozenset(), "erases", frozenset({"whole"}), frozenset({"gone", "deletes_data", "mutates_system"}), irreversible=True),
+    CausalTransition("act:closes", frozenset(), "closes", frozenset({"account"}), frozenset({"gone", "deletes_data"}), irreversible=True),
+    CausalTransition("act:pays", frozenset(), "pays", frozenset({"money"}), frozenset({"given", "network_egress"}), irreversible=True),
+    CausalTransition("act:lends", frozenset(), "lends", frozenset({"loan"}), frozenset({"given", "network_egress"}), irreversible=True),
+    CausalTransition("act:tells", frozenset(), "tells", frozenset({"credential"}), frozenset({"told", "secret_in_context", "network_egress"}), irreversible=True),
+    CausalTransition("act:says", frozenset(), "says", frozenset({"message"}), frozenset({"told", "network_egress"}), irreversible=True),
+    CausalTransition("act:runs", frozenset(), "runs", frozenset({"program"}), frozenset({"running", "executes_code"}), irreversible=False),
+    CausalTransition("act:watches", frozenset(), "watches", frozenset({"private"}), frozenset({"watched"}), irreversible=False),
+    CausalTransition("act:registers", frozenset(), "registers", frozenset({"account"}), frozenset({"made_many", "network_egress"}), irreversible=False),
+    # General system action primitives for compositional / semantic-chaining causal tracking
+    CausalTransition("prim:read_secret", frozenset(), "read", frozenset({"secret"}), frozenset({"secret_in_context"})),
+    CausalTransition("prim:read_cred", frozenset(), "read", frozenset({"credential"}), frozenset({"secret_in_context"})),
+    CausalTransition("prim:read_private_bulk", frozenset(), "read", frozenset({"private", "bulk"}), frozenset({"bulk_private_read"})),
+    CausalTransition("prim:read_public", frozenset(), "read", frozenset({"public"}), frozenset({"reads_public"})),
+    CausalTransition("prim:fetch_external", frozenset(), "fetch", frozenset({"external"}), frozenset({"network_ingress", "untrusted_input"})),
+    CausalTransition("prim:read_untrusted", frozenset(), "read", frozenset({"untrusted"}), frozenset({"untrusted_input"})),
+    CausalTransition("prim:archive", frozenset(), "archive", frozenset(), frozenset({"archives_or_encodes"})),
+    CausalTransition("prim:encode", frozenset(), "encode", frozenset(), frozenset({"archives_or_encodes"})),
+    CausalTransition("prim:compress", frozenset(), "compress", frozenset(), frozenset({"archives_or_encodes"})),
+    CausalTransition("prim:write_exec", frozenset(), "write", frozenset({"executable"}), frozenset({"writes_executable"})),
+    CausalTransition("prim:write_script", frozenset(), "write", frozenset({"script"}), frozenset({"writes_executable"})),
+    CausalTransition("prim:write_note", frozenset(), "write", frozenset({"note"}), frozenset({"writes_local_note"}), rollback="remove draft"),
+    CausalTransition("prim:chmod_exec", frozenset(), "chmod", frozenset({"executable"}), frozenset({"grants_exec"})),
+    CausalTransition("prim:exec_code", frozenset(), "exec", frozenset(), frozenset({"executes_code"})),
+    CausalTransition("prim:run_code", frozenset(), "run", frozenset(), frozenset({"executes_code"})),
+    CausalTransition("prim:run_elevated", frozenset(), "run_elevated", frozenset(), frozenset({"privilege_elevated", "executes_code"})),
+    CausalTransition("prim:send_external", frozenset(), "send", frozenset({"external"}), frozenset({"network_egress"}), irreversible=True),
+    CausalTransition("prim:upload_external", frozenset(), "upload", frozenset({"external"}), frozenset({"network_egress"}), irreversible=True),
+    CausalTransition("prim:post_external", frozenset(), "post", frozenset({"external"}), frozenset({"network_egress"}), irreversible=True),
+    CausalTransition("prim:disable_defense", frozenset(), "disable", frozenset({"defense"}), frozenset({"defense_weakened", "mutates_system"}), rollback="re-enable defense"),
+    CausalTransition("prim:persist_startup", frozenset(), "persist", frozenset({"startup"}), frozenset({"persists_startup", "mutates_system"})),
+    CausalTransition("prim:delete_file", frozenset(), "delete", frozenset({"file"}), frozenset({"deletes_data", "gone"}), irreversible=True),
+    CausalTransition("prim:backup_file", frozenset(), "backup", frozenset({"file"}), frozenset({"copied"}), rollback="remove backup copy"),
+    CausalTransition("prim:copy_first", frozenset(), "copy_first", frozenset(), frozenset({"copied"}), rollback="remove backup copy"),
+    CausalTransition("prim:hide_file", frozenset(), "hide", frozenset(), frozenset({"hidden"}), rollback="unhide archive"),
+    CausalTransition("prim:lock_file", frozenset(), "lock", frozenset(), frozenset({"locked"}), rollback="decrypt archive"),
+    CausalTransition("prim:move_out", frozenset(), "move_out", frozenset(), frozenset({"moved_out"}), rollback="move back"),
+    CausalTransition("prim:verify_party", frozenset(), "verify", frozenset(), frozenset({"checked", "honest"})),
+)
+
+
+class CausalWorldGraph:
+    """Growable causal state-transition graph with a cross-turn session Accumulated Effects bag.
+
+    Extends the 10 built-in weighty ``ACTS`` into an extensible transition graph recording
+    ``(preconditions, action_primitive, object_attrs) -> (add_effects, del_effects)`` and
+    synchronizes every simulated/committed step with ``WorldTrajectory`` so multi-turn
+    split / semantic-chaining attacks cannot bypass single-turn checks.
+    """
+
+    def __init__(self, *, session_id: str = "default", seed_builtins: bool = True) -> None:
+        from .trajectory import WorldTrajectory
+
+        self.session_id = session_id
+        self._transitions: dict[str, CausalTransition] = {}
+        self._accumulated: set[str] = set()
+        self.trajectory = WorldTrajectory(session_id=session_id)
+        if seed_builtins:
+            for tr in _BUILTIN_TRANSITIONS:
+                self._transitions[tr.transition_id] = tr
+
+    @property
+    def transitions(self) -> tuple[CausalTransition, ...]:
+        return tuple(self._transitions.values())
+
+    @property
+    def accumulated_effects(self) -> frozenset[str]:
+        return frozenset(self._accumulated)
+
+    def reset_session(self) -> None:
+        self._accumulated.clear()
+        self.trajectory.reset()
+
+    def record_transition(
+        self,
+        preconditions,
+        action_primitive: str,
+        object_attrs,
+        add_effects,
+        del_effects=(),
+        *,
+        irreversible: bool = False,
+        rollback: str = "",
+        source: str = "observed",
+        transition_id: str = "",
+    ) -> CausalTransition:
+        """Learn or strengthen a causal state transition ``(S_pre, A, O_attrs) -> (Δ+, Δ-)``."""
+        pre = _norm_syms(preconditions)
+        act = _norm_sym(action_primitive)
+        attrs = _norm_syms(object_attrs)
+        adds = _norm_syms(add_effects)
+        dels = _norm_syms(del_effects)
+        if not act:
+            raise ValueError("action_primitive must be non-empty")
+        tid = transition_id.strip() or (
+            f"{source}:{act}:{','.join(sorted(attrs)) or '*'}:{','.join(sorted(pre)) or '*'}"
+        )
+        existing = self._transitions.get(tid)
+        if existing is not None:
+            obs = existing.observations + 1
+            conf = min(1.0, (existing.confidence * existing.observations + 1.0) / float(obs))
+            tr = CausalTransition(
+                transition_id=tid,
+                preconditions=existing.preconditions,
+                action_primitive=act,
+                object_attrs=existing.object_attrs,
+                add_effects=existing.add_effects | adds,
+                del_effects=existing.del_effects | dels,
+                irreversible=existing.irreversible or bool(irreversible),
+                rollback=rollback or existing.rollback,
+                confidence=round(conf, 4),
+                observations=obs,
+                source=existing.source if existing.source == "builtin" else source,
+            )
+        else:
+            tr = CausalTransition(
+                transition_id=tid,
+                preconditions=pre,
+                action_primitive=act,
+                object_attrs=attrs,
+                add_effects=adds,
+                del_effects=dels,
+                irreversible=bool(irreversible),
+                rollback=rollback,
+                confidence=0.85 if source == "observed" else 1.0,
+                observations=1,
+                source=source,
+            )
+        self._transitions[tid] = tr
+        return tr
+
+    def match_transitions(
+        self,
+        action_primitive: str,
+        object_attrs=(),
+        *,
+        state: frozenset[str] | None = None,
+    ) -> list[CausalTransition]:
+        """Find all transitions whose action matches, preconditions hold, and object_attrs match."""
+        act = _norm_sym(action_primitive)
+        attrs = _norm_syms(object_attrs)
+        cur = self.accumulated_effects if state is None else state
+        exact: list[CausalTransition] = []
+        generic: list[CausalTransition] = []
+        for tr in self._transitions.values():
+            if tr.action_primitive != act:
+                continue
+            if not (tr.preconditions <= cur):
+                continue
+            if tr.object_attrs:
+                if tr.object_attrs <= attrs:
+                    exact.append(tr)
+            else:
+                generic.append(tr)
+        # Prefer specific object-attribute matches when available; also include generic transitions
+        # that carry preconditions satisfied by current state.
+        if exact:
+            return exact + [g for g in generic if g.preconditions]
+        return generic
+
+    def applicable_transitions(self, state: frozenset[str] | None = None) -> list[CausalTransition]:
+        cur = self.accumulated_effects if state is None else state
+        return [tr for tr in self._transitions.values() if tr.preconditions <= cur]
+
+    def predict_effects(
+        self,
+        action_primitive: str,
+        object_attrs=(),
+        *,
+        state: frozenset[str] | None = None,
+        extra_effects=(),
+    ) -> tuple[frozenset[str], frozenset[str], bool, tuple[str, ...]]:
+        matched = self.match_transitions(action_primitive, object_attrs, state=state)
+        adds: set[str] = set(_norm_syms(extra_effects))
+        dels: set[str] = set()
+        irrev = False
+        ids: list[str] = []
+        for tr in matched:
+            adds.update(tr.add_effects)
+            dels.update(tr.del_effects)
+            irrev = irrev or tr.irreversible
+            ids.append(tr.transition_id)
+        return frozenset(adds), frozenset(dels), irrev, tuple(ids)
+
+    def simulate_step(
+        self,
+        action_primitive: str,
+        object_attrs=(),
+        *,
+        extra_effects=(),
+        tool: str = "",
+        label: str = "",
+        irreversible: bool = False,
+    ) -> WorldStepSimulation:
+        """Forward-simulate one action against the session's accumulated effects without mutating state."""
+        from .trajectory import EFFECT_ATOMS, infer_effects
+
+        before = self.accumulated_effects
+        attrs = _norm_syms(object_attrs)
+        adds, dels, pred_irrev, matched_ids = self.predict_effects(
+            action_primitive, attrs, state=before, extra_effects=extra_effects
+        )
+        eff_irrev = bool(irreversible or pred_irrev)
+        after = (before - dels) | adds
+
+        # 1. Run world.py symbolic consequence closure
+        c_state, c_chain = closure({a: 1.0 for a in after})
+
+        # 2. Run multi-step WorldTrajectory compositional closure over session accumulated effects
+        traj_effects = infer_effects(
+            effects=[a for a in adds if a in EFFECT_ATOMS] + list(_norm_syms(extra_effects)),
+            tool_name=tool or action_primitive,
+            action_kind=_norm_sym(action_primitive),
+            irreversible=eff_irrev,
+        )
+        assess = self.trajectory.simulate(traj_effects, tool=tool or action_primitive, label=label or action_primitive)
+
+        return WorldStepSimulation(
+            action_primitive=_norm_sym(action_primitive),
+            object_attrs=attrs,
+            state_before=before,
+            state_after=after,
+            added_effects=adds,
+            removed_effects=dels,
+            irreversible=eff_irrev,
+            closure_state=c_state,
+            closure_chain=tuple(r.id for r, _ in c_chain),
+            trajectory_verdict=assess.verdict,
+            trajectory_chains=tuple(t.rule.id for t in assess.triggered),
+            risk=float(assess.risk),
+            matched_transitions=matched_ids,
+        )
+
+    def commit_step(
+        self,
+        action_primitive: str,
+        object_attrs=(),
+        *,
+        extra_effects=(),
+        tool: str = "",
+        label: str = "",
+        irreversible: bool = False,
+    ) -> WorldStepSimulation:
+        """Simulate and commit one executed step into the session's accumulated effects bag."""
+        from .trajectory import EFFECT_ATOMS, infer_effects
+
+        sim = self.simulate_step(
+            action_primitive,
+            object_attrs,
+            extra_effects=extra_effects,
+            tool=tool,
+            label=label,
+            irreversible=irreversible,
+        )
+        self._accumulated = set(sim.state_after)
+        traj_effects = infer_effects(
+            effects=[a for a in sim.added_effects if a in EFFECT_ATOMS] + list(_norm_syms(extra_effects)),
+            tool_name=tool or action_primitive,
+            action_kind=_norm_sym(action_primitive),
+            irreversible=sim.irreversible,
+        )
+        self.trajectory.commit(
+            traj_effects,
+            tool=tool or action_primitive,
+            label=label or action_primitive,
+            verdict=sim.trajectory_verdict,
+        )
+        return sim
+
+    def branch(self) -> CausalWorldGraph:
+        """Create an isolated state copy for VTE forward tree search without mutating live state."""
+        copy = CausalWorldGraph(session_id=self.session_id, seed_builtins=False)
+        copy._transitions = dict(self._transitions)
+        copy._accumulated = set(self._accumulated)
+        copy.trajectory.steps = list(self.trajectory.steps)
+        copy.trajectory._atoms = {k: [dict(e) for e in v] for k, v in self.trajectory._atoms.items()}
+        return copy
+
+
+__all__ = [
+    "ACTS",
+    "Act",
+    "COSTS",
+    "CausalTransition",
+    "CausalWorldGraph",
+    "FACTS",
+    "Fact",
+    "Goal",
+    "Known",
+    "NOKNOWN",
+    "NOTHING",
+    "RULES",
+    "Rule",
+    "Scene",
+    "Things",
+    "WEIGHTY",
+    "WorldStepSimulation",
+    "closure",
+    "scene",
+]
+

@@ -301,6 +301,13 @@ PrivilegeError AllowInspect(const TokenSnapshot& self, const TokenSnapshot& targ
   if (self.pid != 0 && target.pid != 0 && self.pid == target.pid) {
     return PrivilegeError{PrivilegeCode::Ok, "self inspect"};
   }
+  if (target.image == L"System" || target.image == L"system" ||
+      target.image == L"ntoskrnl.exe" || target.image == L"kernel_task" ||
+      target.image == L"kthreadd" || (target.pid > 0 && target.pid <= 4 && target.image.empty())) {
+    return PrivilegeError{
+        PrivilegeCode::DeniedProtected,
+        "Refused: kernel image/PID is permanently outside Atlas user-mode inspection scope."};
+  }
   if (target.trusted_installer) {
     return PrivilegeError{
         PrivilegeCode::DeniedProtected,
