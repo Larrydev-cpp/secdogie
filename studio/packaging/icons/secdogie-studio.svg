@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="SecDogie Ocean Coral">
+  <defs>
+    <!-- Sunlit deep-to-lagoon ocean background -->
+    <linearGradient id="seaBg" gradientUnits="userSpaceOnUse" x1="56" y1="36" x2="456" y2="480">
+      <stop offset="0%" stop-color="#e9f8fc"/>
+      <stop offset="44%" stop-color="#8cd1e2"/>
+      <stop offset="100%" stop-color="#145f7c"/>
+    </linearGradient>
+    <radialGradient id="seaGlow" gradientUnits="userSpaceOnUse" cx="156" cy="118" r="320">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="52%" stop-color="#d7f4fa" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0b465e" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Unified userSpaceOnUse coral gradient so stem + all 5 branches fuse seamlessly -->
+    <linearGradient id="coralGrad" gradientUnits="userSpaceOnUse" x1="96" y1="420" x2="416" y2="96">
+      <stop offset="0%" stop-color="#d9463e"/>
+      <stop offset="48%" stop-color="#f26b54"/>
+      <stop offset="100%" stop-color="#ffb085"/>
+    </linearGradient>
+    <!-- Subtle inner ocean gleam -->
+    <linearGradient id="rimGrad" gradientUnits="userSpaceOnUse" x1="60" y1="30" x2="452" y2="482">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.78"/>
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#083649" stop-opacity="0.28"/>
+    </linearGradient>
+    <filter id="coralDrop" x="-14%" y="-14%" width="128%" height="132%">
+      <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#083344" flood-opacity="0.26"/>
+    </filter>
+  </defs>
+
+  <!-- True Golden Squircle container (continuous Apple/golden superellipse silhouette) -->
+  <path
+    d="M 164 16 L 348 16
+       C 444 16, 496 68, 496 164
+       L 496 348
+       C 496 444, 444 496, 348 496
+       L 164 496
+       C 68 496, 16 444, 16 348
+       L 16 164
+       C 16 68, 68 16, 164 16 Z"
+    fill="url(#seaBg)"/>
+  <path
+    d="M 164 16 L 348 16
+       C 444 16, 496 68, 496 164
+       L 496 348
+       C 496 444, 444 496, 348 496
+       L 164 496
+       C 68 496, 16 444, 16 348
+       L 16 164
+       C 16 68, 68 16, 164 16 Z"
+    fill="url(#seaGlow)"/>
+  <path
+    d="M 164 23 L 348 23
+       C 438 23, 489 74, 489 164
+       L 489 348
+       C 489 438, 438 489, 348 489
+       L 164 489
+       C 74 489, 23 438, 23 348
+       L 23 164
+       C 23 74, 74 23, 164 23 Z"
+    fill="none" stroke="url(#rimGrad)" stroke-width="5"/>
+
+  <!-- Unified Ocean Coral: 1 diagonal parabolic stem + 5 tapering branches (seamless fill) -->
+  <g filter="url(#coralDrop)">
+    <!-- Unified coral body drawn in userSpaceOnUse gradient so junctions have zero seams -->
+    <g fill="none" stroke="url(#coralGrad)" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Single clean diagonal parabolic stem (bottom-left to upper-right) -->
+      <path d="M 104 408 Q 228 296 342 108" stroke-width="34"/>
+
+      <!-- Branch 1: left sweeping frond (starts exactly at B(0.32) = 182, 329) -->
+      <path d="M 182 329 C 176 274, 150 228, 108 198" stroke-width="25"/>
+      <!-- Branch 2: tall upper-left frond (starts exactly at B(0.50) = 225, 277) -->
+      <path d="M 225 277 C 238 210, 228 156, 200 106" stroke-width="25"/>
+      <!-- Branch 3: upper-right diagonal fork (starts exactly at B(0.74) = 282, 201) -->
+      <path d="M 282 201 C 324 178, 366 154, 404 126" stroke-width="24"/>
+      <!-- Branch 4: mid-right reaching coral arm (starts exactly at B(0.60) = 249, 246) -->
+      <path d="M 249 246 C 304 252, 360 242, 410 216" stroke-width="24"/>
+      <!-- Branch 5: lower-right graceful balancing arc (starts exactly at B(0.50) = 225, 277) -->
+      <path d="M 225 277 C 260 344, 314 384, 392 384" stroke-width="25"/>
+    </g>
+
+    <!-- Crisp sunlit ridge glint -->
+    <g fill="none" stroke="#fff7f2" stroke-opacity="0.46" stroke-linecap="round">
+      <path d="M 122 390 Q 230 290 334 122" stroke-width="5"/>
+      <path d="M 226 266 C 236 208, 226 160, 204 118" stroke-width="3.8"/>
+      <path d="M 292 195 C 328 175, 364 155, 394 134" stroke-width="3.5"/>
+      <path d="M 264 247 C 312 250, 360 242, 398 221" stroke-width="3.5"/>
+      <path d="M 240 298 C 272 346, 318 378, 380 379" stroke-width="3.5"/>
+    </g>
+  </g>
+</svg>

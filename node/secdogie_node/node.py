@@ -96,7 +96,8 @@ from secdogie_citadel.deliberate import (
 )
 from secdogie_citadel.journal import Journal
 from secdogie_citadel.lessons import MemoryClass
-from secdogie_citadel.mind.working_memory import GoalStack
+from secdogie_citadel.mind.fuzzy_recall import default_fuzzy_recall
+from secdogie_citadel.mind.working_memory import GoalStack, WorkingMemory
 from secdogie_citadel.mind.world import NOTHING, Things
 from secdogie_citadel.supervisor import MemoryConfig, Supervisor, agent_run_task
 from secdogie_citadel.thinker import Thinker, load_config
@@ -107,7 +108,7 @@ from secdogie_dialogue.microplanner import MicroPlanner, resolve_clarify_choice
 from secdogie_dialogue.protocol import ControlOp, MemoryCandidatePacket
 from secdogie_dialogue.publisher import SnapshotPublisher
 from secdogie_dialogue.session import DialogueSession, SessionRouter
-from secdogie_dialogue.web_answer import answer_without_key, lookup_shorthand_meaning
+from secdogie_dialogue.web_answer import answer_without_key, lookup_shorthand_meaning, verify_fuzzy_candidates
 from secdogie_identity import Allowlist, require_trust
 from secdogie_transport import (
     ChannelMux,
@@ -210,6 +211,8 @@ class Node:
         else:
             self.aliases = LearnedAliasStore()
         self.goal_stack = GoalStack(alias_store=self.aliases)
+        self.working_memory = WorkingMemory()
+        self.fuzzy_recall = default_fuzzy_recall()
         self._last_user_text: str = ""
         self._last_said: str = ""
         self._pending_oov_token: str = ""
@@ -633,12 +636,70 @@ class Node:
             )
             return f"answered: goal {goal_id}: talk", title
 
-        # 3. Layer 2 dynamic one-shot acquisition for unknown short OOV abbreviations
+        # 3. Layer 2 dynamic one-shot acquisition (with 3-channel Fuzzy Associative Recall for typos/prefixes)
         nov = self._novelty_of(raw)
         oov_tok = detect_unknown_shorthand(raw, alias_store=self.aliases, novelty=nov)
         if oov_tok:
             display_tok = raw.strip(" \t\r\n?？!！。.,，、~～…\"'“”‘’()（）[]【】") or oov_tok
             reply_lang = language(self._last_user_text) if self._last_user_text else "zh"
+
+            # 3a. Three-channel fuzzy associative recall (e.g., "hug..." / "hugfield" -> "Higgsfield")
+            has_partial_hint = ("..." in raw) or ("…" in raw) or (len(oov_tok) >= 5)
+            context_cues = (self._last_user_text,) if self._last_user_text else ()
+            fuzzy_hits = self.fuzzy_recall.suggest(
+                display_tok,
+                working_memory=self.working_memory,
+                context_cues=context_cues,
+                top_k=3,
+                min_score=0.52,
+            )
+            if fuzzy_hits and (has_partial_hint or fuzzy_hits[0].score >= 0.72):
+                top = fuzzy_hits[0]
+                gap = (top.score - fuzzy_hits[1].score) if len(fuzzy_hits) > 1 else top.score
+                verified = (
+                    verify_fuzzy_candidates(
+                        [c.canonical for c in fuzzy_hits],
+                        context_hint=self._last_user_text,
+                        lang=reply_lang,
+                        fetcher=self.cfg.web_fetcher,
+                    )
+                    if self.cfg.web_search
+                    else None
+                )
+                chosen_canonical = ""
+                chosen_summary = ""
+                chosen_source = ""
+                if verified is not None:
+                    chosen_canonical, chosen_summary, chosen_source = verified
+                elif top.score >= 0.72 and gap >= 0.12:
+                    chosen_canonical = top.canonical
+                    chosen_summary = top.description
+                    chosen_source = "fuzzy-local"
+
+                if chosen_canonical:
+                    learned = self.fuzzy_recall.learn_verified(
+                        oov_tok,
+                        chosen_canonical,
+                        alias_store=self.aliases,
+                        source="fuzzy-web" if verified is not None else "fuzzy-local",
+                    )
+                    self.journal.append(ALIAS_EVENT, {
+                        "surface": learned.surface,
+                        "expansion": learned.expansion,
+                        "sememes": [list(p) for p in learned.sememes],
+                        "source": learned.source,
+                    })
+                    self._save_mind()
+                    if reply_lang == "en":
+                        note = f" — {chosen_summary}" if chosen_summary else ""
+                        src_tag = f" ({chosen_source})" if chosen_source else ""
+                        self._say(f"You probably meant “{chosen_canonical}”{note}{src_tag}. I've remembered “{display_tok}” → “{chosen_canonical}”.")
+                    else:
+                        note = f"（{chosen_summary}）" if chosen_summary else ""
+                        src_tag = f"（参考：{chosen_source}）" if chosen_source and verified is not None else ""
+                        self._say(f"你指的应该是「{chosen_canonical}」{note}{src_tag}。我已记住「{display_tok}」=「{chosen_canonical}」。")
+                    return f"answered: goal {goal_id}: fuzzy_recalled", title
+
             if self.cfg.web_search:
                 found = lookup_shorthand_meaning(oov_tok, lang=reply_lang, fetcher=self.cfg.web_fetcher)
                 if found is not None:
@@ -679,6 +740,13 @@ class Node:
         if handled is not None:
             return handled
         self._last_user_text = title
+        if title.strip():
+            self.working_memory.focus(
+                f"turn:{goal_id}",
+                kind="context",
+                label=title.strip()[:64],
+                context=title.strip()[:160],
+            )
         rules = self.policy.gate_rules()
         standing = self.standing()  # before this request joins the record
         review = self._review(rules, title)

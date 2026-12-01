@@ -1,0 +1,32 @@
+name = "secdogie-edge"
+main = "worker.js"
+compatibility_date = "2026-01-15"
+workers_dev = true
+
+[assets]
+directory = "."
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[durable_objects]
+bindings = [
+  { name = "USER_EDGE_HUB", class_name = "UserEdgeHub" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UserEdgeHub"]
+
+# Optional Cloudflare R2 release bucket for signed native installers & fast-op modules:
+# [[r2_buckets]]
+# binding = "RELEASES_BUCKET"
+# bucket_name = "secdogie-releases"
+
+[vars]
+PUBLIC_ORIGIN = "https://secdogie.com"
+SUPPORTED_LOCALES = "zh,en,ja"
+RELEASE_VERSION = "1.3.0-next"
+# Configure OAuth & signing secrets via `wrangler secret put`:
+# - SESSION_SECRET
+# - GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET
+# - GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET

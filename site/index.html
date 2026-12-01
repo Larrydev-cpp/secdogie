@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SecDogie — Ocean Coral · Local-First Multi-Node Companion</title>
+  <meta name="description" content="SecDogie edge control plane on Cloudflare Workers &amp; Durable Objects: 1.58-bit ternary sparse core, multi-node parallel VTE thinking, zero-pixel local desktop harness, and E2EE history." />
+  <link rel="icon" type="image/svg+xml" href="./assets/coral-icon.svg" />
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Signature Physical Water-Drop Refresh / Loading Animation (Condense -> Fall -> Ripple) -->
+  <div id="waterDropStage" class="water-drop-stage" aria-hidden="true">
+    <svg class="water-drop-svg" viewBox="0 0 240 132" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="dropGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#89d6eb" />
+          <stop offset="55%" stop-color="#1b7f9d" />
+          <stop offset="100%" stop-color="#0b3c53" />
+        </linearGradient>
+      </defs>
+      <!-- Surface-tension viscous neck -->
+      <path class="drop-neck" d="M 102 0 C 110 8, 114 16, 116 26 L 124 26 C 126 16, 130 8, 138 0 Z" fill="url(#dropGrad)" />
+      <!-- Falling water droplet with specular highlight -->
+      <g class="drop-orb">
+        <path d="M 120 11 C 128 22, 132 30, 120 38 C 108 30, 112 22, 120 11 Z" fill="url(#dropGrad)" />
+        <ellipse cx="117" cy="26" rx="2.6" ry="4.4" fill="rgba(255,255,255,0.72)" transform="rotate(-14 117 26)" />
+      </g>
+      <!-- Concentric impact ripples on the ocean surface -->
+      <ellipse class="ripple-ring ripple-1" cx="120" cy="104" rx="44" ry="13" />
+      <ellipse class="ripple-ring ripple-2" cx="120" cy="104" rx="56" ry="16" />
+      <ellipse class="ripple-ring ripple-3" cx="120" cy="104" rx="68" ry="20" />
+    </svg>
+    <span id="dropHintLabel" class="drop-hint-label" data-i18n="pullHint"></span>
+  </div>
+
+  <!-- VIEW 1: Oil Painting Garden Registration / Sign-In Screen -->
+  <section id="gardenScreen" class="garden-screen">
+    <div class="garden-backdrop" aria-hidden="true"></div>
+    <div class="garden-veil" aria-hidden="true"></div>
+
+    <header class="garden-topbar">
+      <a class="garden-brand-mini" href="/">
+        <img src="./assets/coral-icon.svg" alt="SecDogie Ocean Coral Icon" />
+        <span>SecDogie</span>
+      </a>
+      <div class="lang-switcher" role="group" aria-label="Language">
+        <button class="lang-btn" data-lang="zh">中文</button>
+        <button class="lang-btn" data-lang="en">EN</button>
+        <button class="lang-btn" data-lang="ja">日本語</button>
+      </div>
+    </header>
+
+    <main class="auth-card">
+      <img class="coral-emblem" src="./assets/coral-icon.svg" alt="SecDogie Ocean Coral Emblem" />
+      <h1 class="auth-title" data-i18n="heroTitle"></h1>
+      <p class="auth-subtitle" data-i18n="heroSubtitle"></p>
+
+      <div class="auth-actions">
+        <button id="btnGoogle" class="btn btn-oauth" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8Z"/>
+            <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.8-5H1.2v3.1A12 12 0 0 0 12 24Z"/>
+            <path fill="#FBBC05" d="M5.2 14.2A7.2 7.2 0 0 1 4.8 12c0-.8.1-1.5.4-2.2V6.7H1.2A12 12 0 0 0 0 12c0 1.9.5 3.8 1.2 5.3l4-3.1Z"/>
+            <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A11.5 11.5 0 0 0 12 0 12 12 0 0 0 1.2 6.7l4 3.1c.9-2.9 3.6-5 6.8-5Z"/>
+          </svg>
+          <span data-i18n="btnGoogle"></span>
+        </button>
+
+        <button id="btnGithub" class="btn btn-oauth" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.2.8-.6v-2.1c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.1.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.7.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.8 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.5-2.7 5.5-5.3 5.8.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z"/>
+          </svg>
+          <span data-i18n="btnGithub"></span>
+        </button>
+
+        <div class="auth-divider"><span>OR</span></div>
+
+        <button id="btnSandbox" class="btn btn-coral" type="button" data-i18n="btnSandbox"></button>
+      </div>
+
+      <p class="auth-footnote" data-i18n="authFootnote"></p>
+    </main>
+  </section>
+
+  <!-- REGISTRATION STEP 2 MODAL: Optional Client-Local External API Key -->
+  <div id="step2Modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="step2Title">
+    <div class="modal-card">
+      <h2 id="step2Title" data-i18n="step2Title"></h2>
+      <p class="modal-lead" data-i18n="step2Lead"></p>
+
+      <div class="field-group">
+        <label for="apiProvider" data-i18n="step2Provider"></label>
+        <select id="apiProvider" class="field-input">
+          <option value="openai">OpenAI Compatible</option>
+          <option value="anthropic">Anthropic Claude</option>
+          <option value="deepseek">DeepSeek</option>
+          <option value="local-ollama">Local Node / Self-Hosted Endpoint</option>
+        </select>
+      </div>
+
+      <div class="field-group">
+        <label for="apiKeyInput" data-i18n="step2KeyLabel"></label>
+        <input id="apiKeyInput" class="field-input" type="password" autocomplete="off" />
+      </div>
+
+      <div class="modal-actions">
+        <button id="btnSaveApiKey" class="btn btn-ocean" type="button" data-i18n="step2Save"></button>
+        <button id="btnSkipApiKey" class="btn btn-ghost" type="button" data-i18n="step2Skip"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEW 2: Post-Login 4-Zone Edge Workspace -->
+  <div id="workspaceShell" class="workspace-shell hidden">
+    <header class="ws-header">
+      <div class="ws-brand">
+        <img src="./assets/coral-icon.svg" alt="SecDogie Coral Icon" />
+        <span>SecDogie</span>
+      </div>
+
+      <nav class="ws-nav" aria-label="Workspace Zones">
+        <button class="nav-tab active" data-zone="chat" data-i18n="navChat"></button>
+        <button class="nav-tab" data-zone="nodes" data-i18n="navNodes"></button>
+        <button class="nav-tab" data-zone="history" data-i18n="navHistory"></button>
+        <button class="nav-tab" data-zone="downloads" data-i18n="navDownloads"></button>
+      </nav>
+
+      <div class="ws-controls">
+        <button id="btnWaterRefresh" class="pill-btn" type="button">
+          <span aria-hidden="true">💧</span>
+          <span data-i18n="refreshDrop"></span>
+        </button>
+        <button id="btnOpenApiKey" class="pill-btn" type="button"></button>
+        <div class="lang-switcher" role="group" aria-label="Language">
+          <button class="lang-btn" data-lang="zh">中文</button>
+          <button class="lang-btn" data-lang="en">EN</button>
+          <button class="lang-btn" data-lang="ja">日本語</button>
+        </div>
+        <button id="btnSignOut" class="pill-btn" type="button" data-i18n="signOut"></button>
+      </div>
+    </header>
+
+    <main class="ws-main">
+      <!-- ZONE 1: Chat & Live Thinking Stream -->
+      <section id="zone-chat" class="zone-panel">
+        <div class="chat-layout">
+          <div class="surface-card">
+            <div id="chatStream" class="chat-stream"></div>
+            <div class="prompt-chips">
+              <button class="chip" data-prompt="hug..." data-i18n="chipFuzzy"></button>
+              <button class="chip" data-prompt="并行 VTE 修复 calc.py 除零异常并运行 pytest" data-i18n="chipVte"></button>
+              <button class="chip" data-prompt="运行 1.58-bit 零乘法核心推理基准" data-i18n="chipBitnet"></button>
+            </div>
+            <form id="chatForm" class="composer">
+              <input id="chatInput" class="field-input" type="text" />
+              <button class="btn btn-coral" type="submit" data-i18n="chatSend"></button>
+            </form>
+          </div>
+
+          <aside class="surface-card">
+            <h3 style="margin:0;font-family:var(--font-display);color:var(--ocean-deep);" data-i18n="thinkingTraceTitle"></h3>
+            <div id="traceList" class="trace-list"></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ZONE 2: Owned Nodes Topology (LAN / WebRTC P2P / E2EE Relay + Mode A & Mode B) -->
+      <section id="zone-nodes" class="zone-panel hidden">
+        <div class="section-head">
+          <div>
+            <h2 data-i18n="nodesTitle"></h2>
+            <p data-i18n="nodesSub"></p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="btnSimDrop" class="btn btn-ghost" type="button" data-i18n="btnSimDrop"></button>
+            <button id="btnPairDevice" class="btn btn-ocean" type="button" data-i18n="btnPairDevice"></button>
+          </div>
+        </div>
+        <div id="nodeGrid" class="node-grid"></div>
+        <div class="surface-card">
+          <h3 style="margin:0 0 6px;color:var(--ocean-deep);" data-i18n="modeBTitle"></h3>
+          <div id="pipelineStrip" class="pipeline-strip"></div>
+        </div>
+      </section>
+
+      <!-- ZONE 3: E2EE Conversation History Manager -->
+      <section id="zone-history" class="zone-panel hidden">
+        <div class="section-head">
+          <div>
+            <h2 data-i18n="historyTitle"></h2>
+            <p data-i18n="historySub"></p>
+          </div>
+          <button id="btnClearHistory" class="btn btn-ghost" type="button" data-i18n="historyClear"></button>
+        </div>
+        <div id="e2eeList" class="e2ee-list"></div>
+      </section>
+
+      <!-- ZONE 4: Native Fast-Op Modules & Full Desktop Releases -->
+      <section id="zone-downloads" class="zone-panel hidden">
+        <div class="section-head">
+          <div>
+            <h2 data-i18n="downloadsTitle"></h2>
+            <p data-i18n="downloadsSub"></p>
+          </div>
+        </div>
+        <h3 style="margin:0 0 12px;color:var(--ocean-deep);" data-i18n="fastOpHeading"></h3>
+        <div id="fastOpGrid" class="download-grid"></div>
+        <h3 style="margin:0 0 12px;color:var(--ocean-deep);" data-i18n="fullRelHeading"></h3>
+        <div id="fullRelGrid" class="download-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

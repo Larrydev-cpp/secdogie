@@ -430,3 +430,48 @@ def test_oov_shorthand_online_lookup_and_offline_ask_once_learn_forever(tmp_path
         node2.stop()
 
 
+def test_fuzzy_associative_recall_higgsfield_end_to_end(tmp_path):
+    """End-to-end: discussing AI video tools -> mistyping 'hug...' -> recalls & persists Higgsfield."""
+    web_calls: list[str] = []
+
+    def fake_web(url: str, _timeout: float) -> tuple[int, str]:
+        web_calls.append(url)
+        if "Higgsfield" in url or "higgsfield" in url.lower():
+            return 200, json.dumps({
+                "title": "Higgsfield",
+                "extract": "Higgsfield is an AI video generation platform for cinematic motion control.",
+                "content_urls": {"desktop": {"page": "https://en.wikipedia.org/wiki/Higgsfield"}},
+            })
+        return 404, ""
+
+    mind_dir = tmp_path / "fuzzy_mind"
+    mind_dir.mkdir()
+    stand = Stand()
+    stand.table["什么是 AI 视频生成？"] = answers(kind="ask")
+    node, ctl, channel = _live_pair(tmp_path, cortex=stand, cortex_path=str(mind_dir), web_fetcher=fake_web)
+    try:
+        # Turn 1 seeds ACT-R WorkingMemory with AI video generation context
+        pkt0 = ctl.add_goal("什么是 AI 视频生成？", goal_id="g-video-ctx")
+        assert _reply(ctl, pkt0).startswith(("answered:", "accepted:"))
+
+        # Turn 2 mistypes "Higgsfield" as "hug..." -> Fuzzy Recall Top-1 + Web Verify + 128B Persist
+        pkt1 = ctl.add_goal("hug...", goal_id="g-hug-1")
+        assert _reply(ctl, pkt1) == "answered: goal g-hug-1: fuzzy_recalled"
+        assert run_script(ctl, [{"op": "expect_status", "match": "Higgsfield"}], default_timeout=10) == 0
+        hit = node.aliases.lookup("hug")
+        assert hit is not None
+        assert hit.expansion == "Higgsfield"
+        assert len(hit.coord_128b) == 128
+
+        # Turn 3 repeats "hug..." -> instant local O(1) hit, ZERO additional web calls!
+        calls_before = len(web_calls)
+        pkt2 = ctl.add_goal("hug...", goal_id="g-hug-2")
+        assert _reply(ctl, pkt2) == "answered: goal g-hug-2: talk"
+        assert len(web_calls) == calls_before
+    finally:
+        ctl.close()
+        channel.close()
+        node.stop()
+
+
+

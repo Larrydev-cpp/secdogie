@@ -388,6 +388,50 @@ def lookup_shorthand_meaning(
     return None
 
 
+def verify_fuzzy_candidates(
+    candidates: list[str] | tuple[str, ...],
+    *,
+    context_hint: str = "",
+    lang: str = "zh",
+    timeout: float = 3.5,
+    fetcher: Fetcher | None = None,
+) -> tuple[str, str, str] | None:
+    """Verify Top-3 fuzzy-recall candidates against lightweight zero-key web sources.
+
+    Returns ``(canonical_name, summary, source_label)`` for the first candidate that
+    verifies cleanly (preferring hits whose summary overlaps ``context_hint``), or
+    ``None`` when offline or unverified.
+    """
+    fetch = fetcher or _default_fetch
+    hint_tokens = {
+        tok.lower()
+        for tok in re.findall(r"[A-Za-z0-9]{2,}|[\u4e00-\u9fff]{2,}", context_hint or "")
+    }
+    best: tuple[int, str, str, str] | None = None
+    for rank_idx, raw_cand in enumerate(candidates[:3]):
+        cand = (raw_cand or "").strip()
+        if not cand:
+            continue
+        hit = _fetch_wikipedia(cand, lang, timeout, fetch)
+        if hit is None and lang != "en":
+            hit = _fetch_wikipedia(cand, "en", timeout, fetch)
+        if hit is None:
+            q = f"{cand} {context_hint[:32]}".strip() if context_hint else cand
+            hit = _fetch_duckduckgo(q, lang, timeout, fetch)
+        if hit is None or not hit.summary:
+            continue
+        low_sum = f"{hit.title} {hit.summary}".lower()
+        overlap = sum(1 for tok in hint_tokens if tok in low_sum)
+        score = overlap * 10 - rank_idx
+        if best is None or score > best[0]:
+            best = (score, cand, hit.summary, hit.source)
+            if overlap > 0 and rank_idx == 0:
+                break
+    if best is None:
+        return None
+    return best[1], best[2], best[3]
+
+
 def answer_without_key(
     text: str,
     *,
@@ -428,4 +472,5 @@ __all__ = [
     "extract_query",
     "lookup_shorthand_meaning",
     "search_web_summary",
+    "verify_fuzzy_candidates",
 ]

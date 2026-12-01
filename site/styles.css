@@ -1,0 +1,970 @@
+/* SecDogie — secdogie.com
+ * Luminous Impressionist Oil Painting Garden + Ocean Coral Glass Aesthetic
+ * Physical Water-Drop Refresh Animation + Spring Rounded Surfaces
+ */
+
+:root {
+  --ocean-deep: #0b3c53;
+  --ocean-mid: #145e78;
+  --ocean-mist: #e7f3f7;
+  --coral-main: #e3654a;
+  --coral-soft: #f59f7e;
+  --coral-tint: rgba(227, 101, 74, 0.11);
+  --gold-frame: #d8a656;
+  --gold-soft: rgba(216, 166, 86, 0.34);
+  --ivory-glass: rgba(255, 252, 246, 0.84);
+  --ivory-solid: #fffcf6;
+  --ivory-surface: #f7f3ea;
+  --ink-primary: #142b38;
+  --ink-secondary: #47606e;
+  --ink-muted: #708794;
+  --border-warm: rgba(20, 60, 83, 0.12);
+  --shadow-soft: 0 22px 54px rgba(11, 45, 64, 0.14), 0 4px 14px rgba(11, 45, 64, 0.06);
+  --shadow-card: 0 10px 28px rgba(11, 45, 64, 0.07);
+  --radius-xl: 28px;
+  --radius-lg: 20px;
+  --radius-md: 14px;
+  --radius-pill: 999px;
+  --spring: cubic-bezier(0.22, 1.15, 0.36, 1);
+  --font-display: "Fraunces", "Noto Serif SC", "Songti SC", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", "PingFang SC", "Noto Sans SC", "Hiragino Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  font-family: var(--font-sans);
+  color: var(--ink-primary);
+  background: var(--ivory-surface);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ---------------------------------------------------------------------------
+ * Global Top-Right Language Switcher (Floating on Garden & Inside Workspace)
+ * --------------------------------------------------------------------------- */
+.lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 252, 246, 0.86);
+  border: 1px solid var(--gold-soft);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 6px 20px rgba(11, 60, 83, 0.1);
+}
+
+.lang-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background 0.22s var(--spring), color 0.2s ease, transform 0.22s var(--spring);
+}
+
+.lang-btn:hover {
+  color: var(--ocean-deep);
+}
+
+.lang-btn.active {
+  background: var(--ocean-deep);
+  color: #fffcf6;
+  transform: scale(1.02);
+}
+
+/* ---------------------------------------------------------------------------
+ * Physical Water-Drop Refresh / Loading Overlay (Condense -> Fall -> Ripple)
+ * --------------------------------------------------------------------------- */
+.water-drop-stage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 168px;
+  pointer-events: none;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  opacity: 0;
+  transition: opacity 0.24s ease;
+}
+
+.water-drop-stage.active {
+  opacity: 1;
+}
+
+.water-drop-svg {
+  width: 240px;
+  height: 132px;
+  overflow: visible;
+}
+
+.drop-hint-label {
+  margin-top: -12px;
+  padding: 5px 14px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 252, 246, 0.92);
+  border: 1px solid rgba(20, 94, 120, 0.16);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ocean-deep);
+  box-shadow: 0 8px 20px rgba(11, 60, 83, 0.12);
+}
+
+.drop-neck {
+  transform-origin: 120px 0px;
+  opacity: 0;
+}
+
+.drop-orb {
+  transform-origin: 120px 26px;
+  opacity: 0;
+}
+
+.ripple-ring {
+  fill: none;
+  stroke: rgba(20, 94, 120, 0.52);
+  stroke-width: 2.2;
+  opacity: 0;
+  transform-origin: 120px 104px;
+}
+
+.water-drop-stage.active .drop-neck {
+  animation: dropCondenseNeck 1.25s cubic-bezier(0.32, 0.05, 0.68, 0.95) forwards;
+}
+
+.water-drop-stage.active .drop-orb {
+  animation: dropFallPhysics 1.25s cubic-bezier(0.42, 0, 0.85, 0.45) forwards;
+}
+
+.water-drop-stage.active .ripple-1 {
+  animation: waterRipple 0.85s cubic-bezier(0.16, 0.84, 0.44, 1) 0.56s forwards;
+}
+
+.water-drop-stage.active .ripple-2 {
+  animation: waterRipple 0.92s cubic-bezier(0.16, 0.84, 0.44, 1) 0.68s forwards;
+}
+
+.water-drop-stage.active .ripple-3 {
+  animation: waterRipple 0.98s cubic-bezier(0.16, 0.84, 0.44, 1) 0.8s forwards;
+}
+
+@keyframes dropCondenseNeck {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.1) scaleX(1.3);
+  }
+  26% {
+    opacity: 0.92;
+    transform: scaleY(1.18) scaleX(0.86);
+  }
+  42% {
+    opacity: 0.72;
+    transform: scaleY(1.42) scaleX(0.38);
+  }
+  48% {
+    opacity: 0;
+    transform: scaleY(0.25) scaleX(0.12);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes dropFallPhysics {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.35);
+  }
+  28% {
+    opacity: 1;
+    transform: translateY(10px) scale(0.95, 1.08);
+  }
+  44% {
+    opacity: 1;
+    transform: translateY(20px) scale(0.88, 1.24);
+  }
+  57% {
+    opacity: 1;
+    transform: translateY(78px) scale(0.82, 1.28);
+  }
+  63% {
+    opacity: 0.3;
+    transform: translateY(82px) scale(1.45, 0.35);
+  }
+  70% {
+    opacity: 0;
+    transform: translateY(84px) scale(0.1);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes waterRipple {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.16, 0.22);
+    stroke-width: 2.8;
+  }
+  60% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.72, 1.05);
+    stroke-width: 0.6;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * View 1: Impressionist Oil Painting Garden Registration / Sign-In Canvas
+ * --------------------------------------------------------------------------- */
+.garden-screen {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 20px 36px;
+  overflow: hidden;
+  background-color: #d8e5df;
+}
+
+.garden-backdrop {
+  position: absolute;
+  inset: -16px;
+  background-image: url("./assets/garden-oil.jpg");
+  background-size: cover;
+  background-position: center 44%;
+  filter: saturate(1.06) brightness(1.01);
+  transform: scale(1.02);
+  animation: gardenBreathe 22s ease-in-out infinite alternate;
+  z-index: 0;
+}
+
+.garden-veil {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 72% 62% at 50% 48%,
+    rgba(255, 251, 242, 0.24) 0%,
+    rgba(19, 64, 84, 0.24) 100%
+  );
+  z-index: 1;
+}
+
+@keyframes gardenBreathe {
+  0% {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.065) translate3d(0, -8px, 0);
+  }
+}
+
+.garden-topbar {
+  position: absolute;
+  top: 22px;
+  left: 28px;
+  right: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 5;
+}
+
+.garden-brand-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 6px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 252, 246, 0.84);
+  border: 1px solid var(--gold-soft);
+  backdrop-filter: blur(12px);
+  font-weight: 700;
+  color: var(--ocean-deep);
+  text-decoration: none;
+  box-shadow: 0 6px 20px rgba(11, 60, 83, 0.1);
+}
+
+.garden-brand-mini img {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.auth-card {
+  position: relative;
+  z-index: 4;
+  width: 100%;
+  max-width: 496px;
+  padding: 40px 38px 34px;
+  border-radius: var(--radius-xl);
+  background: var(--ivory-glass);
+  border: 1.5px solid rgba(255, 250, 238, 0.9);
+  box-shadow: var(--shadow-soft), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(20px) saturate(1.18);
+  text-align: center;
+  animation: cardRise 0.65s var(--spring) both;
+}
+
+@keyframes cardRise {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.coral-emblem {
+  width: 82px;
+  height: 82px;
+  margin: 0 auto 18px;
+  border-radius: 22px;
+  box-shadow: 0 14px 32px rgba(11, 60, 83, 0.22);
+  display: block;
+  transition: transform 0.38s var(--spring);
+}
+
+.coral-emblem:hover {
+  transform: translateY(-3px) rotate(-1.5deg) scale(1.03);
+}
+
+.auth-title {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: clamp(24px, 3.2vw, 31px);
+  line-height: 1.24;
+  letter-spacing: -0.015em;
+  color: var(--ocean-deep);
+}
+
+.auth-subtitle {
+  margin: 0 0 26px;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+
+.auth-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: var(--radius-md);
+  padding: 13px 18px;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: transform 0.24s var(--spring), box-shadow 0.24s ease, background 0.2s ease;
+}
+
+.btn:active {
+  transform: scale(0.975);
+}
+
+.btn-oauth {
+  background: #ffffff;
+  color: var(--ink-primary);
+  border-color: rgba(20, 60, 83, 0.14);
+  box-shadow: 0 4px 12px rgba(11, 60, 83, 0.06);
+}
+
+.btn-oauth:hover {
+  transform: translateY(-1.5px);
+  box-shadow: 0 10px 22px rgba(11, 60, 83, 0.12);
+}
+
+.btn-coral {
+  background: linear-gradient(135deg, var(--coral-main), #d4523c);
+  color: #fffcf6;
+  box-shadow: 0 10px 24px rgba(227, 101, 74, 0.28);
+}
+
+.btn-coral:hover {
+  transform: translateY(-1.5px);
+  box-shadow: 0 14px 28px rgba(227, 101, 74, 0.36);
+}
+
+.btn-ocean {
+  background: var(--ocean-deep);
+  color: #fffcf6;
+}
+
+.btn-ocean:hover {
+  background: var(--ocean-mid);
+  transform: translateY(-1px);
+}
+
+.btn-ghost {
+  background: rgba(20, 60, 83, 0.06);
+  color: var(--ocean-deep);
+  border-color: rgba(20, 60, 83, 0.1);
+}
+
+.btn-ghost:hover {
+  background: rgba(20, 60, 83, 0.11);
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(20, 60, 83, 0.14);
+}
+
+.auth-footnote {
+  margin: 20px 0 0;
+  font-size: 12.2px;
+  line-height: 1.55;
+  color: var(--ink-muted);
+}
+
+/* ---------------------------------------------------------------------------
+ * Step 2 Modal: Optional Client-Local External API Key Onboarding
+ * --------------------------------------------------------------------------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(11, 45, 64, 0.38);
+  backdrop-filter: blur(10px);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 520px;
+  background: var(--ivory-solid);
+  border-radius: var(--radius-xl);
+  border: 1.5px solid var(--gold-soft);
+  padding: 30px 30px 26px;
+  box-shadow: var(--shadow-soft);
+  animation: cardRise 0.35s var(--spring) both;
+}
+
+.modal-card h2 {
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: 22px;
+  color: var(--ocean-deep);
+}
+
+.modal-lead {
+  margin: 0 0 20px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+
+.field-group {
+  margin-bottom: 14px;
+  text-align: left;
+}
+
+.field-group label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  margin-bottom: 6px;
+}
+
+.field-input {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-warm);
+  background: #ffffff;
+  font-size: 14px;
+  color: var(--ink-primary);
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.field-input:focus {
+  border-color: var(--ocean-mid);
+  box-shadow: 0 0 0 3px rgba(20, 94, 120, 0.14);
+}
+
+.modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+/* ---------------------------------------------------------------------------
+ * View 2: 4-Zone Edge Workspace
+ * --------------------------------------------------------------------------- */
+.workspace-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(920px 420px at 8% -10%, rgba(216, 166, 86, 0.12), transparent 62%),
+    radial-gradient(880px 460px at 94% -4%, rgba(20, 94, 120, 0.1), transparent 60%),
+    var(--ivory-surface);
+}
+
+.ws-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 24px;
+  background: rgba(255, 252, 246, 0.86);
+  backdrop-filter: blur(18px);
+  border-bottom: 1px solid var(--border-warm);
+}
+
+.ws-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--ocean-deep);
+}
+
+.ws-brand img {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.ws-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: rgba(20, 60, 83, 0.06);
+}
+
+.nav-tab {
+  border: none;
+  background: transparent;
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: background 0.22s var(--spring), color 0.2s ease, transform 0.22s var(--spring);
+}
+
+.nav-tab:hover {
+  color: var(--ocean-deep);
+}
+
+.nav-tab.active {
+  background: #ffffff;
+  color: var(--ocean-deep);
+  box-shadow: 0 3px 10px rgba(11, 60, 83, 0.1);
+}
+
+.ws-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-warm);
+  background: #ffffff;
+  color: var(--ocean-deep);
+  font-size: 12.8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.22s var(--spring), border-color 0.2s ease, background 0.2s ease;
+}
+
+.pill-btn:hover {
+  border-color: var(--ocean-mid);
+  transform: translateY(-1px);
+}
+
+.pill-btn.key-active {
+  border-color: rgba(227, 101, 74, 0.35);
+  background: var(--coral-tint);
+  color: #a93c26;
+}
+
+.ws-main {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 26px 24px 56px;
+  flex: 1;
+}
+
+.zone-panel {
+  animation: cardRise 0.36s var(--spring) both;
+}
+
+/* Zone 1: Chat & Thinking Stream */
+.chat-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.95fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.surface-card {
+  background: var(--ivory-solid);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-warm);
+  box-shadow: var(--shadow-card);
+  padding: 22px;
+}
+
+.chat-stream {
+  min-height: 360px;
+  max-height: 510px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 4px;
+  margin-bottom: 16px;
+}
+
+.msg {
+  max-width: 88%;
+  padding: 13px 16px;
+  border-radius: 18px;
+  font-size: 14.2px;
+  line-height: 1.58;
+  animation: cardRise 0.28s var(--spring) both;
+}
+
+.msg-user {
+  align-self: flex-end;
+  background: var(--ocean-deep);
+  color: #fffcf6;
+  border-bottom-right-radius: 6px;
+}
+
+.msg-ai {
+  align-self: flex-start;
+  background: var(--ivory-surface);
+  border: 1px solid var(--border-warm);
+  color: var(--ink-primary);
+  border-bottom-left-radius: 6px;
+}
+
+.msg-meta {
+  display: block;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.msg-user .msg-meta {
+  color: rgba(255, 252, 246, 0.72);
+}
+
+.prompt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.chip {
+  border: 1px solid rgba(20, 94, 120, 0.18);
+  background: var(--ocean-mist);
+  color: var(--ocean-deep);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: transform 0.2s var(--spring), background 0.2s ease;
+}
+
+.chip:hover {
+  background: #d5ebf3;
+  transform: translateY(-1px);
+}
+
+.composer {
+  display: flex;
+  gap: 10px;
+}
+
+.composer input {
+  flex: 1;
+}
+
+.trace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.trace-item {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--ivory-surface);
+  border: 1px solid var(--border-warm);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.trace-item strong {
+  display: block;
+  color: var(--ocean-deep);
+  margin-bottom: 4px;
+}
+
+.trace-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-secondary);
+  word-break: break-word;
+}
+
+/* Zone 2: Owned Nodes Topology */
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.section-head h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  color: var(--ocean-deep);
+}
+
+.section-head p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-secondary);
+  max-width: 680px;
+}
+
+.node-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.node-card {
+  padding: 18px;
+  border-radius: var(--radius-lg);
+  background: var(--ivory-solid);
+  border: 1px solid var(--border-warm);
+  box-shadow: var(--shadow-card);
+  transition: transform 0.24s var(--spring), opacity 0.25s ease;
+}
+
+.node-card.offline {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
+.node-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.node-name {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--ocean-deep);
+}
+
+.tier-tag {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--ocean-mist);
+  color: var(--ocean-mid);
+}
+
+.tier-tag.hub {
+  background: var(--coral-tint);
+  color: #b24129;
+}
+
+.pipeline-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.pipe-stage {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--ocean-mist);
+  border: 1px solid rgba(20, 94, 120, 0.18);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ocean-deep);
+}
+
+/* Zone 3: E2EE History */
+.e2ee-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.e2ee-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--ivory-solid);
+  border: 1px solid var(--border-warm);
+}
+
+.cipher-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f2f5f7;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #35505e;
+  word-break: break-all;
+}
+
+/* Zone 4: Downloads */
+.download-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.dl-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--ivory-solid);
+  border: 1px solid var(--border-warm);
+  box-shadow: var(--shadow-card);
+}
+
+.dl-card h4 {
+  margin: 0 0 6px;
+  font-size: 15.5px;
+  color: var(--ocean-deep);
+}
+
+.dl-desc {
+  margin: 0;
+  font-size: 13.2px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.sha-line {
+  font-family: var(--font-mono);
+  font-size: 11.2px;
+  color: var(--ink-muted);
+  background: var(--ivory-surface);
+  padding: 6px 9px;
+  border-radius: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 920px) {
+  .ws-header {
+    flex-wrap: wrap;
+    padding: 12px 16px;
+  }
+  .chat-layout,
+  .e2ee-row {
+    grid-template-columns: 1fr;
+  }
+  .auth-card {
+    padding: 32px 22px 26px;
+  }
+}
