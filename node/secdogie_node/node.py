@@ -647,11 +647,12 @@ class Node:
             has_partial_hint = ("..." in raw) or ("…" in raw) or (len(oov_tok) >= 5)
             context_cues = (self._last_user_text,) if self._last_user_text else ()
             fuzzy_hits = self.fuzzy_recall.suggest(
-                display_tok,
+                raw,
                 working_memory=self.working_memory,
                 context_cues=context_cues,
                 top_k=3,
-                min_score=0.52,
+                min_score=0.55,
+                min_margin=0.10,
             )
             if fuzzy_hits and (has_partial_hint or fuzzy_hits[0].score >= 0.72):
                 top = fuzzy_hits[0]
@@ -666,22 +667,14 @@ class Node:
                     if self.cfg.web_search
                     else None
                 )
-                chosen_canonical = ""
-                chosen_summary = ""
-                chosen_source = ""
                 if verified is not None:
                     chosen_canonical, chosen_summary, chosen_source = verified
-                elif top.score >= 0.72 and gap >= 0.12:
-                    chosen_canonical = top.canonical
-                    chosen_summary = top.description
-                    chosen_source = "fuzzy-local"
-
-                if chosen_canonical:
                     learned = self.fuzzy_recall.learn_verified(
                         oov_tok,
                         chosen_canonical,
                         alias_store=self.aliases,
-                        source="fuzzy-web" if verified is not None else "fuzzy-local",
+                        source="fuzzy-web",
+                        web_verified=True,
                     )
                     self.journal.append(ALIAS_EVENT, {
                         "surface": learned.surface,
@@ -696,9 +689,18 @@ class Node:
                         self._say(f"You probably meant “{chosen_canonical}”{note}{src_tag}. I've remembered “{display_tok}” → “{chosen_canonical}”.")
                     else:
                         note = f"（{chosen_summary}）" if chosen_summary else ""
-                        src_tag = f"（参考：{chosen_source}）" if chosen_source and verified is not None else ""
+                        src_tag = f"（参考：{chosen_source}）" if chosen_source else ""
                         self._say(f"你指的应该是「{chosen_canonical}」{note}{src_tag}。我已记住「{display_tok}」=「{chosen_canonical}」。")
                     return f"answered: goal {goal_id}: fuzzy_recalled", title
+                if top.score >= 0.72 and gap >= 0.12:
+                    # Never silently write to LearnedAliasStore without web verification or explicit user confirmation
+                    if reply_lang == "en":
+                        note = f" ({top.description})" if top.description else ""
+                        self._say(f"Did you mean “{top.canonical}”{note}? I'll only save “{display_tok}” once you confirm.")
+                    else:
+                        note = f"（{top.description}）" if top.description else ""
+                        self._say(f"你指的是「{top.canonical}」{note}吗？确认后我才会记住「{display_tok}」。")
+                    return f"answered: goal {goal_id}: fuzzy_suggested", title
 
             if self.cfg.web_search:
                 found = lookup_shorthand_meaning(oov_tok, lang=reply_lang, fetcher=self.cfg.web_fetcher)
