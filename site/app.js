@@ -1,7 +1,7 @@
 /**
- * secdogie.com Interactive Frontend Controller.
- * Works both live against Cloudflare Worker + UserEdgeHub Durable Object AND offline
- * as a zero-install local edge preview (automatic graceful fallback).
+ * secdogie.com Quiet Notebook Controller.
+ * Connects to Cloudflare Workers + UserEdgeHub Durable Object with graceful local fallback.
+ * Technical telemetry stays completely tucked away inside the on-demand trace drawer.
  */
 import { I18N, detectInitialLocale } from "./i18n.js";
 import {
@@ -20,42 +20,38 @@ const STORAGE_HISTORY = "secdogie_e2ee_history_v1";
 const DEFAULT_NODES = [
   {
     node_id: "macbook-hub",
-    label: "MacBook Pro (Primary Hub)",
+    label: "MacBook Pro · Primary",
     did: "did:key:z6MknHubCoralPrimary99A",
     role: "hub",
-    link_tier: "lan",
+    link_tier: "LAN",
     latency_ms: 1.4,
-    compute_weight: 2.0,
     online: true,
   },
   {
     node_id: "win-studio-pc",
-    label: "Windows Desktop (Atlas MCT)",
+    label: "Windows Desktop",
     did: "did:key:z6MkpWinDesktopNode42B",
     role: "worker",
-    link_tier: "lan",
+    link_tier: "LAN",
     latency_ms: 2.1,
-    compute_weight: 2.5,
     online: true,
   },
   {
     node_id: "linux-idle-box",
-    label: "Idle Linux Host (CodeGraph)",
+    label: "Home Linux Host",
     did: "did:key:z6MkqLinuxWorkerNode77C",
     role: "worker",
-    link_tier: "webrtc_p2p",
+    link_tier: "WebRTC P2P",
     latency_ms: 14.8,
-    compute_weight: 1.5,
     online: true,
   },
   {
     node_id: "phone-gate2",
-    label: "Mobile Signer (HTTPS WebCrypto)",
+    label: "Mobile Signer",
     did: "did:key:z6MkrPhoneGate2Sign88D",
-    role: "gate2",
-    link_tier: "e2ee_relay",
+    role: "signer",
+    link_tier: "E2EE Relay",
     latency_ms: 34.0,
-    compute_weight: 0.4,
     online: true,
   },
 ];
@@ -64,25 +60,24 @@ const FALLBACK_DOWNLOADS = {
   fast_op_modules: [
     {
       id: "atlas-mct-win64",
-      name: "Atlas MCT Fast-Op Module (Windows x64)",
-      description:
-        "Pure Windows UIA Control Patterns (<10ms cached tree + Semantic Invoke/Value/Selection), zero ReadProcessMemory, AV-clean.",
+      name: "Atlas MCT — Windows x64",
+      description: "Native Windows UI Automation control patterns, zero screen capture.",
       size_mb: 1.4,
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest",
       sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     },
     {
       id: "atlas-mct-macos",
-      name: "Atlas MCT Fast-Op Module (macOS Universal)",
-      description: "Native AXUIElement semantic accessibility driver (<10ms), zero screen-recording permission.",
+      name: "Atlas MCT — macOS Universal",
+      description: "Native AXUIElement accessibility driver, zero screen-recording permission.",
       size_mb: 1.2,
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest",
       sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
     },
     {
       id: "atlas-inspect-opt",
-      name: "Atlas Inspect Read-Only Memory Plugin (Optional)",
-      description: "Opt-in read-only memory & blind-spot inspector for custom canvases/Electron apps; never writes memory.",
+      name: "Atlas Inspect (Optional)",
+      description: "Opt-in read-only blind-spot inspector for custom canvases.",
       size_mb: 0.9,
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest",
       sha256: "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
@@ -91,21 +86,21 @@ const FALLBACK_DOWNLOADS = {
   full_releases: [
     {
       id: "studio-win64",
-      name: "SecDogie Studio + Local Node (Windows x64)",
+      name: "SecDogie Studio — Windows x64",
       size_mb: 48.6,
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest",
       sha256: "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
     },
     {
       id: "studio-macos-arm64",
-      name: "SecDogie Studio + Local Node (macOS Apple Silicon)",
+      name: "SecDogie Studio — macOS Apple Silicon",
       size_mb: 46.2,
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest",
       sha256: "ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f",
     },
     {
       id: "studio-linux-x64",
-      name: "SecDogie Studio + Local Node (Linux x64)",
+      name: "SecDogie Studio — Linux x64",
       size_mb: 44.8,
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest",
       sha256: "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8",
@@ -136,12 +131,17 @@ function applyLocale() {
   if (chatInput) chatInput.placeholder = t("chatPlaceholder");
   const keyInput = document.getElementById("apiKeyInput");
   if (keyInput) keyInput.placeholder = t("step2KeyPlaceholder");
-  for (const btn of document.querySelectorAll(".lang-btn")) {
+  for (const btn of document.querySelectorAll(".lang-minimal button[data-lang]")) {
     btn.classList.toggle("active", btn.dataset.lang === state.locale);
   }
-  updateApiKeyPill();
+  const cycleBtn = document.getElementById("btnLangCycle");
+  if (cycleBtn) {
+    cycleBtn.textContent = state.locale === "zh" ? "中" : state.locale === "en" ? "EN" : "日";
+  }
+  updateApiKeyButton();
   renderNodes();
   renderDownloads();
+  renderE2EEHistory();
 }
 
 function setLocale(lang) {
@@ -152,7 +152,7 @@ function setLocale(lang) {
 }
 
 // ---------------------------------------------------------------------------
-// Physical Water-Drop Refresh / Loading Animation
+// Physical Water-Drop Refresh Animation (Pull-to-Refresh + Quiet Drop Button)
 // ---------------------------------------------------------------------------
 
 let dropTimer = null;
@@ -160,19 +160,17 @@ export function triggerWaterDropRefresh(onMidSync = null) {
   const stage = document.getElementById("waterDropStage");
   if (!stage) return;
   stage.classList.remove("active");
-  // Force reflow so SVG condense -> fall -> ripple physics replays cleanly
   void stage.offsetWidth;
   stage.classList.add("active");
   if (dropTimer) clearTimeout(dropTimer);
   setTimeout(() => {
     if (typeof onMidSync === "function") onMidSync();
-  }, 560);
+  }, 540);
   dropTimer = setTimeout(() => {
     stage.classList.remove("active");
-  }, 1520);
+  }, 1480);
 }
 
-// Touch / wheel pull-to-refresh at top of workspace
 let touchStartY = 0;
 window.addEventListener(
   "touchstart",
@@ -184,7 +182,7 @@ window.addEventListener(
 window.addEventListener(
   "touchend",
   (e) => {
-    if (touchStartY && e.changedTouches.length && e.changedTouches[0].clientY - touchStartY > 68) {
+    if (touchStartY && e.changedTouches.length && e.changedTouches[0].clientY - touchStartY > 64) {
       triggerWaterDropRefresh(() => syncFromEdge());
     }
     touchStartY = 0;
@@ -205,18 +203,18 @@ async function ensureLocalKey() {
   return key;
 }
 
-function updateApiKeyPill() {
+function updateApiKeyButton() {
   const btn = document.getElementById("btnOpenApiKey");
   if (!btn) return;
   const hasKey = Boolean(localStorage.getItem(STORAGE_APIKEY_ENC));
-  btn.classList.toggle("key-active", hasKey);
-  btn.textContent = `${t("apiKeyBtn")}: ${hasKey ? t("apiKeySet") : t("apiKeyNone")}`;
+  btn.classList.toggle("has-key", hasKey);
+  btn.title = hasKey ? t("apiKeySet") : t("apiKeyNone");
 }
 
 async function saveLocalEncryptedApiKey(provider, rawKey) {
   if (!rawKey.trim()) {
     localStorage.removeItem(STORAGE_APIKEY_ENC);
-    updateApiKeyPill();
+    updateApiKeyButton();
     return;
   }
   const key = await ensureLocalKey();
@@ -226,11 +224,11 @@ async function saveLocalEncryptedApiKey(provider, rawKey) {
     saved_at: Date.now(),
   });
   localStorage.setItem(STORAGE_APIKEY_ENC, JSON.stringify(envelope));
-  updateApiKeyPill();
+  updateApiKeyButton();
 }
 
 // ---------------------------------------------------------------------------
-// Workspace Navigation & Rendering
+// Workspace Navigation & On-Demand Trace Drawer
 // ---------------------------------------------------------------------------
 
 function showWorkspace(openStep2 = false) {
@@ -242,15 +240,16 @@ function showWorkspace(openStep2 = false) {
   syncFromEdge();
 }
 
-function showGarden() {
+function showCover() {
   document.getElementById("workspaceShell").classList.add("hidden");
   document.getElementById("step2Modal").classList.add("hidden");
+  document.getElementById("traceDrawerBackdrop").classList.add("hidden");
   document.getElementById("gardenScreen").classList.remove("hidden");
 }
 
 function switchZone(zone) {
   state.activeZone = zone;
-  for (const tab of document.querySelectorAll(".nav-tab")) {
+  for (const tab of document.querySelectorAll(".nb-tab")) {
     tab.classList.toggle("active", tab.dataset.zone === zone);
   }
   for (const sec of document.querySelectorAll(".zone-panel")) {
@@ -258,45 +257,62 @@ function switchZone(zone) {
   }
 }
 
-function appendChatMessage(role, text, meta = "") {
+function openTraceDrawer(traces) {
+  const body = document.getElementById("traceDrawerBody");
+  body.innerHTML = "";
+  for (const item of traces) {
+    const row = document.createElement("div");
+    row.className = "trace-entry";
+    const title = document.createElement("div");
+    title.className = "trace-entry-title";
+    title.textContent = item.title;
+    const detail = document.createElement("div");
+    detail.className = "trace-entry-detail";
+    detail.textContent = item.detail;
+    row.append(title, detail);
+    body.appendChild(row);
+  }
+  document.getElementById("traceDrawerBackdrop").classList.remove("hidden");
+}
+
+function appendUserEntry(text) {
+  const empty = document.getElementById("emptyState");
+  if (empty) empty.classList.add("hidden");
   const stream = document.getElementById("chatStream");
   const div = document.createElement("div");
-  div.className = `msg ${role === "user" ? "msg-user" : "msg-ai"}`;
+  div.className = "entry-user";
   div.textContent = text;
-  if (meta) {
-    const m = document.createElement("span");
-    m.className = "msg-meta";
-    m.textContent = meta;
-    div.appendChild(m);
-  }
   stream.appendChild(div);
-  stream.scrollTop = stream.scrollHeight;
+  window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
 }
 
-function setTraces(items) {
-  const box = document.getElementById("traceList");
-  box.innerHTML = "";
-  for (const item of items) {
-    const card = document.createElement("div");
-    card.className = "trace-item";
-    const strong = document.createElement("strong");
-    strong.textContent = item.title;
-    const body = document.createElement("div");
-    body.className = "trace-mono";
-    body.textContent = item.detail;
-    card.append(strong, body);
-    box.appendChild(card);
-  }
+function appendAiEntry(text, latencyMs, traces) {
+  const stream = document.getElementById("chatStream");
+  const wrap = document.createElement("div");
+  wrap.className = "entry-ai";
+
+  const body = document.createElement("div");
+  body.className = "entry-ai-body";
+  body.textContent = text;
+
+  const metaBtn = document.createElement("button");
+  metaBtn.type = "button";
+  metaBtn.className = "trace-whisper-btn";
+  metaBtn.textContent = `· ${latencyMs} ms · ${t("traceToggle")}`;
+  metaBtn.addEventListener("click", () => openTraceDrawer(traces));
+
+  wrap.append(body, metaBtn);
+  stream.appendChild(wrap);
+  window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
 }
 
-async function persistE2EETurn(prompt, reply, mode) {
+async function persistE2EETurn(prompt, reply) {
   const key = await ensureLocalKey();
-  const convId = `conv_${Date.now().toString(36)}`;
+  const convId = `note_${Date.now().toString(36)}`;
   const envelope = await encryptJsonE2EE(key, {
     conv_id: convId,
     prompt,
     reply,
-    mode,
     ts: Date.now(),
   });
   const record = { conv_id: convId, ...envelope, updated_at: Date.now() };
@@ -304,7 +320,6 @@ async function persistE2EETurn(prompt, reply, mode) {
   state.e2eeRecords = state.e2eeRecords.slice(0, 20);
   localStorage.setItem(STORAGE_HISTORY, JSON.stringify(state.e2eeRecords));
 
-  // Best-effort sync ciphertext-only envelope to Cloudflare UserEdgeHub DO
   fetch("/api/hub/history", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -317,48 +332,45 @@ async function persistE2EETurn(prompt, reply, mode) {
 async function handlePrompt(raw) {
   const text = (raw || "").trim();
   if (!text) return;
-  appendChatMessage("user", text, "E2EE · Local Device");
+  appendUserEntry(text);
 
+  const t0 = performance.now();
   const low = text.toLowerCase();
   let reply = "";
-  let mode = "coral-edge";
   let traces = [];
 
   if (low.includes("1.58") || low.includes("bitnet") || low.includes("基准") || low.includes("benchmark")) {
     const bench = runTernaryBenchmark(128, 256, 32);
-    mode = "ternary-1.58b";
     reply =
       state.locale === "en"
-        ? `1.58-bit multiplication-free forward complete in ${bench.elapsedMs} ms (${bench.totalParams.toLocaleString()} ternary weights packed into ${(bench.packedBytes / 1024).toFixed(1)} KB — ${bench.compressionRatio}× smaller than fp32, activation sparsity ${(bench.activationSparsity * 100).toFixed(1)}%).`
-        : `1.58-bit 零乘法前向计算已在浏览器本机完成：耗时 ${bench.elapsedMs} ms，${bench.totalParams.toLocaleString()} 个三值权重压缩至 ${(bench.packedBytes / 1024).toFixed(1)} KB（相对 FP32 压缩 ${bench.compressionRatio}×，稀疏激活率 ${(bench.activationSparsity * 100).toFixed(1)}%）。`;
+        ? `Ran a local ternary pass in ${bench.elapsedMs} ms across ${bench.totalParams.toLocaleString()} sparse weights (${bench.compressionRatio}× smaller than fp32, ${(bench.activationSparsity * 100).toFixed(1)}% sparse).`
+        : `已在当前设备完成一次本地三值稀疏前向计算，耗时 ${bench.elapsedMs} ms（${bench.totalParams.toLocaleString()} 个权重压缩至 ${(bench.packedBytes / 1024).toFixed(1)} KB，激活稀疏度 ${(bench.activationSparsity * 100).toFixed(1)}%）。`;
     traces = [
-      { title: "1.58-Bit Ternary Kernel (Browser JS)", detail: `{-1, 0, +1} 2-bit packed · ${bench.compressionRatio}x compression · ${bench.elapsedMs} ms` },
-      { title: "Zero Pretrained Weights", detail: "Pure add/sub kernel matching citadel/cortex/ternary_core.py SDT158 format" },
+      { title: "1.58-Bit Multiplication-Free Kernel", detail: `{-1, 0, +1} · ${bench.compressionRatio}x vs fp32 · ${bench.elapsedMs} ms` },
+      { title: "SDT158 v2 Parity", detail: "5-in-1 Base-3 packing + 16K Kanerva sparse coordinates ready" },
     ];
-  } else if (low.includes("vte") || low.includes("pytest") || low.includes("除零") || low.includes("zero-division")) {
-    mode = "parallel-vte";
-    const online = state.nodes.filter((n) => n.online && n.role !== "gate2");
-    const winner = online[0]?.label || "Local Browser Hub";
+  } else if (low.includes("vte") || low.includes("pytest") || low.includes("除零") || low.includes("repair")) {
+    const online = state.nodes.filter((n) => n.online && n.role !== "signer");
+    const winner = online[0]?.label || "Local Device";
     reply =
       state.locale === "en"
-        ? `Mode A Parallel VTE dispatched 3 candidate patch branches across ${online.length} owned nodes. Branch #2 passed ast.parse + pytest on ${winner} first (42 ms), immediately cancelling slower branches and sealing with Hub Ed25519 signature.`
-        : `模式 A 多节点并行 VTE 已向 ${online.length} 台在线自有设备分发 3 条代码修复分支。分支 #2 在「${winner}」率先通过 ast.parse 与 pytest 单测（42 ms），主控 Hub 已取消其余慢分支并完成 Ed25519 演化签名。`;
+        ? `Explored three repair paths in parallel across ${online.length} of your devices. The cleanest fix passed syntax and tests on ${winner}, and the remaining branches were quietly cancelled.`
+        : `已在你的 ${online.length} 台在线设备上并行推演了 3 条修复路径。「${winner}」上的候选率先通过语法检查与单元测试，其余分支已自动收起。`;
     traces = [
-      { title: "Branch #1 (win-studio-pc · LAN)", detail: "FAILED pytest::test_zero_denominator -> rolled back atomically" },
-      { title: "Branch #2 (macbook-hub · LAN)", detail: "PASSED ast.parse + pytest (42 ms) -> Hub Ed25519 converged!" },
-      { title: "Branch #3 (linux-idle-box · WebRTC P2P)", detail: "CANCELLED immediately on first-pass convergence" },
+      { title: "Branch #1 · Windows Desktop (LAN)", detail: "FAILED pytest::test_zero_denominator -> rolled back atomically" },
+      { title: "Branch #2 · MacBook Pro (LAN)", detail: "PASSED ast.parse + pytest -> converged & Hub Ed25519 signed" },
+      { title: "Branch #3 · Home Linux (WebRTC P2P)", detail: "CANCELLED on first-pass convergence" },
     ];
   } else {
     const fuzzy = fuzzyRecall(text, state.contextCues);
     if (fuzzy.length && (text.includes("...") || text.includes("…") || fuzzy[0].score >= 0.58)) {
-      mode = "fuzzy-recall";
       const top = fuzzy[0];
       reply =
         state.locale === "en"
-          ? `Fuzzy associative recall matched “${text}” → ${top.canonical} (${top.description}, score ${top.score}). Bound to your 128-byte local alias coordinate so future lookups resolve in < 1 ms.`
-          : `三通道模糊联想已将「${text}」精准召回为「${top.canonical}」（${top.description}，综合得分 ${top.score}）。已绑定至 128B 本地坐标表，下次无需检索即可 < 1 ms 命中。`;
+          ? `It sounds like you meant ${top.canonical} (${top.description}). I've remembered “${text}” locally so next time it resolves right away.`
+          : `你指的应该是「${top.canonical}」（${top.description}）。我已经在本机记下了「${text}」，下次提起可以直接认出。`;
       traces = fuzzy.map((c, idx) => ({
-        title: `#${idx + 1} ${c.canonical} (score ${c.score})`,
+        title: `#${idx + 1} ${c.canonical} · score ${c.score}`,
         detail: `Phonetic=${c.phonetic} · Char-LSH=${c.subword} · ACT-R Context=${c.context}`,
       }));
     } else {
@@ -366,29 +378,29 @@ async function handlePrompt(raw) {
       const bench = runTernaryBenchmark(64, 128, 16);
       reply =
         state.locale === "en"
-          ? `Recorded into your ACT-R working-memory context and evaluated locally in ${bench.elapsedMs} ms (zero cloud plaintext). Try typing “hug...” or clicking a quick chip below.`
-          : `已写入你的本机 ACT-R 工作记忆上下文，并在 ${bench.elapsedMs} ms 内完成本地 1.58-bit 评估（零明文上传云端）。你现在可以直接输入「hug...」测试跨轮上下文模糊召回。`;
+          ? "Noted and held in your local working memory. Nothing left this device in plaintext—continue whenever you're ready."
+          : "记下了，已经放在你当前设备的工作记忆里，没有向云端发送任何明文。想到什么随时接着写。";
       traces = [
-        { title: "ACT-R Working Memory Updated", detail: `Active cues: ${state.contextCues.join(" | ")}` },
-        { title: "Privacy Boundary", detail: "Zero plaintext sent to secdogie.com; E2EE ciphertext indexed locally" },
+        { title: "ACT-R Working Memory", detail: `Active focus cues: ${state.contextCues.join(" · ")}` },
+        { title: "Local Evaluation", detail: `1.58-bit ternary core (${bench.elapsedMs} ms) · zero cloud plaintext` },
       ];
     }
   }
 
-  appendChatMessage("ai", reply, `Mode: ${mode}`);
-  setTraces(traces);
-  await persistE2EETurn(text, reply, mode);
+  const elapsed = Math.max(0.4, Number((performance.now() - t0).toFixed(1)));
+  appendAiEntry(reply, elapsed, traces);
+  await persistE2EETurn(text, reply);
 }
 
 function partitionLocalLayers(nodes, totalLayers = 8) {
-  const active = nodes.filter((n) => n.online && n.role !== "gate2");
-  if (!active.length) return [{ label: "Browser Edge Fallback", start: 0, end: totalLayers }];
+  const active = nodes.filter((n) => n.online && n.role !== "signer");
+  if (!active.length) return [{ label: "Current Browser", start: 0, end: totalLayers }];
   const base = Math.floor(totalLayers / active.length);
   const rem = totalLayers % active.length;
   let cursor = 0;
   return active.map((n, idx) => {
     const count = base + (idx < rem ? 1 : 0);
-    const seg = { label: n.label, tier: n.link_tier, start: cursor, end: cursor + count };
+    const seg = { label: n.label, start: cursor, end: cursor + count };
     cursor += count;
     return seg;
   });
@@ -400,32 +412,30 @@ function renderNodes() {
   if (!grid || !strip) return;
   grid.innerHTML = "";
   for (const n of state.nodes) {
-    const card = document.createElement("div");
-    card.className = `node-card${n.online ? "" : " offline"}`;
-    card.innerHTML = `
-      <div class="node-top">
-        <span class="node-name">${n.label}</span>
-        <span class="tier-tag ${n.role === "hub" ? "hub" : ""}">${n.online ? n.link_tier.toUpperCase() : "OFFLINE"}</span>
+    const row = document.createElement("div");
+    row.className = `paper-row${n.online ? "" : " offline"}`;
+    row.innerHTML = `
+      <div>
+        <div class="paper-row-title">${n.label}</div>
+        <div class="paper-row-mono">${n.did}</div>
       </div>
-      <div class="trace-mono">${n.did}</div>
-      <div style="margin-top:8px;font-size:12.5px;color:var(--ink-secondary);">
-        RTT: <strong>${n.online ? `${n.latency_ms} ms` : "--"}</strong> · Weight: <strong>${n.compute_weight}x</strong> · Role: <strong>${n.role}</strong>
+      <div class="paper-row-meta" style="text-align:right;white-space:nowrap;">
+        ${n.online ? `${n.link_tier} · ${n.latency_ms} ms` : "Offline"}
       </div>
     `;
-    grid.appendChild(card);
+    grid.appendChild(row);
   }
   const stages = partitionLocalLayers(state.nodes, 8);
   strip.innerHTML = "";
   stages.forEach((st, idx) => {
-    const el = document.createElement("div");
-    el.className = "pipe-stage";
+    const el = document.createElement("span");
+    el.className = "layer-node";
     el.textContent = `${st.label} · L${st.start}–L${st.end - 1}`;
     strip.appendChild(el);
     if (idx < stages.length - 1) {
       const arrow = document.createElement("span");
-      arrow.textContent = "→ int8+Ed25519 →";
-      arrow.style.fontSize = "12px";
-      arrow.style.color = "var(--ink-muted)";
+      arrow.textContent = "→";
+      arrow.style.color = "var(--ink-faint)";
       strip.appendChild(arrow);
     }
   });
@@ -436,36 +446,36 @@ async function renderE2EEHistory() {
   if (!list) return;
   list.innerHTML = "";
   if (!state.e2eeRecords.length) {
-    list.innerHTML = `<div class="surface-card" style="color:var(--ink-muted);font-size:14px;">No encrypted turns yet — send a message in Zone 1 to inspect live WebCrypto AES-GCM-256 ciphertext.</div>`;
+    const empty = document.createElement("p");
+    empty.className = "paper-row-meta";
+    empty.textContent = t("historyEmpty");
+    list.appendChild(empty);
     return;
   }
   const key = await ensureLocalKey();
   for (const rec of state.e2eeRecords) {
-    let plain = { prompt: "[Locked]", reply: "[Cannot decrypt with current local key]" };
+    let plain = { prompt: "[Locked]", reply: "[Encrypted with another local key]" };
     try {
       plain = await decryptJsonE2EE(key, rec);
     } catch {
       // Keep locked notice
     }
     const row = document.createElement("div");
-    row.className = "e2ee-row";
+    row.className = "e2ee-pair";
+
     const left = document.createElement("div");
-    left.innerHTML = `<strong style="color:var(--ocean-deep);display:block;margin-bottom:6px;">Local Decrypted View (${rec.conv_id})</strong>`;
-    const p1 = document.createElement("div");
-    p1.style.fontSize = "13.5px";
-    p1.textContent = `Q: ${plain.prompt}`;
-    const p2 = document.createElement("div");
-    p2.style.fontSize = "13px";
-    p2.style.color = "var(--ink-secondary)";
-    p2.style.marginTop = "4px";
-    p2.textContent = `A: ${plain.reply}`;
-    left.append(p1, p2);
+    const lTitle = document.createElement("div");
+    lTitle.className = "paper-row-title";
+    lTitle.textContent = plain.prompt;
+    const lBody = document.createElement("div");
+    lBody.className = "paper-row-meta";
+    lBody.textContent = plain.reply;
+    left.append(lTitle, lBody);
 
     const right = document.createElement("div");
-    right.innerHTML = `<strong style="color:var(--coral-main);display:block;margin-bottom:6px;">Cloud Durable Object Ciphertext (${rec.alg})</strong>`;
     const ct = document.createElement("div");
-    ct.className = "cipher-box";
-    ct.textContent = `iv=${rec.iv_b64} | ct=${rec.ciphertext_b64.slice(0, 112)}…`;
+    ct.className = "cipher-quiet";
+    ct.textContent = `${rec.alg} · iv=${rec.iv_b64} · ct=${rec.ciphertext_b64.slice(0, 88)}…`;
     right.appendChild(ct);
 
     row.append(left, right);
@@ -478,39 +488,37 @@ function renderDownloads() {
   const fullGrid = document.getElementById("fullRelGrid");
   if (!fastGrid || !fullGrid) return;
 
-  const makeCard = (item) => {
-    const card = document.createElement("div");
-    card.className = "dl-card";
-    card.innerHTML = `
-      <div>
-        <h4>${item.name}</h4>
-        ${item.description ? `<p class="dl-desc">${item.description}</p>` : ""}
+  const makeRow = (item) => {
+    const row = document.createElement("div");
+    row.className = "paper-row";
+    row.innerHTML = `
+      <div style="min-width:0;flex:1;">
+        <div class="paper-row-title">${item.name}</div>
+        ${item.description ? `<div class="paper-row-meta">${item.description}</div>` : ""}
+        <div class="paper-row-mono">SHA-256 ${item.sha256.slice(0, 32)}…</div>
       </div>
-      <div>
-        <div class="sha-line" title="${item.sha256}">SHA-256: ${item.sha256}</div>
-        <div class="dl-actions" style="margin-top:10px;">
-          <a class="btn btn-ocean" style="text-decoration:none;padding:9px 14px;font-size:13px;" href="${item.url}" target="_blank" rel="noopener">
-            Download (${item.size_mb} MB)
-          </a>
-          <button class="btn btn-ghost" style="padding:9px 12px;font-size:12.5px;" type="button" data-sha="${item.sha256}">${t("copySha")}</button>
-        </div>
+      <div class="editorial-actions" style="flex-shrink:0;">
+        <a class="ink-text-link" style="text-decoration:none;border-bottom-color:var(--ink);" href="${item.url}" target="_blank" rel="noopener">
+          ${t("downloadBtn")} (${item.size_mb} MB)
+        </a>
+        <button class="ink-text-link" type="button" data-sha="${item.sha256}">${t("copySha")}</button>
       </div>
     `;
-    card.querySelector("[data-sha]").addEventListener("click", (e) => {
+    row.querySelector("[data-sha]").addEventListener("click", (e) => {
       const btn = e.currentTarget;
       if (navigator.clipboard) navigator.clipboard.writeText(btn.dataset.sha).catch(() => {});
       btn.textContent = t("copied");
       setTimeout(() => {
         btn.textContent = t("copySha");
-      }, 1400);
+      }, 1300);
     });
-    return card;
+    return row;
   };
 
   fastGrid.innerHTML = "";
-  for (const item of state.downloads.fast_op_modules) fastGrid.appendChild(makeCard(item));
+  for (const item of state.downloads.fast_op_modules) fastGrid.appendChild(makeRow(item));
   fullGrid.innerHTML = "";
-  for (const item of state.downloads.full_releases) fullGrid.appendChild(makeCard(item));
+  for (const item of state.downloads.full_releases) fullGrid.appendChild(makeRow(item));
 }
 
 async function syncFromEdge() {
@@ -524,15 +532,11 @@ async function syncFromEdge() {
       }
     }
   } catch {
-    // Offline static preview mode keeps fallback manifest
+    // Static / offline preview fallback
   }
   renderNodes();
   await renderE2EEHistory();
 }
-
-// ---------------------------------------------------------------------------
-// Wire Event Listeners & Boot
-// ---------------------------------------------------------------------------
 
 async function boot() {
   try {
@@ -542,8 +546,16 @@ async function boot() {
     state.e2eeRecords = [];
   }
 
-  for (const btn of document.querySelectorAll(".lang-btn")) {
+  for (const btn of document.querySelectorAll(".lang-minimal button[data-lang]")) {
     btn.addEventListener("click", () => setLocale(btn.dataset.lang));
+  }
+  const cycleBtn = document.getElementById("btnLangCycle");
+  if (cycleBtn) {
+    cycleBtn.addEventListener("click", () => {
+      const order = ["zh", "en", "ja"];
+      const next = order[(order.indexOf(state.locale) + 1) % order.length];
+      setLocale(next);
+    });
   }
 
   document.getElementById("btnGoogle").addEventListener("click", () => {
@@ -552,11 +564,11 @@ async function boot() {
   document.getElementById("btnGithub").addEventListener("click", () => {
     window.location.href = "/api/auth/github";
   });
-  document.getElementById("btnSandbox").addEventListener("click", async () => {
+  document.getElementById("btnSandbox").addEventListener("click", () => {
     fetch("/api/auth/sandbox", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Coral Explorer" }),
+      body: JSON.stringify({ name: "Quiet Thinker" }),
     }).catch(() => {});
     triggerWaterDropRefresh();
     showWorkspace(true);
@@ -577,13 +589,22 @@ async function boot() {
   });
   document.getElementById("btnSignOut").addEventListener("click", () => {
     fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-    showGarden();
+    showCover();
   });
   document.getElementById("btnWaterRefresh").addEventListener("click", () => {
     triggerWaterDropRefresh(() => syncFromEdge());
   });
 
-  for (const tab of document.querySelectorAll(".nav-tab")) {
+  document.getElementById("btnCloseTrace").addEventListener("click", () => {
+    document.getElementById("traceDrawerBackdrop").classList.add("hidden");
+  });
+  document.getElementById("traceDrawerBackdrop").addEventListener("click", (e) => {
+    if (e.target.id === "traceDrawerBackdrop") {
+      document.getElementById("traceDrawerBackdrop").classList.add("hidden");
+    }
+  });
+
+  for (const tab of document.querySelectorAll(".nb-tab")) {
     tab.addEventListener("click", () => switchZone(tab.dataset.zone));
   }
 
@@ -595,10 +616,6 @@ async function boot() {
     await handlePrompt(val);
   });
 
-  for (const chip of document.querySelectorAll(".chip")) {
-    chip.addEventListener("click", () => handlePrompt(chip.dataset.prompt));
-  }
-
   document.getElementById("btnSimDrop").addEventListener("click", () => {
     const target = state.nodes.find((n) => n.node_id === "win-studio-pc");
     if (target) target.online = !target.online;
@@ -606,15 +623,14 @@ async function boot() {
   });
 
   document.getElementById("btnPairDevice").addEventListener("click", () => {
-    const didSuffix = Math.random().toString(36).slice(2, 8).toUpperCase();
+    const tag = Math.random().toString(36).slice(2, 6).toUpperCase();
     state.nodes.push({
-      node_id: `paired-${didSuffix.toLowerCase()}`,
-      label: `Paired Tablet (${didSuffix})`,
-      did: `did:key:z6MkPaired${didSuffix}`,
+      node_id: `paired-${tag.toLowerCase()}`,
+      label: `Tablet · ${tag}`,
+      did: `did:key:z6MkPaired${tag}`,
       role: "worker",
-      link_tier: "webrtc_p2p",
+      link_tier: "WebRTC P2P",
       latency_ms: 9.6,
-      compute_weight: 1.0,
       online: true,
     });
     triggerWaterDropRefresh(() => renderNodes());
@@ -627,19 +643,7 @@ async function boot() {
   });
 
   applyLocale();
-  appendChatMessage(
-    "ai",
-    state.locale === "en"
-      ? "Welcome to SecDogie Coral Edge. Everything runs locally or across your own DID-verified nodes — try typing “hug...” or running the 1.58-bit core benchmark."
-      : "欢迎来到 SecDogie 海洋珊瑚边缘工作台。当前处于零 API Key 纯本机安全模式，试着点击下方快捷芯片体验「hug... → Higgsfield」模糊联想或 1.58-bit 零乘法核心。",
-    "Zero-Key Local Edge Ready",
-  );
-  setTraces([
-    { title: "ACT-R Working Memory", detail: "Active cues: AI视频 | 视频生成" },
-    { title: "Owned Mesh Ready", detail: "4 owned devices · HybridTunnel (LAN -> WebRTC P2P -> E2EE Relay)" },
-  ]);
 
-  // If redirected back from OAuth with ?onboard=step2, jump straight to workspace + Step 2
   const params = new URLSearchParams(window.location.search);
   if (params.get("onboard") === "step2") {
     showWorkspace(true);
