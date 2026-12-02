@@ -258,3 +258,49 @@ test("Coral Edge Engine: 1.58-bit mul-free kernel, hug... -> Higgsfield recall, 
   assert.deepEqual(Array.from(decodeDeltaVarint(dv)), Array.from(sparse16k));
   assert.equal(sparseIntersectionCount(sparse16k, sparse16k), 128);
 });
+
+test("Regression: 'hi' never hits Higgsfield and '你有病吗' never falls into fake '记下了' fallback", async () => {
+  const { isEligibleFuzzyQuery, respondLocalTurn } = await import("../coral-engine.js");
+  const { I18N } = await import("../i18n.js");
+
+  // 1. Clean placeholder — no demo hint text like "(试试 hug... / 1.58 / vte)"
+  assert.equal(I18N.zh.chatPlaceholder, "写点什么…");
+  assert.ok(!I18N.zh.chatPlaceholder.includes("hug"));
+  assert.ok(!I18N.en.chatPlaceholder.includes("hug"));
+
+  // 2. Greetings and short English words must NEVER match Higgsfield even with AI video context cues
+  for (const w of ["hi", "hi...", "hey", "hello", "ok", "yes", "no", "thanks", "bye", "ab"]) {
+    assert.equal(isEligibleFuzzyQuery(w), false, `expected ${w} ineligible`);
+    assert.deepEqual(fuzzyRecall(w, ["AI视频", "视频生成"]), []);
+  }
+  const hiTurn = respondLocalTurn("hi", { locale: "zh", contextCues: ["AI视频", "视频生成"] });
+  assert.equal(hiTurn.intent, "greeting");
+  assert.ok(!hiTurn.reply.includes("Higgsfield"));
+  assert.ok(!hiTurn.reply.includes("记下"));
+  assert.equal(hiTurn.fuzzyCandidate, null);
+
+  // 3. Frustration/pushback ("你有病吗") must respond honestly, NEVER fall into "记下了" filler
+  const angryTurn = respondLocalTurn("你有病吗", { locale: "zh", contextCues: [] });
+  assert.equal(angryTurn.intent, "feedback");
+  assert.ok(!angryTurn.reply.includes("记下了"));
+  assert.ok(!angryTurn.reply.includes("工作记忆"));
+  assert.equal(angryTurn.fuzzyCandidate, null);
+
+  // 4. General knowledge / reasoning query while offline must honestly disclose offline preview mode
+  const qTurn = respondLocalTurn("帮我分析下今天科技新闻并写份总结", {
+    locale: "zh",
+    contextCues: [],
+    hasApiKey: false,
+    hasLiveNode: false,
+  });
+  assert.equal(qTurn.intent, "offline_preview");
+  assert.ok(qTurn.reply.includes("离线预览模式"));
+  assert.ok(!qTurn.reply.includes("记下了"));
+
+  // 5. Legitimate fuzzy match ("hug..." with video context) asks for confirmation instead of silently saving
+  const fuzzyTurn = respondLocalTurn("hug...", { locale: "zh", contextCues: ["AI视频", "视频生成"] });
+  assert.equal(fuzzyTurn.intent, "fuzzy_suggest");
+  assert.equal(fuzzyTurn.fuzzyCandidate.canonical, "Higgsfield");
+  assert.ok(fuzzyTurn.reply.includes("确认后"));
+  assert.ok(!fuzzyTurn.reply.includes("我已经在本机记下了"));
+});

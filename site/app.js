@@ -7,15 +7,15 @@ import { I18N, detectInitialLocale } from "./i18n.js";
 import {
   decryptJsonE2EE,
   encryptJsonE2EE,
-  fuzzyRecall,
   generateOrImportLocalKey,
-  runTernaryBenchmark,
+  respondLocalTurn,
 } from "./coral-engine.js";
 
 const STORAGE_LOCALE = "secdogie_locale";
 const STORAGE_E2EE_KEY = "secdogie_e2ee_key_b64";
 const STORAGE_APIKEY_ENC = "secdogie_local_apikey_e2ee";
 const STORAGE_HISTORY = "secdogie_e2ee_history_v1";
+const STORAGE_ALIASES = "secdogie_confirmed_aliases_v1";
 
 const DEFAULT_NODES = [
   {
@@ -113,7 +113,9 @@ const state = {
   activeZone: "chat",
   e2eeKey: null,
   nodes: structuredClone(DEFAULT_NODES),
-  contextCues: ["AI视频", "视频生成"],
+  contextCues: [],
+  confirmedAliases: {},
+  hasLiveNode: false,
   e2eeRecords: [],
   downloads: FALLBACK_DOWNLOADS,
 };
@@ -286,7 +288,17 @@ function appendUserEntry(text) {
   window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
 }
 
-function appendAiEntry(text, latencyMs, traces) {
+function saveConfirmedAlias(candidate) {
+  if (!candidate || !candidate.query || !candidate.canonical) return;
+  state.confirmedAliases[candidate.query] = {
+    canonical: candidate.canonical,
+    description: candidate.description || "",
+    confirmed_at: Date.now(),
+  };
+  localStorage.setItem(STORAGE_ALIASES, JSON.stringify(state.confirmedAliases));
+}
+
+function appendAiEntry(text, latencyMs, traces, fuzzyCandidate = null) {
   const stream = document.getElementById("chatStream");
   const wrap = document.createElement("div");
   wrap.className = "entry-ai";
@@ -294,6 +306,37 @@ function appendAiEntry(text, latencyMs, traces) {
   const body = document.createElement("div");
   body.className = "entry-ai-body";
   body.textContent = text;
+  wrap.appendChild(body);
+
+  if (fuzzyCandidate) {
+    const confirmRow = document.createElement("div");
+    confirmRow.className = "alias-confirm-row";
+
+    const okBtn = document.createElement("button");
+    okBtn.type = "button";
+    okBtn.className = "ink-text-link";
+    okBtn.textContent = t("confirmAlias");
+
+    const sep = document.createElement("span");
+    sep.className = "ink-dot";
+    sep.textContent = "·";
+
+    const noBtn = document.createElement("button");
+    noBtn.type = "button";
+    noBtn.className = "ink-text-link";
+    noBtn.textContent = t("rejectAlias");
+
+    okBtn.addEventListener("click", () => {
+      saveConfirmedAlias(fuzzyCandidate);
+      confirmRow.innerHTML = `<span class="paper-row-meta">${t("aliasSaved")}：${fuzzyCandidate.displayQuery} → ${fuzzyCandidate.canonical}</span>`;
+    });
+    noBtn.addEventListener("click", () => {
+      confirmRow.innerHTML = `<span class="paper-row-meta">${t("aliasDismissed")}</span>`;
+    });
+
+    confirmRow.append(okBtn, sep, noBtn);
+    wrap.appendChild(confirmRow);
+  }
 
   const metaBtn = document.createElement("button");
   metaBtn.type = "button";
@@ -301,7 +344,7 @@ function appendAiEntry(text, latencyMs, traces) {
   metaBtn.textContent = `· ${latencyMs} ms · ${t("traceToggle")}`;
   metaBtn.addEventListener("click", () => openTraceDrawer(traces));
 
-  wrap.append(body, metaBtn);
+  wrap.appendChild(metaBtn);
   stream.appendChild(wrap);
   window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
 }
@@ -335,61 +378,20 @@ async function handlePrompt(raw) {
   appendUserEntry(text);
 
   const t0 = performance.now();
-  const low = text.toLowerCase();
-  let reply = "";
-  let traces = [];
-
-  if (low.includes("1.58") || low.includes("bitnet") || low.includes("基准") || low.includes("benchmark")) {
-    const bench = runTernaryBenchmark(128, 256, 32);
-    reply =
-      state.locale === "en"
-        ? `Ran a local ternary pass in ${bench.elapsedMs} ms across ${bench.totalParams.toLocaleString()} sparse weights (${bench.compressionRatio}× smaller than fp32, ${(bench.activationSparsity * 100).toFixed(1)}% sparse).`
-        : `已在当前设备完成一次本地三值稀疏前向计算，耗时 ${bench.elapsedMs} ms（${bench.totalParams.toLocaleString()} 个权重压缩至 ${(bench.packedBytes / 1024).toFixed(1)} KB，激活稀疏度 ${(bench.activationSparsity * 100).toFixed(1)}%）。`;
-    traces = [
-      { title: "1.58-Bit Multiplication-Free Kernel", detail: `{-1, 0, +1} · ${bench.compressionRatio}x vs fp32 · ${bench.elapsedMs} ms` },
-      { title: "SDT158 v2 Parity", detail: "5-in-1 Base-3 packing + 16K Kanerva sparse coordinates ready" },
-    ];
-  } else if (low.includes("vte") || low.includes("pytest") || low.includes("除零") || low.includes("repair")) {
-    const online = state.nodes.filter((n) => n.online && n.role !== "signer");
-    const winner = online[0]?.label || "Local Device";
-    reply =
-      state.locale === "en"
-        ? `Explored three repair paths in parallel across ${online.length} of your devices. The cleanest fix passed syntax and tests on ${winner}, and the remaining branches were quietly cancelled.`
-        : `已在你的 ${online.length} 台在线设备上并行推演了 3 条修复路径。「${winner}」上的候选率先通过语法检查与单元测试，其余分支已自动收起。`;
-    traces = [
-      { title: "Branch #1 · Windows Desktop (LAN)", detail: "FAILED pytest::test_zero_denominator -> rolled back atomically" },
-      { title: "Branch #2 · MacBook Pro (LAN)", detail: "PASSED ast.parse + pytest -> converged & Hub Ed25519 signed" },
-      { title: "Branch #3 · Home Linux (WebRTC P2P)", detail: "CANCELLED on first-pass convergence" },
-    ];
-  } else {
-    const fuzzy = fuzzyRecall(text, state.contextCues);
-    if (fuzzy.length && (text.includes("...") || text.includes("…") || fuzzy[0].score >= 0.58)) {
-      const top = fuzzy[0];
-      reply =
-        state.locale === "en"
-          ? `It sounds like you meant ${top.canonical} (${top.description}). I've remembered “${text}” locally so next time it resolves right away.`
-          : `你指的应该是「${top.canonical}」（${top.description}）。我已经在本机记下了「${text}」，下次提起可以直接认出。`;
-      traces = fuzzy.map((c, idx) => ({
-        title: `#${idx + 1} ${c.canonical} · score ${c.score}`,
-        detail: `Phonetic=${c.phonetic} · Char-LSH=${c.subword} · ACT-R Context=${c.context}`,
-      }));
-    } else {
-      state.contextCues = [text, ...state.contextCues].slice(0, 5);
-      const bench = runTernaryBenchmark(64, 128, 16);
-      reply =
-        state.locale === "en"
-          ? "Noted and held in your local working memory. Nothing left this device in plaintext—continue whenever you're ready."
-          : "记下了，已经放在你当前设备的工作记忆里，没有向云端发送任何明文。想到什么随时接着写。";
-      traces = [
-        { title: "ACT-R Working Memory", detail: `Active focus cues: ${state.contextCues.join(" · ")}` },
-        { title: "Local Evaluation", detail: `1.58-bit ternary core (${bench.elapsedMs} ms) · zero cloud plaintext` },
-      ];
-    }
-  }
+  const hasApiKey = Boolean(localStorage.getItem(STORAGE_APIKEY_ENC));
+  const result = respondLocalTurn(text, {
+    locale: state.locale,
+    contextCues: state.contextCues,
+    onlineNodes: state.nodes,
+    hasApiKey,
+    hasLiveNode: state.hasLiveNode,
+    confirmedAliases: state.confirmedAliases,
+  });
+  state.contextCues = result.updatedCues;
 
   const elapsed = Math.max(0.4, Number((performance.now() - t0).toFixed(1)));
-  appendAiEntry(reply, elapsed, traces);
-  await persistE2EETurn(text, reply);
+  appendAiEntry(result.reply, elapsed, result.traces, result.fuzzyCandidate);
+  await persistE2EETurn(text, result.reply);
 }
 
 function partitionLocalLayers(nodes, totalLayers = 8) {
@@ -544,6 +546,12 @@ async function boot() {
     if (Array.isArray(savedHist)) state.e2eeRecords = savedHist;
   } catch {
     state.e2eeRecords = [];
+  }
+  try {
+    const savedAliases = JSON.parse(localStorage.getItem(STORAGE_ALIASES) || "{}");
+    if (savedAliases && typeof savedAliases === "object") state.confirmedAliases = savedAliases;
+  } catch {
+    state.confirmedAliases = {};
   }
 
   for (const btn of document.querySelectorAll(".lang-minimal button[data-lang]")) {

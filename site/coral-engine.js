@@ -317,14 +317,73 @@ export const DEFAULT_ENTITIES = [
   },
 ];
 
-export function fuzzyRecall(query, contextCues = [], entities = DEFAULT_ENTITIES) {
-  const clean = (query || "").trim().toLowerCase().replace(/[.…?!。？！]+$/g, "");
-  if (!clean) return [];
+export const COMMON_ENGLISH_WORDS = new Set([
+  "hi", "hey", "hello", "hola", "yo", "sup",
+  "ok", "okay", "kk", "yes", "yeah", "yep", "no", "nope", "nah",
+  "thanks", "thank", "thx", "ty", "bye", "goodbye", "cya",
+  "good", "great", "nice", "cool", "sure", "fine", "well",
+  "wow", "hmm", "huh", "haha", "lol", "lmao", "omg",
+  "please", "sorry", "excuse", "pardon",
+  "what", "why", "how", "who", "when", "where", "which",
+  "help", "test", "ping", "pong", "wait", "stop", "done", "next",
+  "the", "and", "for", "are", "but", "not", "you", "all", "can",
+  "had", "her", "was", "one", "our", "out", "day", "get", "has",
+  "him", "his", "man", "new", "now", "old", "see", "two", "way",
+  "did", "let", "put", "say", "she", "too", "use", "this", "that",
+  "with", "from", "have", "they", "will", "just", "like", "know",
+  "here", "there", "about", "more", "some", "very", "back", "work",
+]);
+
+function hasTrailingEllipsis(text) {
+  const s = (text || "").trimEnd();
+  return s.endsWith("...") || s.endsWith("…") || s.endsWith("..");
+}
+
+function cleanFuzzyQuery(text) {
+  return (text || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^[\s.,!?;:()[\]{}<>"'“”‘’。，！？；：…~·_-]+/, "")
+    .replace(/[\s.,!?;:()[\]{}<>"'“”‘’。，！？；：…~·_-]+$/, "");
+}
+
+/**
+ * Hard gate preventing short English words and common greetings/stopwords (like "hi", "ok", "hello")
+ * from triggering fuzzy entity recall or polluting local alias memory.
+ */
+export function isEligibleFuzzyQuery(rawQuery) {
+  const q = cleanFuzzyQuery(rawQuery);
+  if (!q) return false;
+  const ellipsis = hasTrailingEllipsis(rawQuery);
+  const hasCjk = /[\u4e00-\u9fff\u3400-\u4dbf]/.test(q);
+  const alnum = q.replace(/[^a-z0-9\u4e00-\u9fff\u3400-\u4dbf]/g, "");
+  if (!alnum) return false;
+
+  if (!hasCjk) {
+    const tokens = q.split(/\s+/).filter(Boolean);
+    if (tokens.length > 2 && !ellipsis) return false;
+    if (COMMON_ENGLISH_WORDS.has(q) || COMMON_ENGLISH_WORDS.has(alnum)) return false;
+    if (tokens.length === 2 && tokens.every((tok) => COMMON_ENGLISH_WORDS.has(tok))) return false;
+    const minLen = ellipsis ? 2 : 3;
+    if (alnum.length < minLen) return false;
+    return true;
+  }
+  return alnum.length >= 2;
+}
+
+export function fuzzyRecall(
+  query,
+  contextCues = [],
+  entities = DEFAULT_ENTITIES,
+  { minScore = 0.55, minMargin = 0.1 } = {},
+) {
+  if (!isEligibleFuzzyQuery(query)) return [];
+  const clean = cleanFuzzyQuery(query);
   const qa = englishPhoneticSkeleton(clean);
   const gq = charNgrams(clean);
   const cuesLow = contextCues.map((c) => (c || "").toLowerCase()).filter(Boolean);
 
-  const ranked = [];
+  const scored = [];
   for (const ent of entities) {
     const tb = englishPhoneticSkeleton(ent.canonical);
     let pSim = 0;
@@ -332,7 +391,10 @@ export function fuzzyRecall(query, contextCues = [], entities = DEFAULT_ENTITIES
       if (qa === tb) pSim = 1.0;
       else {
         const [shortS, longS] = qa.length <= tb.length ? [qa, tb] : [tb, qa];
-        const pref = shortS.length >= 2 && longS.startsWith(shortS) ? 0.72 + 0.25 * (shortS.length / longS.length) : 0;
+        const pref =
+          shortS.length >= 2 && longS.startsWith(shortS)
+            ? 0.72 + 0.25 * (shortS.length / longS.length)
+            : 0;
         const edit = Math.max(0, 1 - editDistance(qa, tb) / Math.max(qa.length, tb.length));
         pSim = Math.max(pref, edit);
       }
@@ -342,7 +404,11 @@ export function fuzzyRecall(query, contextCues = [], entities = DEFAULT_ENTITIES
     for (const g of gq) if (gt.has(g)) inter++;
     const dice = gq.size + gt.size ? (2 * inter) / (gq.size + gt.size) : 0;
     const contain = inter / Math.max(1, Math.min(gq.size, gt.size));
-    const sSim = Math.min(1, Math.max(dice, 0.72 * contain + 0.28 * dice));
+    let sSim = Math.min(1, Math.max(dice, 0.72 * contain + 0.28 * dice));
+    const canonLow = cleanFuzzyQuery(ent.canonical);
+    if (clean.length >= 3 && canonLow.startsWith(clean)) {
+      sSim = Math.max(sSim, 0.78 + 0.2 * (clean.length / Math.max(1, canonLow.length)));
+    }
     if (Math.max(pSim, sSim) < 0.22) continue;
 
     let cSim = 0;
@@ -358,7 +424,7 @@ export function fuzzyRecall(query, contextCues = [], entities = DEFAULT_ENTITIES
     if (cSim >= 0.5 && Math.max(pSim, sSim) >= 0.45) {
       score = Math.min(1, score + 0.18 * cSim);
     }
-    ranked.push({
+    scored.push({
       canonical: ent.canonical,
       description: ent.description,
       score: Number(score.toFixed(4)),
@@ -367,8 +433,231 @@ export function fuzzyRecall(query, contextCues = [], entities = DEFAULT_ENTITIES
       context: Number(cSim.toFixed(3)),
     });
   }
-  ranked.sort((a, b) => b.score - a.score || b.context - a.context);
-  return ranked.slice(0, 3);
+  if (!scored.length) return [];
+  scored.sort((a, b) => b.score - a.score || b.context - a.context);
+  if (scored[0].score < minScore) return [];
+  if (minMargin > 0 && scored.length >= 2 && scored[0].score - scored[1].score < minMargin) {
+    return [];
+  }
+  return scored.filter((c) => c.score >= minScore).slice(0, 3);
+}
+
+// ---------------------------------------------------------------------------
+// 2b. Honest Browser-Local Intent Router (No Fake "Noted" Fallback)
+// ---------------------------------------------------------------------------
+
+const GREETING_EXACT = new Set([
+  "hi", "hey", "hello", "hola", "yo", "sup", "good morning", "good afternoon", "good evening",
+  "how are you", "whats up", "what's up", "你好", "您好", "嗨", "哈喽", "早", "早上好", "上午好",
+  "下午好", "晚上好", "在吗", "在不在", "こんにちは", "おはよう", "おはようございます", "こんばんは",
+]);
+
+const THANKS_EXACT = new Set([
+  "thanks", "thank you", "thx", "ty", "谢谢", "多谢", "感谢", "ありがとう", "ありがとうございます",
+]);
+
+const FAREWELL_EXACT = new Set([
+  "bye", "goodbye", "cya", "see you", "再见", "拜拜", "先走了", "さようなら", "またね",
+]);
+
+const FEEDBACK_MARKERS = [
+  "你有病", "有病吗", "有病", "傻逼", "智障", "人工智障", "什么鬼", "胡说", "乱说",
+  "答非所问", "不对", "错了", "听不懂", "垃圾", "太差", "别胡扯", "废话", "搞什么",
+  "好蠢", "真蠢", "真笨", "烦死", "are you crazy", "stupid", "dumb", "nonsense",
+  "wrong", "useless", "wtf", "broken", "shut up", "makes no sense", "bad answer",
+  "おかしい", "間違い", "違う", "意味不明", "使えない",
+];
+
+/**
+ * Route a browser-local turn honestly across greeting, negative feedback, confirmed alias,
+ * explicit local benchmark/VTE, guarded fuzzy recall (requiring explicit user confirmation),
+ * and an honest offline-preview notice when no local node or external API key is connected.
+ */
+export function respondLocalTurn(
+  rawText,
+  {
+    locale = "zh",
+    contextCues = [],
+    onlineNodes = [],
+    hasApiKey = false,
+    hasLiveNode = false,
+    confirmedAliases = {},
+  } = {},
+) {
+  const text = (rawText || "").trim();
+  const clean = cleanFuzzyQuery(text);
+  const low = text.toLowerCase();
+
+  // 1. Natural greetings / thanks / farewells
+  if (GREETING_EXACT.has(clean)) {
+    const reply =
+      locale === "en"
+        ? "Hi, I'm here. What's on your mind, or is there something I can help with?"
+        : locale === "ja"
+          ? "こんにちは。何かお手伝いできることや、話したいことはありますか？"
+          : "你好，我在。有什么想聊的，或者需要我帮你处理的事吗？";
+    return {
+      intent: "greeting",
+      reply,
+      traces: [{ title: "Local Conversational Turn", detail: "Greeting recognized · fuzzy entity recall skipped" }],
+      fuzzyCandidate: null,
+      updatedCues: contextCues,
+    };
+  }
+  if (THANKS_EXACT.has(clean)) {
+    const reply =
+      locale === "en"
+        ? "You're welcome—let me know anytime."
+        : locale === "ja"
+          ? "どういたしまして。いつでも声をかけてください。"
+          : "不客气，需要时随时叫我。";
+    return {
+      intent: "greeting",
+      reply,
+      traces: [{ title: "Local Conversational Turn", detail: "Gratitude recognized · fuzzy entity recall skipped" }],
+      fuzzyCandidate: null,
+      updatedCues: contextCues,
+    };
+  }
+  if (FAREWELL_EXACT.has(clean)) {
+    const reply =
+      locale === "en"
+        ? "See you next time. Take care."
+        : locale === "ja"
+          ? "またいつでもどうぞ。"
+          : "好的，先忙你的，需要时随时再来。";
+    return {
+      intent: "greeting",
+      reply,
+      traces: [{ title: "Local Conversational Turn", detail: "Farewell recognized · fuzzy entity recall skipped" }],
+      fuzzyCandidate: null,
+      updatedCues: contextCues,
+    };
+  }
+
+  // 2. Honest response to frustration / pushback / negative feedback
+  if (FEEDBACK_MARKERS.some((m) => low.includes(m))) {
+    const reply =
+      locale === "en"
+        ? "Sorry about that—my last response clearly missed the mark. Could you tell me what went wrong? Nothing incorrect was saved."
+        : locale === "ja"
+          ? "すみません、うまく噛み合っていませんでした。どこがずれていたか教えてもらえますか？誤った関連付けは保存していません。"
+          : "抱歉，刚才的回复确实没接住你的意思。能告诉我哪里答偏了吗？我没有保存任何错误联想。";
+    return {
+      intent: "feedback",
+      reply,
+      traces: [{ title: "Feedback & Correction", detail: "User pushback recognized · zero aliases mutated" }],
+      fuzzyCandidate: null,
+      updatedCues: contextCues,
+    };
+  }
+
+  // 3. Previously user-confirmed local alias lookup
+  if (clean && confirmedAliases[clean]) {
+    const target = confirmedAliases[clean];
+    const reply =
+      locale === "en"
+        ? `Resolved via your confirmed local alias: “${text}” → ${target.canonical} (${target.description}).`
+        : locale === "ja"
+          ? `確認済みのローカル略称から「${target.canonical}」（${target.description}）を参照しました。`
+          : `已按你之前确认过的本机简称识别为「${target.canonical}」（${target.description}）。`;
+    return {
+      intent: "alias_hit",
+      reply,
+      traces: [{ title: "Confirmed Local Alias", detail: `${clean} -> ${target.canonical} (explicit user confirmation)` }],
+      fuzzyCandidate: null,
+      updatedCues: contextCues,
+    };
+  }
+
+  // 4. Explicit local 1.58-bit benchmark or parallel VTE diagnostics
+  if (low.includes("1.58") || low.includes("bitnet") || low.includes("基准") || low.includes("benchmark")) {
+    const bench = runTernaryBenchmark(128, 256, 32);
+    const reply =
+      locale === "en"
+        ? `Ran a local ternary pass in ${bench.elapsedMs} ms across ${bench.totalParams.toLocaleString()} sparse weights (${bench.compressionRatio}× smaller than fp32, ${(bench.activationSparsity * 100).toFixed(1)}% sparse).`
+        : `已在当前设备完成一次本地三值稀疏前向计算，耗时 ${bench.elapsedMs} ms（${bench.totalParams.toLocaleString()} 个权重压缩至 ${(bench.packedBytes / 1024).toFixed(1)} KB，激活稀疏度 ${(bench.activationSparsity * 100).toFixed(1)}%）。`;
+    return {
+      intent: "benchmark",
+      reply,
+      traces: [
+        { title: "1.58-Bit Multiplication-Free Kernel", detail: `{-1, 0, +1} · ${bench.compressionRatio}x vs fp32 · ${bench.elapsedMs} ms` },
+        { title: "SDT158 v2 Parity", detail: "5-in-1 Base-3 packing + 16K Kanerva sparse coordinates ready" },
+      ],
+      fuzzyCandidate: null,
+      updatedCues: contextCues,
+    };
+  }
+
+  if (low.includes("vte") || low.includes("pytest") || low.includes("并行推演")) {
+    const workers = onlineNodes.filter((n) => n.online && n.role !== "signer");
+    const winner = workers[0]?.label || "Local Device";
+    const reply =
+      locale === "en"
+        ? `Simulated three parallel repair paths across ${Math.max(1, workers.length)} devices. The candidate on ${winner} passed first and remaining branches were cancelled.`
+        : `已模拟在 ${Math.max(1, workers.length)} 台设备上并行推演 3 条修复路径。「${winner}」上的候选率先通过校验，其余分支已自动收起。`;
+    return {
+      intent: "vte",
+      reply,
+      traces: [
+        { title: "Branch #1 · Windows Desktop (LAN)", detail: "FAILED pytest::test_zero_denominator -> rolled back atomically" },
+        { title: "Branch #2 · MacBook Pro (LAN)", detail: "PASSED ast.parse + pytest -> converged & Hub Ed25519 signed" },
+        { title: "Branch #3 · Home Linux (WebRTC P2P)", detail: "CANCELLED on first-pass convergence" },
+      ],
+      fuzzyCandidate: null,
+      updatedCues: contextCues,
+    };
+  }
+
+  // 5. High-confidence guarded fuzzy recall — NEVER silently binds aliases!
+  const fuzzy = fuzzyRecall(text, contextCues);
+  if (fuzzy.length) {
+    const top = fuzzy[0];
+    const reply =
+      locale === "en"
+        ? `Did you mean ${top.canonical} (${top.description})? I'll only save “${text}” locally if you confirm.`
+        : locale === "ja"
+          ? `「${top.canonical}」（${top.description}）のことでしょうか？確認いただいた場合のみ「${text}」を端末内に記憶します。`
+          : `你指的是「${top.canonical}」（${top.description}）吗？确认后我才会在本机记住「${text}」。`;
+    return {
+      intent: "fuzzy_suggest",
+      reply,
+      traces: fuzzy.map((c, idx) => ({
+        title: `#${idx + 1} ${c.canonical} · score ${c.score}`,
+        detail: `Phonetic=${c.phonetic} · Char-LSH=${c.subword} · ACT-R Context=${c.context} · pending confirmation`,
+      })),
+      fuzzyCandidate: { query: clean, displayQuery: text, canonical: top.canonical, description: top.description },
+      updatedCues: contextCues,
+    };
+  }
+
+  // 6. Honest offline preview notice (NEVER fake "记下了，已经放在你当前设备的工作记忆里…")
+  const updatedCues = [text, ...contextCues].slice(0, 5);
+  const connected = hasLiveNode || hasApiKey;
+  const reply = connected
+    ? locale === "en"
+      ? "Local key or node is configured, but this static browser view is still offline from a live inference backend. Launch SecDogie Studio or connect to your live Worker endpoint to run full reasoning."
+      : locale === "ja"
+        ? "ローカルキーまたはノード設定を検出しましたが、この静的プレビュー画面は推論バックエンドに接続されていません。SecDogie Studio または稼働中の Worker 経由で完全な思考をご利用ください。"
+        : "检测到你已配置本机密钥或节点，但当前静态预览页未接入实时推理后端；请在完整部署的 secdogie.com 或本机 SecDogie Studio 中发起深度思考与搜索。"
+    : locale === "en"
+      ? "Currently in offline preview mode. Connect your local node or add an optional device-local API key (top-right key icon) to enable full reasoning and search."
+      : locale === "ja"
+        ? "現在はオフラインのプレビューモードです。本機ノードを接続するか、右上の鍵アイコンから任意の端末ローカル API Key を設定すると、完全な思考と検索が利用できます。"
+        : "当前为离线预览模式，连接本机节点或填写可选 API Key 后即可完整思考与搜索。";
+
+  return {
+    intent: "offline_preview",
+    reply,
+    traces: [
+      {
+        title: "Offline Browser Preview",
+        detail: `No live node or API backend attached · honest fallback (zero fake persistence)`,
+      },
+    ],
+    fuzzyCandidate: null,
+    updatedCues,
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -56,6 +56,32 @@ _ZH_PINYIN: dict[str, str] = {
 _STRIP_CHARS = " \t\r\n.,!?;:()[]{}<>\"'“”‘’。，！？；：…~·-_"
 _VOWELS = frozenset("aeiouy")
 
+# Common English greetings & high-frequency conversational words that must NEVER trigger fuzzy entity recall
+# or pollute LearnedAliasStore (e.g., "hi" must never map to "Higgsfield"). Zero regex.
+_COMMON_ENGLISH_WORDS: frozenset[str] = frozenset(
+    {
+        "hi", "hey", "hello", "hola", "yo", "sup",
+        "ok", "okay", "kk", "yes", "yeah", "yep", "no", "nope", "nah",
+        "thanks", "thank", "thx", "ty", "bye", "goodbye", "cya",
+        "good", "great", "nice", "cool", "sure", "fine", "well",
+        "wow", "hmm", "huh", "haha", "lol", "lmao", "omg",
+        "please", "sorry", "excuse", "pardon",
+        "what", "why", "how", "who", "when", "where", "which",
+        "help", "test", "ping", "pong", "wait", "stop", "done", "next",
+        "the", "and", "for", "are", "but", "not", "you", "all", "can",
+        "had", "her", "was", "one", "our", "out", "day", "get", "has",
+        "him", "his", "man", "new", "now", "old", "see", "two", "way",
+        "did", "let", "put", "say", "she", "too", "use", "this", "that",
+        "with", "from", "have", "they", "will", "just", "like", "know",
+        "here", "there", "about", "more", "some", "very", "back", "work",
+    }
+)
+
+
+def _has_trailing_ellipsis(text: str) -> bool:
+    s = (text or "").rstrip()
+    return s.endswith("...") or s.endswith("…") or s.endswith("..")
+
 
 def _clean_query(text: str) -> str:
     raw = (text or "").strip(_STRIP_CHARS).lower()
@@ -63,6 +89,40 @@ def _clean_query(text: str) -> str:
     while raw.endswith(".") or raw.endswith("…"):
         raw = raw[:-1].rstrip()
     return raw
+
+
+def is_eligible_fuzzy_query(raw_query: str) -> bool:
+    """Hard gate preventing short/greeting/common English words from triggering fuzzy entity recall.
+
+    Rules (zero regex):
+    - Pure-ASCII English queries require alphanumeric length >= 3 (or >= 2 when carrying an explicit
+      trailing ellipsis, though common greetings like ``hi...`` are still blocked), at most 2 tokens
+      unless ellipsis-terminated, and must not be a common English greeting or stopword.
+    - Queries containing CJK require at least 2 alphanumeric/CJK characters.
+    """
+    q = _clean_query(raw_query)
+    if not q:
+        return False
+    has_ellipsis = _has_trailing_ellipsis(raw_query)
+    has_cjk = any(_is_cjk(ch) for ch in q)
+    alnum = "".join(ch for ch in q if ch.isalnum() or _is_cjk(ch))
+    if not alnum:
+        return False
+
+    if not has_cjk:
+        tokens = [tok for tok in q.split() if tok]
+        if len(tokens) > 2 and not has_ellipsis:
+            return False
+        if q in _COMMON_ENGLISH_WORDS or alnum in _COMMON_ENGLISH_WORDS:
+            return False
+        if len(tokens) == 2 and all(t in _COMMON_ENGLISH_WORDS for t in tokens):
+            return False
+        min_len = 2 if has_ellipsis else 3
+        if len(alnum) < min_len:
+            return False
+        return True
+
+    return len(alnum) >= 2
 
 
 def _is_cjk(ch: str) -> bool:
@@ -211,7 +271,7 @@ def phonetic_similarity(query: str, target: str) -> float:
             pos += 1
     subseq_ratio = pos / max(1, len(short))
     subseq_score = 0.0
-    if len(short) >= 2 and subseq_ratio >= 0.85:
+    if len(short) >= 3 and subseq_ratio >= 0.85:
         subseq_score = 0.65 * subseq_ratio * (0.55 + 0.45 * (len(short) / max(1, len(long_s))))
 
     dist = _edit_distance(qa, tb)
@@ -409,17 +469,25 @@ class FuzzyAssociativeRecall:
         working_memory=None,
         context_cues: Sequence[str] = (),
         top_k: int = 3,
-        min_score: float = 0.18,
+        min_score: float = 0.55,
+        min_margin: float = 0.10,
     ) -> list[FuzzyCandidate]:
-        """Return Top-K fuzzy recall candidates ranked by phonetic + subword LSH + ACT-R context."""
-        q = _clean_query(query)
-        if not q or not self._entities:
+        """Return Top-K fuzzy recall candidates ranked by phonetic + subword LSH + ACT-R context.
+
+        Never mutates ``LearnedAliasStore``. Enforces three hard gates before returning candidates:
+        1. Input eligibility gate (``is_eligible_fuzzy_query``: ASCII len >= 3 or explicit ellipsis,
+           non-greeting / non-common English stopword).
+        2. Absolute score floor (``top1.score >= min_score``).
+        3. Separation margin over runner-up (``top1.score - top2.score >= min_margin``).
+        """
+        if not is_eligible_fuzzy_query(query) or not self._entities:
             return []
+        q = _clean_query(query)
         hot = getattr(working_memory, "hot_entities", ()) if working_memory is not None else ()
         if callable(hot):
             hot = hot()
         has_context = bool(context_cues) or bool(hot)
-        results: list[FuzzyCandidate] = []
+        scored: list[FuzzyCandidate] = []
         for ent in self._entities.values():
             best_p = 0.0
             best_s = 0.0
@@ -427,9 +495,9 @@ class FuzzyAssociativeRecall:
             for surf in ent.all_surfaces():
                 p_sim = phonetic_similarity(q, surf)
                 s_sim = subword_similarity(q, surf)
-                # Direct prefix match bonus when query is a short prefix (e.g. "hug" -> "Higgsfield" via phonetic, "higg" via prefix)
+                # Direct prefix match bonus only for prefixes of length >= 3 (never 2-letter words like "hi")
                 s_low = _clean_query(surf)
-                if len(q) >= 2 and s_low.startswith(q):
+                if len(q) >= 3 and s_low.startswith(q):
                     s_sim = max(s_sim, 0.78 + 0.20 * (len(q) / max(1, len(s_low))))
                 if (p_sim + s_sim) > (best_p + best_s):
                     best_p, best_s, best_surface = p_sim, s_sim, surf
@@ -449,22 +517,27 @@ class FuzzyAssociativeRecall:
                 denom = self.w_phonetic + self.w_subword or 1.0
                 combined = (self.w_phonetic * best_p + self.w_subword * best_s) / denom
 
-            if combined >= min_score:
-                results.append(
-                    FuzzyCandidate(
-                        canonical=ent.canonical,
-                        score=round(min(1.0, combined), 4),
-                        phonetic_score=round(best_p, 4),
-                        subword_score=round(best_s, 4),
-                        context_score=round(c_sim, 4),
-                        kind=ent.kind,
-                        description=ent.description,
-                        matched_surface=best_surface,
-                    )
+            scored.append(
+                FuzzyCandidate(
+                    canonical=ent.canonical,
+                    score=round(min(1.0, combined), 4),
+                    phonetic_score=round(best_p, 4),
+                    subword_score=round(best_s, 4),
+                    context_score=round(c_sim, 4),
+                    kind=ent.kind,
+                    description=ent.description,
+                    matched_surface=best_surface,
                 )
+            )
 
-        results.sort(key=lambda c: (-c.score, -c.context_score, -c.phonetic_score, c.canonical))
-        return results[: max(1, int(top_k))]
+        if not scored:
+            return []
+        scored.sort(key=lambda c: (-c.score, -c.context_score, -c.phonetic_score, c.canonical))
+        if scored[0].score < min_score:
+            return []
+        if min_margin > 0.0 and len(scored) >= 2 and (scored[0].score - scored[1].score) < min_margin:
+            return []
+        return [c for c in scored if c.score >= min_score][: max(1, int(top_k))]
 
     def learn_verified(
         self,
@@ -473,8 +546,20 @@ class FuzzyAssociativeRecall:
         *,
         alias_store: LearnedAliasStore,
         source: str = "fuzzy-verified",
+        user_confirmed: bool = False,
+        web_verified: bool = False,
     ) -> LearnedAlias:
-        """Bind a verified typo/abbreviation to the canonical entity's 128-byte coordinate."""
+        """Bind a verified typo/abbreviation to the canonical entity's 128-byte coordinate.
+
+        Refuses silent/unconfirmed writes and refuses common/ineligible tokens (such as ``hi``)
+        so ``LearnedAliasStore`` can never be polluted by accidental fuzzy matches.
+        """
+        if not (user_confirmed or web_verified):
+            raise ValueError(
+                "Refusing silent write to LearnedAliasStore: set user_confirmed=True or web_verified=True"
+            )
+        if not is_eligible_fuzzy_query(typo_or_abbr):
+            raise ValueError(f"Refusing to bind ineligible or common-word token {typo_or_abbr!r} as alias")
         ent = self._entities.get(canonical.strip().lower())
         expansion = ent.canonical if ent is not None else canonical.strip()
         # Also register the typo as an alias inside this recall index for immediate consistency
@@ -521,6 +606,7 @@ __all__ = [
     "chinese_pinyin_skeleton",
     "default_fuzzy_recall",
     "english_phonetic_skeleton",
+    "is_eligible_fuzzy_query",
     "phonetic_similarity",
     "phonetic_skeleton",
     "subword_lsh_signature",

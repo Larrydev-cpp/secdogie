@@ -755,6 +755,14 @@ textarea {
   white-space: pre-wrap;
 }
 
+.alias-confirm-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 .trace-whisper-btn {
   display: inline-flex;
   align-items: center;
