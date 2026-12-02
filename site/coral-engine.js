@@ -33,6 +33,97 @@ export function unpackTernary2Bit(packedBytes, totalWeights) {
 }
 
 /**
+ * SDT158 v2 Stage 1: 5-in-1 Base-3 byte packing (3^5 = 243 <= 256 -> 1.60 bits/weight, 10x vs FP16).
+ */
+export function packTernary5In1(weightsInt8) {
+  const n = weightsInt8.length;
+  const nBytes = Math.ceil(n / 5);
+  const out = new Uint8Array(nBytes);
+  const pow3 = [1, 3, 9, 27, 81];
+  for (let i = 0; i < nBytes; i++) {
+    let acc = 0;
+    const base = i * 5;
+    for (let k = 0; k < 5 && base + k < n; k++) {
+      const v = weightsInt8[base + k];
+      const trit = v > 0 ? 1 : v < 0 ? 2 : 0;
+      acc += trit * pow3[k];
+    }
+    out[i] = acc;
+  }
+  return out;
+}
+
+export function unpackTernary5In1(packedBytes, totalWeights) {
+  const out = new Int8Array(totalWeights);
+  const map = [0, 1, -1];
+  let idx = 0;
+  for (let i = 0; i < packedBytes.length && idx < totalWeights; i++) {
+    let v = packedBytes[i];
+    for (let k = 0; k < 5 && idx < totalWeights; k++) {
+      out[idx++] = map[v % 3];
+      v = (v / 3) | 0;
+    }
+  }
+  return out;
+}
+
+/**
+ * 16,384-dim Kanerva Sparse Coordinate Delta-Varint (unsigned LEB128) codec (~175 B/entry).
+ */
+export function encodeDeltaVarint(sortedUint16) {
+  const bytes = [];
+  let prev = 0;
+  for (let i = 0; i < sortedUint16.length; i++) {
+    let delta = sortedUint16[i] - prev;
+    prev = sortedUint16[i];
+    while (delta >= 0x80) {
+      bytes.push((delta & 0x7f) | 0x80);
+      delta >>>= 7;
+    }
+    bytes.push(delta);
+  }
+  return new Uint8Array(bytes);
+}
+
+export function decodeDeltaVarint(rawBytes) {
+  const out = [];
+  let acc = 0;
+  let val = 0;
+  let shift = 0;
+  for (let i = 0; i < rawBytes.length; i++) {
+    const b = rawBytes[i];
+    val |= (b & 0x7f) << shift;
+    if ((b & 0x80) === 0) {
+      acc += val;
+      out.push(acc);
+      val = 0;
+      shift = 0;
+    } else {
+      shift += 7;
+    }
+  }
+  return new Uint16Array(out);
+}
+
+export function sparseIntersectionCount(aSorted, bSorted) {
+  let i = 0;
+  let j = 0;
+  let hits = 0;
+  while (i < aSorted.length && j < bSorted.length) {
+    if (aSorted[i] === bSorted[j]) {
+      hits++;
+      i++;
+      j++;
+    } else if (aSorted[i] < bSorted[j]) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  return hits;
+}
+
+/**
  * Multiplication-free ternary matrix-vector forward: y = scale * (sum_{W=+1} x - sum_{W=-1} x) + bias.
  */
 export function ternaryMatVecMulFree(x, weightsInt8, outDim, inDim, scale = 1.0, bias = null) {

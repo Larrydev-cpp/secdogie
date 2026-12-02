@@ -217,6 +217,25 @@ jobs:
           npm run check
           npm test
 
+  # --- Offline Training & AZR Self-Play: ETL + 1.58-bit STE + SDT158 v2 + AZR ---
+  training-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install (pure Python/NumPy offline pipeline, no GPU weights)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e identity -e citadel -e training pytest
+
+      - name: Test
+        run: pytest training/tests -q
+
   # --- Browser pairing end to end: two real Chromium contexts, a real data channel
   webrtc-e2e:
     runs-on: ubuntu-latest

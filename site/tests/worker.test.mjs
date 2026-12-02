@@ -9,14 +9,19 @@ import worker, {
   verifySessionToken,
 } from "../worker.js";
 import {
+  decodeDeltaVarint,
   decryptJsonE2EE,
+  encodeDeltaVarint,
   encryptJsonE2EE,
   fuzzyRecall,
   generateOrImportLocalKey,
   packTernary2Bit,
+  packTernary5In1,
   runTernaryBenchmark,
+  sparseIntersectionCount,
   ternaryMatVecMulFree,
   unpackTernary2Bit,
+  unpackTernary5In1,
 } from "../coral-engine.js";
 
 // Minimal in-memory Durable Object storage mock for unit tests
@@ -240,4 +245,16 @@ test("Coral Edge Engine: 1.58-bit mul-free kernel, hug... -> Higgsfield recall, 
   assert.ok(!env.ciphertext_b64.includes("Higgsfield"));
   const dec = await decryptJsonE2EE(key, env);
   assert.equal(dec.reply, "Higgsfield");
+
+  // SDT158 v2 5-in-1 Base-3 packing (1.60 bits/weight) & 16K Kanerva Delta-Varint parity
+  const w5 = new Int8Array([-1, 0, 1, 0, -1, 1, 1, 0, -1, 0, 0, 1, -1]);
+  const p5 = packTernary5In1(w5);
+  assert.equal(p5.length, Math.ceil(w5.length / 5));
+  assert.deepEqual(Array.from(unpackTernary5In1(p5, w5.length)), Array.from(w5));
+
+  const sparse16k = new Uint16Array(Array.from({ length: 128 }, (_, i) => i * 127 + 3));
+  const dv = encodeDeltaVarint(sparse16k);
+  assert.ok(dv.length <= 256);
+  assert.deepEqual(Array.from(decodeDeltaVarint(dv)), Array.from(sparse16k));
+  assert.equal(sparseIntersectionCount(sparse16k, sparse16k), 128);
 });
