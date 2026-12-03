@@ -22,6 +22,8 @@ Implements the Absolute Zero Reasoner (arXiv:2505.03335) zero-human-label evolut
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import tempfile
 import threading
 import time
@@ -47,6 +49,10 @@ from secdogie_citadel.mind.working_memory import (
     ConcreteTraceStore,
 )
 from secdogie_identity import Allowlist, Identity
+
+# Stage 3 Trust-Region Clip: bounds per-step STE consolidation magnitude to prevent
+# catastrophic forgetting during continuous idle/Synthetic Sleep AZR evolution.
+TRUST_REGION_CLIP: float = 0.08
 
 
 @dataclass(frozen=True)
@@ -91,6 +97,9 @@ class SelfPlayReport:
     reassigned_branches: tuple[str, ...]
     trajectories: tuple[AZRTrajectory, ...]
     elapsed_ms: float
+    effective_ste_lr: float = 0.05
+    world_model_ver: int = 1
+    snapshot_path: str = ""
 
 
 def proposer_learnability_reward(empirical_pass_rate: float) -> float:
@@ -277,13 +286,18 @@ class IdleAZRScheduler:
     proposer: AZRProposer = field(default_factory=AZRProposer)
     solver: AZRSolver = field(default_factory=AZRSolver)
     exam_gate: Callable[[PeerTernaryLayer], float] | None = None
+    ste_lr: float = 0.05
+    trust_region_clip: float = TRUST_REGION_CLIP
+    snapshot_dir: str | Path | None = None
+    world_model_ver: int = 1
 
     def run_idle_cycle(self, *, num_tasks: int = 3) -> SelfPlayReport:
-        """Execute one idle multi-node AZR self-play round with failover & anti-regression rollback."""
+        """Execute one idle multi-node AZR self-play round with failover, trust-region clip & anti-regression rollback."""
         t0 = time.perf_counter()
         tasks = self.proposer.propose(count=num_tasks)
         kanerva = SparseKanervaCoordStore()
         hub_allowlist = Allowlist({self.hub_identity.did})
+        effective_lr = round(max(0.0, min(float(self.ste_lr), float(self.trust_region_clip))), 6)
 
         # Wire real pytest AZRSolver verifier onto worker peers and local Hub fallback
         def _azr_verifier(branch_task: VTEBranchTask, cancel_ev: threading.Event) -> tuple[bool, float, str]:
@@ -374,12 +388,12 @@ class IdleAZRScheduler:
                 )
                 macros_added += 1
 
-                # Consolidate into local PEER micro-experts (only Top-k active experts updated!)
-                if all_hub_sigs_valid:
+                # Consolidate into local PEER micro-experts under bounded trust-region clip!
+                if all_hub_sigs_valid and effective_lr > 0.0:
                     q_vec = kanerva.query_to_product_key_vector(f"{task.symbol} {verified_code}", out_dim=self.peer_layer.in_dim)
                     target = np.zeros(self.peer_layer.out_dim, dtype=np.float32)
                     target[min(2, self.peer_layer.out_dim - 1)] = 1.0  # code_quadruple class
-                    self.peer_layer.update_active_experts_ste(q_vec, target, lr=0.05)
+                    self.peer_layer.update_active_experts_ste(q_vec, target, lr=effective_lr)
 
             trajectories.append(
                 AZRTrajectory(
@@ -411,6 +425,40 @@ class IdleAZRScheduler:
                 for eid, (u_arr, v_arr, sc) in hot_snapshot.items():
                     self.peer_layer.store._hot[eid] = MicroExpertWeights(eid, u_arr, v_arr, sc)  # noqa: SLF001
 
+        snapshot_path = ""
+        if evolution_committed:
+            self.world_model_ver += 1
+            if self.snapshot_dir is not None:
+                snap_root = Path(self.snapshot_dir)
+                snap_root.mkdir(parents=True, exist_ok=True)
+                slab_file = snap_root / f"peer_v{self.world_model_ver}.sdnvme"
+                slab_report = self.peer_layer.store.build_nvme_slab(slab_file)
+                slab_sha = hashlib.sha256(slab_file.read_bytes()).hexdigest()
+                payload_bytes = f"{self.world_model_ver}:{slab_sha}:{macros_added}".encode()
+                hub_sig = self.hub_identity.sign(payload_bytes).hex()
+                manifest_file = snap_root / f"azr_snapshot_v{self.world_model_ver}.json"
+                manifest_file.write_text(
+                    json.dumps(
+                        {
+                            "format": "SDT158v2-AZR-SNAPSHOT",
+                            "world_model_ver": self.world_model_ver,
+                            "hub_did": self.hub_identity.did,
+                            "hub_signature_hex": hub_sig,
+                            "effective_ste_lr": effective_lr,
+                            "trust_region_clip": float(self.trust_region_clip),
+                            "macros_precipitated": macros_added,
+                            "nvme_slab_file": slab_file.name,
+                            "nvme_slab_sha256": slab_sha,
+                            "hot_experts": int(slab_report["hot_experts"]),
+                            "cold_experts": int(slab_report["cold_experts"]),
+                        },
+                        indent=2,
+                        ensure_ascii=False,
+                    ),
+                    encoding="utf-8",
+                )
+                snapshot_path = str(manifest_file)
+
         n_solved = sum(1 for tr in trajectories if tr.solved)
         mean_prop = round(sum(tr.proposer_reward for tr in trajectories) / max(1, len(trajectories)), 4)
         return SelfPlayReport(
@@ -424,6 +472,9 @@ class IdleAZRScheduler:
             reassigned_branches=tuple(dict.fromkeys(all_reassigned)),
             trajectories=tuple(trajectories),
             elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+            effective_ste_lr=effective_lr,
+            world_model_ver=self.world_model_ver,
+            snapshot_path=snapshot_path,
         )
 
 
@@ -434,5 +485,6 @@ __all__ = [
     "AZRTrajectory",
     "IdleAZRScheduler",
     "SelfPlayReport",
+    "TRUST_REGION_CLIP",
     "proposer_learnability_reward",
 ]

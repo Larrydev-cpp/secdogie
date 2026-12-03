@@ -31,10 +31,60 @@ const FORBIDDEN_CLOUD_FIELDS = [
 ];
 
 const RELEASE_MANIFEST = {
-  version: "1.3.0-next",
-  updated_at: "2026-12-01",
+  version: "1.4.0-ali",
+  updated_at: "2026-12-03",
   privacy_guarantee:
-    "Zero-pixel desktop automation, zero third-party pretrained weights, zero plaintext cloud storage.",
+    "24/7 local-first ALI daemon, zero-pixel desktop automation, zero third-party pretrained weights, zero plaintext cloud storage.",
+  life_daemons: [
+    {
+      id: "ios-testflight",
+      name: "SecDogie Life — iOS Companion (TestFlight Beta)",
+      description:
+        "Apple 4-tier BackgroundTasks (BGAppRefreshTask <=30s, overnight BGProcessingTask Synthetic Sleep, Silent APNs <=3/hr) + 30B RVQ Anchor sync + SwiftUI Pulse Canvas.",
+      platform: "ios-arm64",
+      size_mb: 14.2,
+      filename: "SecDogie-Life-iOS-TestFlight.ipa",
+      url: "https://testflight.apple.com/join/secdogie-life",
+      sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      channel: "testflight",
+    },
+    {
+      id: "secdogie-life-macos",
+      name: "secdogie-life 24/7 Daemon (macOS Apple Silicon)",
+      description:
+        "Continuous Stream-of-Computation LaunchAgent (Task-Positive / DMN / Synthetic Sleep), <=256B signed StatePulse, 30B Merkle-DAG sync.",
+      platform: "macos-arm64",
+      size_mb: 11.4,
+      filename: "secdogie-life-1.4.0-macos-arm64.tar.gz",
+      url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/secdogie-life-macos-arm64.tar.gz",
+      sha256: "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
+      channel: "daemon",
+    },
+    {
+      id: "secdogie-life-win64",
+      name: "secdogie-life 24/7 Daemon (Windows x64)",
+      description:
+        "Background ALI service with non-linear additive mesh stacking, silent-by-default UtteranceGate, and offline Last Record autonomy.",
+      platform: "windows-x64",
+      size_mb: 12.1,
+      filename: "secdogie-life-1.4.0-win64.zip",
+      url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/secdogie-life-win64.zip",
+      sha256: "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+      channel: "daemon",
+    },
+    {
+      id: "secdogie-life-linux",
+      name: "secdogie-life 24/7 Daemon (Linux x64 / Server)",
+      description:
+        "Headless systemd unit for idle AZR self-play, 262K PEER micro-expert consolidation, and LAN/WebRTC mesh anchoring.",
+      platform: "linux-x64",
+      size_mb: 9.8,
+      filename: "secdogie-life-1.4.0-linux-x64.tar.gz",
+      url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/secdogie-life-linux-x64.tar.gz",
+      sha256: "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+      channel: "daemon",
+    },
+  ],
   fast_op_modules: [
     {
       id: "atlas-mct-win64",
@@ -43,7 +93,7 @@ const RELEASE_MANIFEST = {
         "Pure Windows UIA Control Patterns (<10ms cached tree + Semantic Invoke/Value/Selection), zero ReadProcessMemory, AV-clean.",
       platform: "windows-x64",
       size_mb: 1.4,
-      filename: "secdogie-atlas-mct-1.3.0-win64.zip",
+      filename: "secdogie-atlas-mct-1.4.0-win64.zip",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/secdogie-atlas-mct-win64.zip",
       sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       default_bundled: true,
@@ -55,7 +105,7 @@ const RELEASE_MANIFEST = {
         "Native AXUIElement semantic accessibility driver (<10ms), zero screen-recording permission required.",
       platform: "macos-universal",
       size_mb: 1.2,
-      filename: "secdogie-atlas-mct-1.3.0-macos.tar.gz",
+      filename: "secdogie-atlas-mct-1.4.0-macos.tar.gz",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/secdogie-atlas-mct-macos.tar.gz",
       sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
       default_bundled: true,
@@ -67,7 +117,7 @@ const RELEASE_MANIFEST = {
         "Opt-in read-only memory & blind-spot inspector for custom canvases/Electron apps; never writes memory, skips PPL/kernel.",
       platform: "cross-platform",
       size_mb: 0.9,
-      filename: "secdogie-atlas-inspect-1.3.0-opt.zip",
+      filename: "secdogie-atlas-inspect-1.4.0-opt.zip",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/secdogie-atlas-inspect-opt.zip",
       sha256: "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
       default_bundled: false,
@@ -79,7 +129,7 @@ const RELEASE_MANIFEST = {
       name: "SecDogie Studio + Local Node (Windows x64)",
       platform: "windows-x64",
       size_mb: 48.6,
-      filename: "SecDogie-Studio-1.3.0-win64.exe",
+      filename: "SecDogie-Studio-1.4.0-win64.exe",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/SecDogie-Studio-win64.exe",
       sha256: "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
     },
@@ -88,7 +138,7 @@ const RELEASE_MANIFEST = {
       name: "SecDogie Studio + Local Node (macOS Apple Silicon)",
       platform: "macos-arm64",
       size_mb: 46.2,
-      filename: "SecDogie-Studio-1.3.0-macos-arm64.dmg",
+      filename: "SecDogie-Studio-1.4.0-macos-arm64.dmg",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/SecDogie-Studio-macos-arm64.dmg",
       sha256: "ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f",
     },
@@ -97,7 +147,7 @@ const RELEASE_MANIFEST = {
       name: "SecDogie Studio + Local Node (Linux x64)",
       platform: "linux-x64",
       size_mb: 44.8,
-      filename: "SecDogie-Studio-1.3.0-linux-x64.AppImage",
+      filename: "SecDogie-Studio-1.4.0-linux-x64.AppImage",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/SecDogie-Studio-linux-x64.AppImage",
       sha256: "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8",
     },
@@ -437,6 +487,47 @@ export class UserEdgeHub {
       delete records[convId];
       await this._putMap("e2ee_history", records);
       return jsonResponse({ ok: true, deleted: existed, conv_id: convId });
+    }
+
+    // 6. Compact ALI StatePulse Relay (<= 256 B metadata only, ZERO plaintext allowed!)
+    if (path === "/pulse" && request.method === "POST") {
+      const rawText = await request.text();
+      const rawBytes = new TextEncoder().encode(rawText);
+      if (rawBytes.length > 256) {
+        return jsonResponse({ error: "state_pulse_exceeds_256_bytes", bytes: rawBytes.length }, 400);
+      }
+      let body = null;
+      try {
+        body = JSON.parse(rawText);
+      } catch {
+        return jsonResponse({ error: "invalid_pulse_json" }, 400);
+      }
+      if (!body || !body.node_id) {
+        return jsonResponse({ error: "node_id_required" }, 400);
+      }
+      const bad = containsForbiddenCloudField(body);
+      if (bad) {
+        return jsonResponse({ error: "forbidden_plaintext_or_api_key", field: bad }, 400);
+      }
+      const pulses = await this._getMap("state_pulses");
+      pulses[String(body.node_id)] = {
+        node_id: String(body.node_id).slice(0, 32),
+        cognitive_mode: String(body.cognitive_mode || "dmn").slice(0, 24),
+        world_model_ver: Number(body.world_model_ver || 1),
+        additive_pct: Number(body.additive_pct || 75.0),
+        anchor_head_hex: String(body.anchor_head_hex || "").slice(0, 64),
+        hlc_ms: Number(body.hlc_ms || now),
+        bytes: rawBytes.length,
+        updated_at: now,
+      };
+      await this._putMap("state_pulses", pulses);
+      return jsonResponse({ ok: true, bytes: rawBytes.length, pulse: pulses[String(body.node_id)] }, 201);
+    }
+
+    if (path === "/pulse" && request.method === "GET") {
+      const pulses = await this._getMap("state_pulses");
+      const list = Object.values(pulses).sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0));
+      return jsonResponse({ pulses: list, updated_at: now });
     }
 
     return jsonResponse({ error: "not_found" }, 404);

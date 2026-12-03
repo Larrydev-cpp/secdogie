@@ -238,6 +238,9 @@ def iter_jsonl_file(path: str | Path) -> Iterator[dict[str, Any]]:
                 yield json.loads(s)
 
 
+DEFAULT_MAX_POETICS_RATIO: float = 0.05
+
+
 @dataclass(frozen=True)
 class ETLReport:
     total_seen: int
@@ -247,6 +250,8 @@ class ETLReport:
     output_jsonl: str
     manifest_path: str
     sha256: str
+    poetics_ratio: float = 0.0
+    poetics_capped: int = 0
 
 
 def run_high_density_etl(
@@ -256,20 +261,23 @@ def run_high_density_etl(
     repo_roots: Iterable[str | Path] = (),
     include_seeds: bool = True,
     min_density: float = 0.45,
+    max_poetics_ratio: float = DEFAULT_MAX_POETICS_RATIO,
+    enforce_poetics_cap: bool | None = None,
 ) -> ETLReport:
-    """Run the full offline high-density corpus ETL through ``CorpusGate`` and write manifest."""
-    gate = CorpusGate(min_density=min_density)
+    """Run the full offline high-density corpus ETL through ``CorpusGate`` and write manifest.
+
+    Enforces the Stage-3 pure-principle ratio cap (default ``max_poetics_ratio=0.05``, i.e.
+    ``CAT_DENSE_APHORISM`` <= 5% of total admitted corpus) automatically on production-scale
+    batches (``>= 20`` non-poetics entries) or whenever ``enforce_poetics_cap=True``.
+    """
+    staging = CorpusGate(min_density=min_density)
     seen = 0
-    admitted = 0
     rejected = 0
 
     if include_seeds:
         for entry in SEED_HIGH_DENSITY_CORPUS:
             seen += 1
-            v = gate.admit(entry)
-            if v.accepted:
-                admitted += 1
-            else:
+            if not staging.admit(entry).accepted:
                 rejected += 1
 
     for src_id, stream in (source_streams or {}).items():
@@ -279,21 +287,35 @@ def run_high_density_etl(
             if entry is None:
                 rejected += 1
                 continue
-            v = gate.admit(entry)
-            if v.accepted:
-                admitted += 1
-            else:
+            if not staging.admit(entry).accepted:
                 rejected += 1
 
     for repo in repo_roots:
         for entry in extract_repo_quadruples(repo):
             seen += 1
-            v = gate.admit(entry)
-            if v.accepted:
-                admitted += 1
-            else:
+            if not staging.admit(entry).accepted:
                 rejected += 1
 
+    # Order-independent <= 5% Poetics/Aphorisms cap so classical poetry acts purely as
+    # conceptual compression rather than diluting code/math/first-principles reasoning.
+    non_poetics = [e for e in staging.entries if e.category != CAT_DENSE_APHORISM]
+    poetics = [e for e in staging.entries if e.category == CAT_DENSE_APHORISM]
+
+    clamped_ratio = max(0.0, min(0.99, float(max_poetics_ratio)))
+    should_cap = enforce_poetics_cap if enforce_poetics_cap is not None else (len(non_poetics) >= 20)
+    poetics_capped = 0
+    if should_cap and poetics:
+        max_allowed = int((len(non_poetics) * clamped_ratio) / max(1e-9, 1.0 - clamped_ratio))
+        if len(poetics) > max_allowed:
+            poetics_capped = len(poetics) - max_allowed
+            poetics = poetics[:max_allowed]
+            rejected += poetics_capped
+
+    gate = CorpusGate(min_density=min_density)
+    for entry in non_poetics + poetics:
+        gate.admit(entry)
+
+    admitted = len(gate.entries)
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     jsonl_path = out_dir / "high_density_corpus.jsonl"
@@ -303,6 +325,7 @@ def run_high_density_etl(
     by_cat: dict[str, int] = {}
     for e in gate.entries:
         by_cat[e.category] = by_cat.get(e.category, 0) + 1
+    poetics_ratio = round(by_cat.get(CAT_DENSE_APHORISM, 0) / max(1, admitted), 4)
 
     manifest_path = out_dir / "corpus_manifest.json"
     manifest = {
@@ -310,6 +333,9 @@ def run_high_density_etl(
         "admitted": admitted,
         "rejected": rejected,
         "by_category": by_cat,
+        "poetics_ratio": poetics_ratio,
+        "poetics_capped": poetics_capped,
+        "max_poetics_ratio": clamped_ratio,
         "output_jsonl": str(jsonl_path.name),
         "sha256": digest,
         "datasets_supported": sorted(DATASET_REGISTRY.keys()),
@@ -323,11 +349,14 @@ def run_high_density_etl(
         output_jsonl=str(jsonl_path),
         manifest_path=str(manifest_path),
         sha256=digest,
+        poetics_ratio=poetics_ratio,
+        poetics_capped=poetics_capped,
     )
 
 
 __all__ = [
     "DATASET_REGISTRY",
+    "DEFAULT_MAX_POETICS_RATIO",
     "DatasetSpec",
     "ETLReport",
     "extract_repo_quadruples",

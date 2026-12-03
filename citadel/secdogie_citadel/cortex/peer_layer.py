@@ -760,6 +760,140 @@ class PeerTernaryLayer:
         return loss, route.expert_ids
 
 
+@dataclass(frozen=True)
+class RecurrentStepTrace:
+    """Telemetry for one recurrent cortical settling cycle."""
+
+    step: int
+    routed_experts: tuple[int, ...]
+    state_delta: float
+    firing_fraction: float
+
+
+@dataclass(frozen=True)
+class RecurrentCorticalResult:
+    """Outcome of multi-step recurrent thinking across the 100K+ PEER cortical loop."""
+
+    state: np.ndarray
+    steps_taken: int
+    converged: bool
+    final_delta: float
+    mean_firing_fraction: float
+    elapsed_ms: float
+    trace: tuple[RecurrentStepTrace, ...]
+
+
+class RecurrentPeerCortex:
+    """100K+ Sparse Recurrent Cortical Loop over ``PeerTernaryLayer``.
+
+    Implements Stage 2's core insight: circuit complexity and cross-timestep recurrent
+    convergence beat brute-force single-pass width on consumer hardware. Each micro-cycle
+    activates only Top-k (~0.001%–2%) ternary micro-experts via Product Key O(sqrt(N))
+    routing, blends feedback with the sensory drive, and settles into a stable attractor.
+    """
+
+    def __init__(
+        self,
+        *,
+        dim: int = 64,
+        key_count: int = 512,  # 512^2 = 262,144 micro-experts (>= 100,000+) by default!
+        top_k: int = 8,
+        world_model_ver: int = 1,
+        seed: int = 202604,
+        store: PowerInferExpertStore | None = None,
+    ) -> None:
+        if key_count * key_count < 1024:
+            raise ValueError("key_count^2 must be >= 1024 micro-experts")
+        self.dim = int(dim)
+        self.world_model_ver = int(world_model_ver)
+        self.peer = PeerTernaryLayer(
+            in_dim=self.dim,
+            out_dim=self.dim,
+            num_subkeys=key_count,
+            top_k=top_k,
+            seed=seed,
+            store=store,
+        )
+        # Sparse ternary lateral recurrence gate {-1, 0, +1} (multiplication-free)
+        rng = np.random.default_rng(seed + 911)
+        raw_rec = rng.standard_normal((self.dim, self.dim)).astype(np.float32)
+        self._w_rec, self._rec_scale = quantize_ternary_absmean(raw_rec)
+        # Keep lateral connectivity ~15% sparse for biological stability
+        mask = rng.random((self.dim, self.dim)) < 0.15
+        self._w_rec = np.where(mask, self._w_rec, np.int8(0))
+
+    @property
+    def total_experts(self) -> int:
+        return self.peer.total_experts
+
+    def _lateral_feedback(self, h: np.ndarray) -> np.ndarray:
+        """Multiplication-free sparse lateral recurrent projection."""
+        pos = (self._w_rec == 1).astype(np.float32) @ h
+        neg = (self._w_rec == -1).astype(np.float32) @ h
+        return (pos - neg) * (self._rec_scale / max(1.0, np.sqrt(self.dim)))
+
+    @staticmethod
+    def _normalize(vec: np.ndarray) -> np.ndarray:
+        n = float(np.linalg.norm(vec))
+        return (vec / n).astype(np.float32) if n > 1e-6 else np.zeros_like(vec, dtype=np.float32)
+
+    def think_recurrent(
+        self,
+        sensory_input: np.ndarray,
+        *,
+        initial_state: np.ndarray | None = None,
+        max_steps: int = 6,
+        tol: float = 0.02,
+        alpha: float = 0.62,
+        sensory_gain: float = 0.28,
+    ) -> RecurrentCorticalResult:
+        """Run iterative recurrent cortical settling with early stop upon attractor convergence."""
+        t0 = time.perf_counter()
+        x = self._normalize(np.asarray(sensory_input, dtype=np.float32).ravel()[: self.dim])
+        if x.size < self.dim:
+            x = np.pad(x, (0, self.dim - x.size))
+        h = self._normalize(initial_state) if initial_state is not None else x.copy()
+
+        traces: list[RecurrentStepTrace] = []
+        converged = False
+        delta = 1.0
+        steps = max(1, int(max_steps))
+
+        for step in range(steps):
+            # Combine recurrent state + sensory input for Product Key query
+            query = self._normalize((1.0 - sensory_gain) * h + sensory_gain * x)
+            peer_out, route = self.peer.forward(query)
+            lateral = self._lateral_feedback(h)
+            proposal = self._normalize(peer_out + 0.35 * lateral + sensory_gain * x)
+            h_next = self._normalize(alpha * h + (1.0 - alpha) * proposal)
+            delta = float(np.linalg.norm(h_next - h))
+            firing_frac = len(route.expert_ids) / float(self.total_experts)
+            traces.append(
+                RecurrentStepTrace(
+                    step=step,
+                    routed_experts=route.expert_ids,
+                    state_delta=round(delta, 6),
+                    firing_fraction=firing_frac,
+                )
+            )
+            h = h_next
+            if step >= 1 and delta < tol:
+                converged = True
+                break
+
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        mean_fire = sum(t.firing_fraction for t in traces) / max(1, len(traces))
+        return RecurrentCorticalResult(
+            state=h,
+            steps_taken=len(traces),
+            converged=converged,
+            final_delta=round(delta, 6),
+            mean_firing_fraction=mean_fire,
+            elapsed_ms=round(elapsed_ms, 3),
+            trace=tuple(traces),
+        )
+
+
 __all__ = [
     "KANERVA_ACTIVE_BITS",
     "KANERVA_DIM",
@@ -768,6 +902,9 @@ __all__ = [
     "PeerRouteDecision",
     "PeerTernaryLayer",
     "PowerInferExpertStore",
+    "RecurrentCorticalResult",
+    "RecurrentPeerCortex",
+    "RecurrentStepTrace",
     "SparseCoordHit",
     "SparseKanervaCoordStore",
     "decode_delta_varint",

@@ -712,3 +712,209 @@ export async function decryptJsonE2EE(key, envelope) {
   const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
   return JSON.parse(new TextDecoder().decode(plain));
 }
+
+// ---------------------------------------------------------------------------
+// 4. ALI Stage 1/2 Wire Parity: 30-Byte HippocampalAnchor, Additive Topology,
+//    Compact <= 256B StatePulse, and Silent-by-Default UtteranceGate
+// ---------------------------------------------------------------------------
+
+export const ANCHOR_BYTES = 30;
+export const STATE_PULSE_MAX_BYTES = 256;
+
+/**
+ * CRC-16-CCITT (poly 0x1021, init 0xFFFF) — bit-exact parity with
+ * citadel/secdogie_citadel/cortex/hippocampal_anchor.py and ios/SecDogieLife/HippocampalAnchor30B.swift.
+ */
+export function crc16CCITT(bytes) {
+  let crc = 0xffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc ^= bytes[i] << 8;
+    for (let bit = 0; bit < 8; bit++) {
+      if (crc & 0x8000) {
+        crc = ((crc << 1) ^ 0x1021) & 0xffff;
+      } else {
+        crc = (crc << 1) & 0xffff;
+      }
+    }
+  }
+  return crc;
+}
+
+/**
+ * Pack one 30-byte HippocampalAnchor:
+ *   [0..1]   uint16 LE  header_flags
+ *   [2..17]  16 bytes   rvq_coord_16k (8 x 2-stage Product-RVQ subspace codes)
+ *   [18..23] 6 bytes    causal_epoch (48-bit HLC big-endian: 40b ms + 8b logical counter)
+ *   [24..27] uint32 LE  world_model_ver (packed as 2 x uint16 LE matching Python <H16s6sHHH)
+ *   [28..29] uint16 LE  crc16_integrity (CRC-16-CCITT over bytes 0..27)
+ */
+export function packAnchor30B({
+  flags = 0x0001,
+  rvq16 = null,
+  hlcMs = Date.now(),
+  hlcCounter = 0,
+  worldModelVer = 1,
+} = {}) {
+  const buf = new Uint8Array(ANCHOR_BYTES);
+  const view = new DataView(buf.buffer);
+  view.setUint16(0, flags & 0xffff, true);
+
+  if (rvq16 instanceof Uint8Array && rvq16.length === 16) {
+    buf.set(rvq16, 2);
+  } else {
+    // Deterministic 16-byte Product-RVQ sketch derived from HLC + version when caller omits raw codes
+    let s = ((hlcMs & 0xffffffff) ^ ((worldModelVer * 2654435761) >>> 0)) >>> 0;
+    for (let i = 0; i < 16; i++) {
+      s = (Math.imul(s ^ (s >>> 15), 2246822519) + 3266489917 + i) >>> 0;
+      buf[2 + i] = (s >>> 24) & 0xff;
+    }
+  }
+
+  // 48-bit HLC (40-bit ms + 8-bit logical counter), big-endian across bytes 18..23
+  const msBig = BigInt(Math.max(0, Math.floor(hlcMs))) & ((1n << 40n) - 1n);
+  const hlc48 = (msBig << 8n) | BigInt(hlcCounter & 0xff);
+  for (let i = 5; i >= 0; i--) {
+    buf[18 + i] = Number((hlc48 >> BigInt((5 - i) * 8)) & 0xffn);
+  }
+
+  // world_model_ver as lo16 + hi16 (little-endian uint32)
+  const ver = worldModelVer >>> 0;
+  view.setUint16(24, ver & 0xffff, true);
+  view.setUint16(26, (ver >>> 16) & 0xffff, true);
+
+  const crc = crc16CCITT(buf.subarray(0, 28));
+  view.setUint16(28, crc, true);
+  return buf;
+}
+
+export function unpackAnchor30B(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length !== ANCHOR_BYTES) {
+    throw new Error(`Expected exactly ${ANCHOR_BYTES} bytes for HippocampalAnchor`);
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const expected = crc16CCITT(bytes.subarray(0, 28));
+  const stored = view.getUint16(28, true);
+  if (expected !== stored) {
+    throw new Error(`HippocampalAnchor CRC-16 mismatch: expected 0x${expected.toString(16)}, got 0x${stored.toString(16)}`);
+  }
+  let hlc48 = 0n;
+  for (let i = 0; i < 6; i++) {
+    hlc48 = (hlc48 << 8n) | BigInt(bytes[18 + i]);
+  }
+  const flags = view.getUint16(0, true);
+  const lo = view.getUint16(24, true);
+  const hi = view.getUint16(26, true);
+  return {
+    flags,
+    rvq16: bytes.slice(2, 18),
+    hlcMs: Number(hlc48 >> 8n),
+    hlcCounter: Number(hlc48 & 0xffn),
+    worldModelVer: ((hi << 16) | lo) >>> 0,
+    crc16: stored,
+    byteLength: ANCHOR_BYTES,
+  };
+}
+
+/**
+ * Non-linear super-additive multi-node capability curve mirroring life/secdogie_life/pulse.py
+ * and the founder's vision sketch (Node 1 ~75% -> +Node 2 ~76% -> +Node 3 ~84% -> +Node 4 offline ~93%).
+ * Adding nodes NEVER splits 100% evenly; it compounds reasoning depth, VTE width, and memory capacity.
+ */
+export function computeAdditiveTopology(nodes = []) {
+  const milestones = [75.0, 76.0, 84.0, 93.0];
+  let cumulative = 0.0;
+  let contributingCount = 0;
+  const breakdown = [];
+
+  for (const node of nodes) {
+    const active = node.online !== false || node.offlineAutonomous === true;
+    let delta = 0.0;
+    if (active) {
+      if (contributingCount < milestones.length) {
+        const target = milestones[contributingCount];
+        delta = contributingCount === 0 ? target : Number((target - cumulative).toFixed(1));
+        cumulative = target;
+      } else {
+        const headroom = Math.max(0.0, 99.4 - cumulative);
+        delta = Number((headroom * 0.48).toFixed(1));
+        cumulative = Number((cumulative + delta).toFixed(1));
+      }
+      contributingCount++;
+    }
+    breakdown.push({
+      node_id: node.node_id,
+      label: node.label,
+      active,
+      offlineAutonomous: Boolean(node.offlineAutonomous),
+      cumulativePct: Number(cumulative.toFixed(1)),
+      deltaPct: Number(delta.toFixed(1)),
+    });
+  }
+
+  return {
+    contributingCount,
+    totalNodes: nodes.length,
+    effectivePct: Number(cumulative.toFixed(1)),
+    vteBranchWidth: Math.max(1, contributingCount * 2),
+    memoryCapacityAnchors: Math.max(1, contributingCount) * 250_000,
+    breakdown,
+  };
+}
+
+/**
+ * Silent-by-Default UtteranceGate mirroring life/secdogie_life/utterance_gate.py.
+ * ALI speaks ONLY on: (1) human_call, (2) risk_threshold >= 0.72, or (3) verified_milestone.
+ */
+export function evaluateUtteranceGate({
+  trigger = "idle",
+  cognitiveMode = "dmn",
+  riskScore = 0.0,
+  milestoneVerified = false,
+  text = "",
+} = {}) {
+  if (trigger === "human_call" && (text || "").trim().length > 0) {
+    return { speak: true, trigger: "human_call", reason: "Explicit human summon" };
+  }
+  if (trigger === "risk_threshold" && Number(riskScore) >= 0.72) {
+    return { speak: true, trigger: "risk_threshold", reason: `Risk ${Number(riskScore).toFixed(2)} >= 0.72` };
+  }
+  if (trigger === "verified_milestone" && milestoneVerified === true) {
+    return { speak: true, trigger: "verified_milestone", reason: "Verified pytest / CRC-16 milestone" };
+  }
+  return {
+    speak: false,
+    trigger: "silent",
+    reason: `Silent-by-Default in ${cognitiveMode} mode (zero unsolicited chatter)`,
+  };
+}
+
+export function buildStatePulsePreview({
+  nodeId = "macbook-hub",
+  cognitiveMode = "dmn",
+  worldModelVer = 1,
+  additivePct = 93.0,
+  anchorCount = 14,
+  hlcMs = Date.now(),
+} = {}) {
+  const anchor = packAnchor30B({ hlcMs, worldModelVer, flags: cognitiveMode === "synthetic_sleep" ? 0x0003 : 0x0001 });
+  const headHex = Array.from(anchor.subarray(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+  const payload = {
+    v: 1,
+    n: String(nodeId).slice(0, 24),
+    m: cognitiveMode,
+    wm: worldModelVer,
+    cap: Number(additivePct.toFixed(1)),
+    anc: anchorCount,
+    head: headHex,
+    hlc: Math.floor(hlcMs),
+  };
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
+  return {
+    payload,
+    byteLength: jsonBytes.length,
+    withinBudget: jsonBytes.length <= STATE_PULSE_MAX_BYTES,
+    anchor30B: anchor,
+    anchorHex: Array.from(anchor, (b) => b.toString(16).padStart(2, "0")).join(""),
+  };
+}
+

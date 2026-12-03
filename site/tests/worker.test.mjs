@@ -304,3 +304,101 @@ test("Regression: 'hi' never hits Higgsfield and '你有病吗' never falls into
   assert.ok(fuzzyTurn.reply.includes("确认后"));
   assert.ok(!fuzzyTurn.reply.includes("我已经在本机记下了"));
 });
+
+test("ALI Stage 1/2: 30B HippocampalAnchor CRC-16 parity, super-additive topology, Silent-by-Default gate, <=256B StatePulse & TestFlight manifest", async () => {
+  const {
+    ANCHOR_BYTES,
+    buildStatePulsePreview,
+    computeAdditiveTopology,
+    crc16CCITT,
+    evaluateUtteranceGate,
+    packAnchor30B,
+    unpackAnchor30B,
+  } = await import("../coral-engine.js");
+
+  // 1. Exact 30-byte HippocampalAnchor with CRC-16-CCITT parity & tamper fail-closed
+  assert.equal(crc16CCITT(new TextEncoder().encode("123456789")), 0x29b1);
+  const packed = packAnchor30B({ flags: 0x0003, hlcMs: 1796216102648, hlcCounter: 7, worldModelVer: 42 });
+  assert.equal(packed.length, ANCHOR_BYTES);
+  assert.equal(packed.length, 30);
+  const unpacked = unpackAnchor30B(packed);
+  assert.equal(unpacked.flags, 0x0003);
+  assert.equal(unpacked.hlcCounter, 7);
+  assert.equal(unpacked.worldModelVer, 42);
+
+  const tampered = new Uint8Array(packed);
+  tampered[5] ^= 0x01;
+  assert.throws(() => unpackAnchor30B(tampered), /CRC-16 mismatch/);
+
+  // 2. Super-additive multi-node curve matches founder sketch (75% -> 76% -> 84% -> 93% -> 96%+)
+  const fourNodes = [
+    { node_id: "n1", label: "Node 1", online: true },
+    { node_id: "n2", label: "Node 2", online: true },
+    { node_id: "n3", label: "Node 3", online: true },
+    { node_id: "n4", label: "Node 4", online: false, offlineAutonomous: true },
+  ];
+  assert.equal(computeAdditiveTopology(fourNodes.slice(0, 1)).effectivePct, 75.0);
+  assert.equal(computeAdditiveTopology(fourNodes.slice(0, 2)).effectivePct, 76.0);
+  assert.equal(computeAdditiveTopology(fourNodes.slice(0, 3)).effectivePct, 84.0);
+  const t4 = computeAdditiveTopology(fourNodes);
+  assert.equal(t4.effectivePct, 93.0);
+  const t5 = computeAdditiveTopology([...fourNodes, { node_id: "n5", label: "Node 5", online: true }]);
+  assert.ok(t5.effectivePct > 95.0 && t5.effectivePct < 99.5);
+
+  // 3. Silent-by-Default UtteranceGate
+  assert.equal(evaluateUtteranceGate({ trigger: "idle", cognitiveMode: "dmn" }).speak, false);
+  assert.equal(evaluateUtteranceGate({ trigger: "idle", cognitiveMode: "synthetic_sleep" }).speak, false);
+  assert.equal(evaluateUtteranceGate({ trigger: "risk_threshold", riskScore: 0.4 }).speak, false);
+  assert.equal(evaluateUtteranceGate({ trigger: "risk_threshold", riskScore: 0.85 }).speak, true);
+  assert.equal(evaluateUtteranceGate({ trigger: "verified_milestone", milestoneVerified: true }).speak, true);
+  assert.equal(evaluateUtteranceGate({ trigger: "human_call", text: "status?" }).speak, true);
+
+  // 4. Compact <=256B StatePulse preview & Durable Object /pulse guard
+  const preview = buildStatePulsePreview({ nodeId: "macbook-hub", cognitiveMode: "dmn", worldModelVer: 4, additivePct: 93.0 });
+  assert.equal(preview.withinBudget, true);
+  assert.ok(preview.byteLength <= 256);
+
+  const hub = makeMockHub();
+  const env = makeMockEnv(hub);
+  const okPulse = await hub.fetch(
+    new Request("https://hub.internal/pulse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        node_id: "macbook-hub",
+        cognitive_mode: "synthetic_sleep",
+        world_model_ver: 4,
+        additive_pct: 93.0,
+        anchor_head_hex: preview.anchorHex.slice(0, 16),
+      }),
+    }),
+  );
+  assert.equal(okPulse.status, 201);
+
+  const bigPulse = await hub.fetch(
+    new Request("https://hub.internal/pulse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ node_id: "macbook-hub", anchor_head_hex: "a".repeat(260) }),
+    }),
+  );
+  assert.equal(bigPulse.status, 400);
+
+  const plainPulse = await hub.fetch(
+    new Request("https://hub.internal/pulse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ node_id: "macbook-hub", plaintext: "never allowed" }),
+    }),
+  );
+  assert.equal(plainPulse.status, 400);
+
+  // 5. Downloads manifest includes secdogie-life 24/7 daemons and iOS TestFlight companion
+  const dlResp = await worker.fetch(new Request("https://secdogie.com/api/downloads"), env);
+  const dl = await dlResp.json();
+  assert.ok(Array.isArray(dl.life_daemons));
+  assert.ok(dl.life_daemons.some((m) => m.id === "ios-testflight"));
+  assert.ok(dl.life_daemons.some((m) => m.id === "secdogie-life-macos"));
+  assert.ok(dl.life_daemons.every((m) => typeof m.sha256 === "string" && m.sha256.length === 64));
+});
+

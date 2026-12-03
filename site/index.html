@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SecDogie — A quiet mind on your own devices</title>
-  <meta name="description" content="SecDogie — A local-first quiet companion across your own devices." />
+  <title>SecDogie — Artificial Life Intelligence across your own devices</title>
+  <meta name="description" content="SecDogie — A 24/7 local-first Artificial Life Intelligence living across your own devices with zero cloud plaintext." />
   <link rel="icon" type="image/svg+xml" href="./assets/coral-icon.svg" />
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -89,7 +89,6 @@
             <circle cx="136" cy="138" r="88" fill="url(#auraPeach)" filter="url(#auraBlur)" />
             <circle cx="102" cy="122" r="78" fill="url(#auraMist)" filter="url(#auraBlur)" />
             <circle cx="144" cy="108" r="62" fill="url(#auraGold)" filter="url(#auraBlur)" />
-            <!-- Subtle luminous coral seal emerging gently from the backlit watercolor mist -->
             <g fill="none" stroke="url(#auraCoral)" stroke-linecap="round" stroke-linejoin="round" opacity="0.93">
               <path d="M 84 184 Q 126 142 166 76" stroke-width="6.4" />
               <path d="M 110 156 C 107 137, 98 121, 84 110" stroke-width="4.5" />
@@ -101,7 +100,7 @@
           </svg>
         </div>
 
-        <!-- Ultra-Minimalist Ink-Line Entry (No filled buttons, no tech jargon) -->
+        <!-- Ultra-Minimalist Ink-Line Entry -->
         <div class="spread-actions">
           <button id="btnSandbox" class="ink-primary-btn" type="button">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -131,11 +130,10 @@
         </div>
       </div>
 
-      <!-- Right Page: Sharp Luminous Gouache Garden Illustration + Hand-Torn Paper Edge -->
+      <!-- Right Page: Crisp Gouache Botanical Art + Hand-Torn Deckled Paper Edge -->
       <div class="spread-right">
         <img class="spread-artwork" src="./assets/garden-oil.jpg" alt="Impressionist watercolor garden flowers with sunlit prism glow" />
 
-        <!-- Vertical Organic Fibrous Hand-Torn Deckled Watercolor Paper Edge (Desktop) -->
         <svg class="deckle-vertical" viewBox="0 0 20 640" preserveAspectRatio="none" aria-hidden="true">
           <path
             fill="rgba(255,255,255,0.42)"
@@ -147,7 +145,6 @@
           />
         </svg>
 
-        <!-- Horizontal Organic Fibrous Hand-Torn Deckled Paper Edge (Mobile) -->
         <svg class="deckle-horizontal" viewBox="0 0 640 18" preserveAspectRatio="none" aria-hidden="true">
           <path
             fill="rgba(255,255,255,0.45)"
@@ -162,7 +159,7 @@
     </main>
   </section>
 
-  <!-- STEP 2 OPTIONAL LOCAL API KEY SHEET (Gallery Stationery Aesthetic) -->
+  <!-- STEP 2 OPTIONAL LOCAL API KEY SHEET -->
   <div id="step2Modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="step2Title">
     <div class="modal-sheet">
       <h2 id="step2Title" data-i18n="step2Title"></h2>
@@ -190,7 +187,7 @@
     </div>
   </div>
 
-  <!-- VIEW 2: Quiet Notebook Workspace -->
+  <!-- VIEW 2: ALI Pulse & Additive Multi-Node Canvas (ZERO Chatbot Box!) -->
   <div id="workspaceShell" class="notebook-shell hidden">
     <header class="nb-header">
       <button id="btnSignOut" class="nb-brand" type="button" title="SecDogie">
@@ -198,15 +195,14 @@
         <span class="nb-brand-name">SecDogie</span>
       </button>
 
-      <nav class="nb-tabs" aria-label="Workspace">
-        <button class="nb-tab active" data-zone="chat" data-i18n="navChat"></button>
-        <button class="nb-tab" data-zone="nodes" data-i18n="navNodes"></button>
-        <button class="nb-tab" data-zone="history" data-i18n="navHistory"></button>
+      <nav class="nb-tabs" aria-label="ALI Control Plane">
+        <button class="nb-tab active" data-zone="pulse" data-i18n="navPulse"></button>
+        <button class="nb-tab" data-zone="sync" data-i18n="navSync"></button>
         <button class="nb-tab" data-zone="downloads" data-i18n="navDownloads"></button>
       </nav>
 
       <div class="nb-right">
-        <button id="btnWaterRefresh" class="icon-quiet-btn" type="button" aria-label="Refresh">
+        <button id="btnWaterRefresh" class="icon-quiet-btn" type="button" aria-label="Sync">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 3.5 C12 3.5 6.5 10.2 6.5 14.5 A5.5 5.5 0 0 0 17.5 14.5 C 17.5 10.2 12 3.5 12 3.5 Z" />
           </svg>
@@ -229,59 +225,128 @@
     </header>
 
     <main class="nb-main">
-      <!-- ZONE 1: Quiet Blank Paper Dialogue (No welcome dump, no chips, no exposed debug sidebar) -->
-      <section id="zone-chat" class="zone-panel">
-        <div id="emptyState" class="notebook-empty">
-          <img class="notebook-empty-mark" src="./assets/coral-icon.svg" alt="" />
-          <p data-i18n="emptyWhisper"></p>
-        </div>
-        <div id="chatStream" class="notebook-stream"></div>
-
-        <div class="composer-dock">
-          <form id="chatForm" class="composer-pill">
-            <input id="chatInput" type="text" autocomplete="off" />
-            <button class="send-circle-btn" type="submit" aria-label="Send">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 19V5M6 11l6-6 6 6" />
-              </svg>
-            </button>
-          </form>
-        </div>
-      </section>
-
-      <!-- ZONE 2: Owned Nodes (Quiet Paper List) -->
-      <section id="zone-nodes" class="zone-panel hidden">
+      <!-- TAB 1: Living Stream-of-Computation Pulse + Super-Additive Multi-Node Topology + Silent Utterance Journal -->
+      <section id="zone-pulse" class="zone-panel">
         <div class="editorial-head">
           <div>
-            <h2 data-i18n="nodesTitle"></h2>
-            <p data-i18n="nodesSub"></p>
+            <h2 data-i18n="pulseTitle"></h2>
+            <p data-i18n="pulseSubtitle"></p>
           </div>
           <div class="editorial-actions">
-            <button id="btnSimDrop" class="ink-text-link" type="button" data-i18n="btnSimDrop"></button>
+            <button id="btnCycleMode" class="ink-text-link" type="button" data-i18n="btnCycleMode"></button>
             <span class="ink-dot">·</span>
-            <button id="btnPairDevice" class="ink-text-link" type="button" data-i18n="btnPairDevice"></button>
+            <button id="btnSleepNow" class="ink-text-link" type="button" data-i18n="btnSleepNow"></button>
           </div>
         </div>
-        <div id="nodeGrid" class="paper-list"></div>
-        <div class="layer-flow">
-          <div class="layer-flow-label" data-i18n="modeBTitle"></div>
-          <div id="pipelineStrip" class="layer-strip"></div>
+
+        <!-- Living Pulse State Strip -->
+        <div class="pulse-ribbon">
+          <div class="pulse-state-left">
+            <span id="pulseOrb" class="pulse-orb mode-dmn" aria-hidden="true"></span>
+            <div>
+              <div id="pulseModeLabel" class="pulse-mode-title"></div>
+              <div id="pulseModeDesc" class="pulse-mode-desc"></div>
+            </div>
+          </div>
+          <div id="pulseClockMeta" class="paper-row-mono" style="margin-top:0;text-align:right;"></div>
+        </div>
+
+        <!-- Super-Additive Multi-Node Topology Canvas (Faithful to Founder Sketch) -->
+        <div class="topology-section">
+          <div class="topology-head">
+            <div>
+              <h3 class="editorial-subhead" data-i18n="topologyTitle"></h3>
+              <p class="paper-row-meta" data-i18n="topologySub"></p>
+            </div>
+            <div class="editorial-actions">
+              <button id="btnAddNode" class="ink-text-link" type="button" data-i18n="btnAddNode"></button>
+              <span class="ink-dot">·</span>
+              <button id="btnToggleOffline" class="ink-text-link" type="button" data-i18n="btnToggleOffline"></button>
+            </div>
+          </div>
+
+          <div class="topology-paper-card">
+            <svg id="topologySvg" class="topology-svg" viewBox="0 0 760 228" role="img" aria-label="Super-additive multi-node topology"></svg>
+          </div>
+
+          <!-- Four Quiet Hairline Metrics -->
+          <div class="ali-metrics-row">
+            <div class="ali-metric">
+              <span class="ali-metric-label" data-i18n="metricAdditive"></span>
+              <strong id="metricAdditiveVal" class="ali-metric-val">93.0%</strong>
+            </div>
+            <div class="ali-metric">
+              <span class="ali-metric-label" data-i18n="metricBranches"></span>
+              <strong id="metricBranchesVal" class="ali-metric-val">8</strong>
+            </div>
+            <div class="ali-metric">
+              <span class="ali-metric-label" data-i18n="metricMemory"></span>
+              <strong id="metricMemoryVal" class="ali-metric-val">1.0M · 30MB</strong>
+            </div>
+            <div class="ali-metric">
+              <span class="ali-metric-label" data-i18n="metricWorldVer"></span>
+              <strong id="metricWorldVerVal" class="ali-metric-val">v3</strong>
+            </div>
+          </div>
+
+          <!-- Owned Device Roster + Optional Guest Browser Compute Switch -->
+          <div id="nodeGrid" class="paper-list"></div>
+
+          <div class="guest-compute-row">
+            <span class="paper-row-meta" data-i18n="guestComputeLabel"></span>
+            <button id="btnGuestCompute" class="ink-text-link" type="button"></button>
+          </div>
+        </div>
+
+        <!-- Silent-by-Default Threshold Utterance Journal + Optional Quiet Summon (NOT a chatbox!) -->
+        <div class="utterance-section">
+          <div class="topology-head">
+            <div>
+              <h3 class="editorial-subhead" data-i18n="utteranceTitle"></h3>
+              <p class="paper-row-meta" data-i18n="utteranceSub"></p>
+            </div>
+            <button id="btnSummonToggle" class="ink-primary-inline" type="button" data-i18n="btnSummonToggle"></button>
+          </div>
+
+          <!-- Quiet Collapsible Summon Line (Hidden by default so page is NOT a chatbox) -->
+          <form id="summonForm" class="summon-bar hidden">
+            <input id="chatInput" class="line-input" type="text" autocomplete="off" />
+            <button class="modal-save-btn" type="submit" data-i18n="summonSend"></button>
+          </form>
+
+          <div id="utteranceJournal" class="paper-list"></div>
         </div>
       </section>
 
-      <!-- ZONE 3: E2EE Encrypted Archive -->
-      <section id="zone-history" class="zone-panel hidden">
+      <!-- TAB 2: Zero-Plaintext Signaling & 30-Byte HippocampalAnchor Sync -->
+      <section id="zone-sync" class="zone-panel hidden">
         <div class="editorial-head">
           <div>
-            <h2 data-i18n="historyTitle"></h2>
-            <p data-i18n="historySub"></p>
+            <h2 data-i18n="syncTitle"></h2>
+            <p data-i18n="syncSub"></p>
           </div>
+          <div class="editorial-actions">
+            <button id="btnMintAnchor" class="ink-text-link" type="button" data-i18n="btnMintAnchor"></button>
+            <span class="ink-dot">·</span>
+            <button id="btnMergeOffline" class="ink-text-link" type="button" data-i18n="btnMergeOffline"></button>
+          </div>
+        </div>
+
+        <div class="sub-heading" data-i18n="pulsePacketHeading"></div>
+        <div id="pulsePacketCard" class="wire-card"></div>
+
+        <div class="sub-heading" data-i18n="anchorHeading"></div>
+        <div id="anchor30BCard" class="wire-card"></div>
+        <p class="paper-row-mono" data-i18n="anchorFieldsLegend" style="margin:8px 0 22px;"></p>
+
+        <div class="topology-head" style="margin-top:26px;">
+          <div class="sub-heading" style="margin:0;" data-i18n="e2eeHeading"></div>
           <button id="btnClearHistory" class="ink-text-link" type="button" data-i18n="historyClear"></button>
         </div>
         <div id="e2eeList" class="paper-list"></div>
       </section>
 
-      <!-- ZONE 4: Native Modules & Desktop Releases -->
+      <!-- TAB 3: 24/7 Daemons, iOS TestFlight Companion & Pure-UIA Modules -->
       <section id="zone-downloads" class="zone-panel hidden">
         <div class="editorial-head">
           <div>
@@ -289,6 +354,8 @@
             <p data-i18n="downloadsSub"></p>
           </div>
         </div>
+        <div class="sub-heading" data-i18n="daemonsHeading"></div>
+        <div id="daemonGrid" class="paper-list"></div>
         <div class="sub-heading" data-i18n="fastOpHeading"></div>
         <div id="fastOpGrid" class="paper-list"></div>
         <div class="sub-heading" data-i18n="fullRelHeading"></div>
@@ -297,7 +364,7 @@
     </main>
   </div>
 
-  <!-- On-Demand Collapsed Trace Drawer (Opens ONLY when clicking "· 1.5ms · 查看思考脉络") -->
+  <!-- On-Demand Collapsed Trace Drawer -->
   <div id="traceDrawerBackdrop" class="trace-drawer-backdrop hidden" role="dialog" aria-modal="true">
     <aside class="trace-drawer">
       <div class="trace-drawer-head">

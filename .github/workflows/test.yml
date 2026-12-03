@@ -236,6 +236,25 @@ jobs:
       - name: Test
         run: pytest training/tests -q
 
+  # --- ALI 24/7 Stream-of-Computation Daemon: HLC, <=256B StatePulse, 30B Merkle-DAG, Silent Gate ---
+  life-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e identity -e citadel -e life pytest
+
+      - name: Test
+        run: pytest life/tests -q
+
   # --- Browser pairing end to end: two real Chromium contexts, a real data channel
   webrtc-e2e:
     runs-on: ubuntu-latest

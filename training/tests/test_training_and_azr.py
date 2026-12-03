@@ -219,4 +219,77 @@ def test_azr_self_play_multi_node_failover_macro_precipitation_and_regression_gu
     guard_report = guard_sched.run_idle_cycle(num_tasks=1)
     assert guard_report.rolled_back_on_regression is True
     assert guard_report.evolution_committed is False
+    assert guard_report.world_model_ver == 1  # unchanged on rollback
+    assert guard_report.snapshot_path == ""
     assert len(guard_sched.peer_layer.store._hot) == 0  # restored cleanly to pre-cycle empty snapshot!
+
+
+# ---------------------------------------------------------------------------
+# 4. Stage 3 ALI Guards: <= 5% Poetics Ratio Cap & AZR Trust-Region Snapshot
+# ---------------------------------------------------------------------------
+
+
+def test_etl_enforces_five_percent_poetics_cap_order_independently(tmp_path):
+    # Provide dense_aphorisms BEFORE non-poetics to prove cap is order-independent
+    poetics_batch = [
+        {"title": f"poem-{i}", "content": f"山光悦鸟性，潭影空人心，万籁此都寂，但余钟磬音。第{i}章", "language": "zh"}
+        for i in range(10)
+    ]
+    stem_batch = [
+        {
+            "title": f"invariant-{i}",
+            "question": f"State conservation law #{i} in Hamiltonian mechanics.",
+            "answer": (
+                f"Invariant #{i}: dH/dt = 0 implies phase-space volume Liouville preservation "
+                f"with symplectic Jacobian det(J) = 1 across canonical step {i}."
+            ),
+        }
+        for i in range(25)
+    ]
+    out_dir = tmp_path / "capped_etl"
+    report = run_high_density_etl(
+        output_dir=out_dir,
+        source_streams={"dense_aphorisms": poetics_batch, "textbook_reasoning": stem_batch},
+        include_seeds=False,
+        max_poetics_ratio=0.05,
+        enforce_poetics_cap=True,
+    )
+    assert report.poetics_ratio <= 0.05
+    assert report.by_category.get(CAT_DENSE_APHORISM, 0) == 1  # floor(25 * 0.05 / 0.95) == 1 -> 1/26 = 3.85%
+    assert report.poetics_capped >= 1
+    manifest = json.loads((out_dir / "corpus_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["poetics_ratio"] <= 0.05
+    assert manifest["max_poetics_ratio"] == 0.05
+    assert manifest["poetics_capped"] == report.poetics_capped
+
+
+def test_azr_trust_region_clip_and_signed_versioned_snapshot(tmp_path):
+    from secdogie_identity import PublicIdentity
+    from secdogie_training import TRUST_REGION_CLIP
+
+    hub_id = Identity.generate()
+    snap_dir = tmp_path / "azr_snaps"
+    scheduler = IdleAZRScheduler(
+        hub_identity=hub_id,
+        peers=[OwnedNodePeer("edge-1", Identity.generate(), link_tier=LINK_LAN)],
+        exam_gate=lambda _peer: 265.0,
+        ste_lr=0.95,  # intentionally excessive -> MUST be clamped to TRUST_REGION_CLIP (0.08)
+        snapshot_dir=snap_dir,
+    )
+    report = scheduler.run_idle_cycle(num_tasks=1)
+    assert report.evolution_committed is True
+    assert report.effective_ste_lr == TRUST_REGION_CLIP
+    assert report.world_model_ver == 2
+    assert report.snapshot_path != ""
+
+    snap_meta = json.loads((snap_dir / "azr_snapshot_v2.json").read_text(encoding="utf-8"))
+    assert snap_meta["format"] == "SDT158v2-AZR-SNAPSHOT"
+    assert snap_meta["world_model_ver"] == 2
+    assert snap_meta["effective_ste_lr"] == TRUST_REGION_CLIP
+    assert (snap_dir / snap_meta["nvme_slab_file"]).exists()
+
+    # Verify Hub Ed25519 signature over snapshot digest
+    payload = f"{snap_meta['world_model_ver']}:{snap_meta['nvme_slab_sha256']}:{snap_meta['macros_precipitated']}".encode()
+    pub = PublicIdentity.from_did(snap_meta["hub_did"])
+    assert pub.verify(payload, bytes.fromhex(snap_meta["hub_signature_hex"])) is True
+

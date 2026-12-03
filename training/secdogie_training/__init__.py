@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .azr_self_play import (
+    TRUST_REGION_CLIP,
     AZRProposer,
     AZRSolver,
     AZRTask,
@@ -11,6 +12,7 @@ from .azr_self_play import (
 )
 from .etl_corpus import (
     DATASET_REGISTRY,
+    DEFAULT_MAX_POETICS_RATIO,
     DatasetSpec,
     ETLReport,
     extract_repo_quadruples,
@@ -38,6 +40,7 @@ __all__ = [
     "AZRTrajectory",
     "CodeBenchReport",
     "DATASET_REGISTRY",
+    "DEFAULT_MAX_POETICS_RATIO",
     "DatasetSpec",
     "ETLReport",
     "ExportManifest",
@@ -45,6 +48,7 @@ __all__ = [
     "SelfPlayReport",
     "SteConfig",
     "StePeerTrainer",
+    "TRUST_REGION_CLIP",
     "TrainingCheckpoint",
     "TrainingMetrics",
     "export_checkpoint_v2",
