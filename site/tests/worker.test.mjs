@@ -345,13 +345,20 @@ test("ALI Stage 1/2: 30B HippocampalAnchor CRC-16 parity, super-additive topolog
   const t5 = computeAdditiveTopology([...fourNodes, { node_id: "n5", label: "Node 5", online: true }]);
   assert.ok(t5.effectivePct > 95.0 && t5.effectivePct < 99.5);
 
-  // 3. Silent-by-Default UtteranceGate
+  // 3. v2.1 Proactive Utterance Scheduler (5 scenarios + DEEP_FOCUS deferral + urgent risk bypass)
   assert.equal(evaluateUtteranceGate({ trigger: "idle", cognitiveMode: "dmn" }).speak, false);
   assert.equal(evaluateUtteranceGate({ trigger: "idle", cognitiveMode: "synthetic_sleep" }).speak, false);
   assert.equal(evaluateUtteranceGate({ trigger: "risk_threshold", riskScore: 0.4 }).speak, false);
-  assert.equal(evaluateUtteranceGate({ trigger: "risk_threshold", riskScore: 0.85 }).speak, true);
+  assert.equal(evaluateUtteranceGate({ trigger: "risk_threshold", riskScore: 0.85, focusState: "deep_focus" }).speak, true);
   assert.equal(evaluateUtteranceGate({ trigger: "verified_milestone", milestoneVerified: true }).speak, true);
-  assert.equal(evaluateUtteranceGate({ trigger: "human_call", text: "status?" }).speak, true);
+  assert.equal(evaluateUtteranceGate({ trigger: "human_call", text: "status?", focusState: "deep_focus" }).speak, true);
+  const dmnDeferred = evaluateUtteranceGate({ surpriseScore: 0.84, focusState: "deep_focus" });
+  assert.equal(dmnDeferred.speak, false);
+  assert.equal(dmnDeferred.deferred, true);
+  assert.equal(dmnDeferred.trigger, "dmn_association");
+  assert.equal(evaluateUtteranceGate({ surpriseScore: 0.84, focusState: "available" }).speak, true);
+  assert.equal(evaluateUtteranceGate({ goalForkPending: true, focusState: "available" }).trigger, "goal_fork_confirm");
+  assert.equal(evaluateUtteranceGate({ offlineMergedCount: 6, focusState: "available" }).trigger, "offline_relay_report");
 
   // 4. Compact <=256B StatePulse preview & Durable Object /pulse guard
   const preview = buildStatePulsePreview({ nodeId: "macbook-hub", cognitiveMode: "dmn", worldModelVer: 4, additivePct: 93.0 });

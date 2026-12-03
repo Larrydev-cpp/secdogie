@@ -30,6 +30,7 @@ import hashlib
 import math
 import struct
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
 import numpy as np
@@ -179,6 +180,13 @@ class HippocampalAnchor:
         )
 
 
+class AnchorEncodingMode(str, Enum):
+    """Honest engineering boundary between untrained lexical bootstrap and trained cortical world model."""
+
+    BOOTSTRAP_PROJECTION = "bootstrap_projection"
+    CORTICAL_TRAINED = "cortical_trained"
+
+
 class RVQ16KQuantizer:
     """8-Level Residual Vector Quantizer over 16,384-dim sparse Kanerva coordinates.
 
@@ -187,6 +195,12 @@ class RVQ16KQuantizer:
     Residual Vector Quantizer (8-bit coarse centroid + 8-bit fine residual = 16-bit code),
     yielding 8 x uint16 = **16 bytes (128 bits)** addressing 2^128 semantic regions with
     >0.90 cosine fidelity and ZERO external pretrained weights.
+
+    Explicitly tracks ``encoding_mode``:
+    - ``AnchorEncodingMode.BOOTSTRAP_PROJECTION``: deterministic lexical random projection
+      used before offline SDT158 v2 cortical training (protocol, CRC, and retrieval testing).
+    - ``AnchorEncodingMode.CORTICAL_TRAINED``: active ONLY after verified offline-trained
+      cortical codebooks / SDT158 v2 weights are loaded via ``load_trained_codebooks()``.
     """
 
     def __init__(
@@ -210,6 +224,8 @@ class RVQ16KQuantizer:
         self.sub_dim = self.proj_dim // self.levels  # 8 dims per subspace
         self.codebook_size = int(codebook_size)
         self.seed = int(seed)
+        self.encoding_mode: AnchorEncodingMode = AnchorEncodingMode.BOOTSTRAP_PROJECTION
+        self.trained_world_model_sha256: str = ""
 
         rng = np.random.default_rng(self.seed)
         # Sparse Johnson-Lindenstrauss projection table: each 16K index hashes to 4 signed slots in proj_dim
@@ -230,6 +246,18 @@ class RVQ16KQuantizer:
             [[1.0 if (b & (1 << k)) else -1.0 for k in range(8)] for b in range(256)],
             dtype=np.float32,
         )
+
+    def load_trained_codebooks(self, codebooks: np.ndarray, *, checkpoint_sha256: str) -> None:
+        """Transition from BOOTSTRAP_PROJECTION to CORTICAL_TRAINED using verified SDT158 weights."""
+        arr = np.asarray(codebooks, dtype=np.float32)
+        expected_shape = (self.levels, 2, self.codebook_size, self.sub_dim)
+        if arr.shape != expected_shape:
+            raise ValueError(f"Expected trained codebooks shape {expected_shape}, got {arr.shape}")
+        if not checkpoint_sha256 or len(checkpoint_sha256) < 16:
+            raise ValueError("checkpoint_sha256 digest is required to enter CORTICAL_TRAINED mode")
+        self._codebooks = arr.copy()
+        self.trained_world_model_sha256 = str(checkpoint_sha256)
+        self.encoding_mode = AnchorEncodingMode.CORTICAL_TRAINED
 
     def project_sparse_16k(self, active_indices: np.ndarray) -> np.ndarray:
         """Project 16,384-dim sparse indices into a unit-normalized ``proj_dim`` semantic vector."""
@@ -498,6 +526,10 @@ class HippocampalAnchorStore:
             )
         return hits
 
+    @property
+    def encoding_mode(self) -> AnchorEncodingMode:
+        return self.quantizer.encoding_mode
+
     def save_slab(self, path: str | Path) -> int:
         """Persist raw contiguous 30B-per-entry binary slab to disk."""
         p = Path(path)
@@ -529,6 +561,7 @@ __all__ = [
     "MODALITY_SLEEP_CONSOLIDATED",
     "RVQ_LEVELS",
     "RVQ_SUBSPACE_DIM",
+    "AnchorEncodingMode",
     "AnchorRecallHit",
     "HippocampalAnchor",
     "HippocampalAnchorStore",

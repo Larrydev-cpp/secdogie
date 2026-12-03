@@ -293,3 +293,51 @@ def test_azr_trust_region_clip_and_signed_versioned_snapshot(tmp_path):
     pub = PublicIdentity.from_did(snap_meta["hub_did"])
     assert pub.verify(payload, bytes.fromhex(snap_meta["hub_signature_hex"])) is True
 
+
+def test_v21_zero_pixel_a11y_trajectory_etl_strips_screenshots_and_ingests_new_corpora(tmp_path):
+    streams = {
+        "fineweb_edu": [
+            {
+                "title": "Noether Invariant",
+                "principle": "Continuous differentiable symmetry of action integral",
+                "derivation": "Every differentiable symmetry of the action S implies a conserved current d_mu J^mu = 0.",
+            }
+        ],
+        "megamath": [
+            {
+                "id": "mm-1",
+                "axiom": "Group (G, *) with identity e and inverses",
+                "operator": "Lagrange coset partition",
+                "conclusion": "|H| divides |G| for every finite subgroup H <= G",
+            }
+        ],
+        "agentnet": [
+            {
+                "id": "an-win-42",
+                "screenshot": "data:image/png;base64,SHOULD_NEVER_SURVIVE_ETL",
+                "pixels": [255, 0, 128],
+                "a11y_before": {"role": "Window", "name": "Editor", "focused": "Button(Save, enabled=true)"},
+                "action": {"pattern": "InvokePattern.Invoke", "target": "Button(Save)"},
+                "a11y_after": {"role": "Window", "name": "Editor", "status": "Saved", "dirty": False},
+            }
+        ],
+        "passive_shadow_obs": [
+            {
+                "id": "shadow-1",
+                "a11y_before": "Window(IDE, focus=deep_coding, idle_s=0)",
+                "action": "UtteranceGate.Defer(dmn_insight, reason=deep_focus)",
+                "a11y_after": "Window(IDE, focus=available, flushed_proactive=1)",
+            }
+        ],
+    }
+    out_dir = tmp_path / "v21_etl"
+    rep = run_high_density_etl(output_dir=out_dir, source_streams=streams, include_seeds=False)
+    assert rep.admitted == 4
+    raw_jsonl = (out_dir / "high_density_corpus.jsonl").read_text(encoding="utf-8")
+    # Strict Red Line R3 check: screenshot/pixel payloads MUST be stripped completely!
+    assert "SHOULD_NEVER_SURVIVE_ETL" not in raw_jsonl
+    assert "InvokePattern.Invoke" in raw_jsonl
+    assert "pixels_stripped:2" in raw_jsonl
+    assert "Lagrange coset partition" in raw_jsonl
+
+

@@ -236,11 +236,15 @@ jobs:
       - name: Test
         run: pytest training/tests -q
 
-  # --- ALI 24/7 Stream-of-Computation Daemon: HLC, <=256B StatePulse, 30B Merkle-DAG, Silent Gate ---
+  # --- ALI 24/7 Stream-of-Computation Daemon: HLC, <=256B StatePulse, 30B Merkle-DAG, 2-Process Worker E2E ---
   life-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
       - uses: actions/setup-python@v5
         with:
@@ -252,8 +256,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e identity -e citadel -e life pytest
 
-      - name: Test
+      - name: Test (unit + real 2-process secdogie-life <-> site/worker.js E2E)
         run: pytest life/tests -q
+
+  # --- iOS TestFlight Companion Swift Package: real macOS SwiftPM build + XCTest ---
+  ios-swift-tests:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Swift version & test
+        working-directory: ios/SecDogieLife
+        run: |
+          swift --version
+          swift test
 
   # --- Browser pairing end to end: two real Chromium contexts, a real data channel
   webrtc-e2e:

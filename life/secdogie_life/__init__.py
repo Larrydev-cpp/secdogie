@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .daemon import LifeConfig, LifeDaemon, MicroCycleReport, PendingGoal, main
+from .edge_bridge import EdgeBridgeError, EdgeSignalingClient
 from .hlc import HybridLogicalClock, MergeReport, MerkleAnchorDAG
 from .pulse import (
     STATE_PULSE_MAGIC,
@@ -15,7 +16,10 @@ from .pulse import (
 )
 from .utterance_gate import (
     FORBIDDEN_CHATTY_PHRASES,
+    ProactiveEvent,
+    ProactiveUtteranceScheduler,
     SpeakTrigger,
+    UserFocusState,
     UtteranceDecision,
     UtteranceGate,
 )
@@ -28,6 +32,8 @@ __all__ = [
     "AdditiveTopologySummary",
     "CognitiveMode",
     "DeviceNodeProfile",
+    "EdgeBridgeError",
+    "EdgeSignalingClient",
     "HybridLogicalClock",
     "LifeConfig",
     "LifeDaemon",
@@ -35,8 +41,11 @@ __all__ = [
     "MerkleAnchorDAG",
     "MicroCycleReport",
     "PendingGoal",
+    "ProactiveEvent",
+    "ProactiveUtteranceScheduler",
     "SpeakTrigger",
     "StatePulse",
+    "UserFocusState",
     "UtteranceDecision",
     "UtteranceGate",
     "compute_additive_topology",

@@ -68,6 +68,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from secdogie_citadel import socratic
 from secdogie_citadel.consolidate import confirm_and_promote, retract_memory
@@ -218,6 +219,7 @@ class Node:
         self._pending_oov_token: str = ""
         self._pending_oov_display: str = ""
         self._pending_oov_lang: str = "zh"
+        self.life_daemon: Any = None
         self.channel = UDPChannel(*cfg.listen)
         try:
             self.transport = DirectUDPTransport(cfg.identity, self.channel, allowlist=self.apps,
@@ -897,12 +899,34 @@ class Node:
             link.session.send(MemoryCandidatePacket(c.candidate_id, c.mclass.value, c.scope, c.key, c.value,
                                                     c.source))
 
+    def attach_life_daemon(self, daemon: Any) -> None:
+        """Attach a 24/7 ``secdogie-life`` daemon so its proactive utterance stream relays to the operator."""
+        with self._lock:
+            self.life_daemon = daemon
+
+    def flush_proactive_events(self) -> list[dict[str, Any]]:
+        """Drain queued ``secdogie-life`` proactive utterances and forward them to the authenticated session."""
+        with self._lock:
+            daemon = self.life_daemon
+        if daemon is None or not hasattr(daemon, "scheduler"):
+            return []
+        emitted: list[dict[str, Any]] = []
+        for ev in daemon.scheduler.drain_events():
+            payload = ev.to_dict() if hasattr(ev, "to_dict") else {"utterance": str(ev)}
+            emitted.append(payload)
+            prov = payload.get("provenance") or payload.get("trigger", "proactive")
+            text = payload.get("utterance", "")
+            if text:
+                self._send(system_status(f"proactive[{prov}]: {text}"))
+        return emitted
+
     # -- the work -----------------------------------------------------------------------
 
     def _work(self) -> None:
         while not self._stopping.is_set():
             try:
                 ran = self.run_ready_once()
+                self.flush_proactive_events()
             except Exception:  # noqa: BLE001 - keep serving; the journal records what the goal did
                 log.exception("the worker hit an error; continuing")
                 ran = False
@@ -922,6 +946,7 @@ class Node:
         log.info("goal %s: exit %s -- %s", gid, code, summary)
         self._send(system_status(f"goal {gid} finished: exit {code} -- {summary}"))
         self._offer_memories()
+        self.flush_proactive_events()
         return True
 
 

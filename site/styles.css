@@ -855,51 +855,180 @@ textarea {
   flex-wrap: wrap;
 }
 
-/* Silent-by-Default Utterance Journal + Quiet Optional Summon */
-.ink-primary-inline {
-  border: none;
-  border-bottom: 1.4px solid var(--ink);
-  background: transparent;
-  padding: 4px 2px 6px;
-  font-size: 13px;
-  font-weight: 500;
+/* ALI v2.1 Proactive Dialogue Stream */
+.proactive-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.deferred-pill {
+  font-size: 11.5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(115, 108, 142, 0.11);
+  color: #5b5473;
+}
+
+.proactive-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 92px;
+}
+
+.stream-card-ali {
+  background: var(--paper-pure);
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 6px 22px rgba(34, 24, 38, 0.028);
+}
+
+.stream-card-ali.is-risk {
+  border-color: rgba(196, 99, 84, 0.42);
+  background: #fffdfb;
+}
+
+.stream-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.stream-provenance {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.prov-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #6c7a82;
+  flex-shrink: 0;
+}
+
+.prov-dot.risk { background: #c46354; }
+.prov-dot.offline { background: #736c8e; }
+.prov-dot.sleep { background: #7b8876; }
+.prov-dot.fork { background: #b48a5a; }
+
+.stream-body {
+  font-size: 14.8px;
+  line-height: 1.75;
   color: var(--ink);
-  cursor: pointer;
-  transition: opacity 0.18s ease;
+  white-space: pre-wrap;
 }
 
-.ink-primary-inline:hover {
-  opacity: 0.72;
-}
-
-.summon-bar {
+.stream-footer {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 14px 18px;
-  margin-bottom: 14px;
-  border-radius: 16px;
-  background: var(--paper-pure);
-  border: 1px solid var(--hairline-strong);
+  margin-top: 10px;
+  flex-wrap: wrap;
 }
 
-.summon-bar .line-input {
-  flex: 1;
-  border-bottom: none;
-  padding: 4px 0;
+.stream-user-turn {
+  align-self: flex-end;
+  max-width: 82%;
+  padding: 11px 17px;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--paper-tint);
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--ink);
 }
 
-.utterance-tag {
-  display: inline-block;
-  font-size: 11px;
-  letter-spacing: 0.02em;
+.stream-reply-ref {
+  font-size: 11.5px;
   color: var(--ink-muted);
-  border: 1px solid var(--hairline-strong);
-  border-radius: 999px;
-  padding: 1px 8px;
-  margin-right: 8px;
-  vertical-align: 1px;
+  margin-bottom: 4px;
+  border-left: 2px solid var(--hairline-strong);
+  padding-left: 8px;
 }
+
+.composer-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  padding: 12px 20px 20px;
+  background: linear-gradient(to top, rgba(252, 251, 249, 0.96) 64%, rgba(252, 251, 249, 0));
+  pointer-events: none;
+}
+
+.reply-context-bar {
+  pointer-events: auto;
+  max-width: 740px;
+  margin: 0 auto 8px;
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.composer-pill {
+  pointer-events: auto;
+  max-width: 740px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 7px 20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-float);
+  border: 1px solid var(--hairline);
+}
+
+.composer-pill input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--ink);
+  outline: none;
+  min-width: 0;
+}
+
+.composer-pill input::placeholder {
+  color: var(--ink-faint);
+}
+
+.send-circle-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: none;
+  background: var(--ink);
+  color: var(--paper-pure);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.22s var(--spring), opacity 0.18s ease;
+}
+
+.send-circle-btn:hover { opacity: 0.84; transform: scale(1.03); }
 
 .alias-confirm-row {
   display: flex;
@@ -913,7 +1042,6 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-top: 6px;
   border: none;
   background: transparent;
   padding: 2px 0;

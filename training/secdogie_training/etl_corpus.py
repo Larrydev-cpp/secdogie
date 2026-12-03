@@ -45,6 +45,23 @@ class DatasetSpec:
     min_pass_rate: float = 0.0
 
 
+# Strictly banned pixel/image keys stripped fail-closed during real OS A11y trajectory ETL (R3)
+FORBIDDEN_PIXEL_FIELDS: frozenset[str] = frozenset(
+    {
+        "screenshot",
+        "screenshots",
+        "screenshot_b64",
+        "image",
+        "images",
+        "image_bytes",
+        "pixels",
+        "frame_rgb",
+        "png_b64",
+        "jpg_b64",
+        "bitmap",
+    }
+)
+
 DATASET_REGISTRY: dict[str, DatasetSpec] = {
     "open_code_reasoning_2": DatasetSpec(
         source_id="open_code_reasoning_2",
@@ -71,6 +88,30 @@ DATASET_REGISTRY: dict[str, DatasetSpec] = {
         category=CAT_FORMAL_MATH,
         description="306K AoPS problems + 1.7M tool-integrated reasoning solutions",
     ),
+    "megamath": DatasetSpec(
+        source_id="megamath",
+        hf_repo="LLM360/MegaMath",
+        category=CAT_FORMAL_MATH,
+        description="371.6B formal math derivation pairs for 16K VSA one-shot structural binding",
+    ),
+    "finemath": DatasetSpec(
+        source_id="finemath",
+        hf_repo="HuggingFaceTB/finemath",
+        category=CAT_FORMAL_MATH,
+        description="54B high-density step-by-step mathematical derivations",
+    ),
+    "proof_pile_2": DatasetSpec(
+        source_id="proof_pile_2",
+        hf_repo="EleutherAI/proof-pile-2",
+        category=CAT_FORMAL_MATH,
+        description="55B algebraic, proof-assistant, and LaTeX mathematical structures",
+    ),
+    "fineweb_edu": DatasetSpec(
+        source_id="fineweb_edu",
+        hf_repo="HuggingFaceFW/fineweb-edu",
+        category=CAT_FIRST_PRINCIPLES,
+        description="1.3T educational STEM corpus filtered via CorpusGate for JEPA causal representation",
+    ),
     "textbook_reasoning": DatasetSpec(
         source_id="textbook_reasoning",
         hf_repo="TextbookReasoning",
@@ -83,6 +124,36 @@ DATASET_REGISTRY: dict[str, DatasetSpec] = {
         category=CAT_FIRST_PRINCIPLES,
         description="CC-licensed university textbook first-principles chapters",
     ),
+    "agentnet": DatasetSpec(
+        source_id="agentnet",
+        hf_repo="xlangai/AgentNet",
+        category=CAT_FIRST_PRINCIPLES,
+        description="22.6K cross-OS desktop AccessibilityTree(t)->Action->AccessibilityTree(t+1) trajectories (zero pixels)",
+    ),
+    "opengcua": DatasetSpec(
+        source_id="opengcua",
+        hf_repo="OpenGCUA",
+        category=CAT_FIRST_PRINCIPLES,
+        description="Desktop GUI semantic AccessibilityTree transition corpus (screenshots stripped fail-closed)",
+    ),
+    "android_control": DatasetSpec(
+        source_id="android_control",
+        hf_repo="AndroidControl",
+        category=CAT_FIRST_PRINCIPLES,
+        description="15K+ mobile AccessibilityTree semantic action transitions (screenshots stripped fail-closed)",
+    ),
+    "workarena_pp": DatasetSpec(
+        source_id="workarena_pp",
+        hf_repo="WorkArena++",
+        category=CAT_FIRST_PRINCIPLES,
+        description="Real enterprise DOM/AccessibilityTree workflow trajectories (zero pixels)",
+    ),
+    "passive_shadow_obs": DatasetSpec(
+        source_id="passive_shadow_obs",
+        hf_repo="local/secdogie-life-shadow",
+        category=CAT_FIRST_PRINCIPLES,
+        description="Local 24/7 passive desktop accessibility cadence & utterance-timing trajectories (zero cloud upload)",
+    ),
     "dense_aphorisms": DatasetSpec(
         source_id="dense_aphorisms",
         hf_repo="public-domain/aphorisms",
@@ -90,6 +161,23 @@ DATASET_REGISTRY: dict[str, DatasetSpec] = {
         description="Classical poetry and scientific/philosophical maxims for conceptual compression",
     ),
 }
+
+
+def strip_pixel_fields(raw: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """Recursively remove any screenshot/image/pixel fields fail-closed (Red Line R3)."""
+    stripped = 0
+    clean: dict[str, Any] = {}
+    for k, v in raw.items():
+        if str(k).lower() in FORBIDDEN_PIXEL_FIELDS:
+            stripped += 1
+            continue
+        if isinstance(v, dict):
+            sub_clean, sub_n = strip_pixel_fields(v)
+            clean[k] = sub_clean
+            stripped += sub_n
+        else:
+            clean[k] = v
+    return clean, stripped
 
 
 def normalize_external_record(source_id: str, raw: dict[str, Any]) -> CorpusEntry | None:
@@ -115,10 +203,14 @@ def normalize_external_record(source_id: str, raw: dict[str, Any]) -> CorpusEntr
             tags=("open_code_reasoning_2", f"pass_rate:{round(pass_rate, 2)}"),
         )
 
-    if source_id in ("numina_math_lean", "open_math_reasoning"):
-        stmt = str(raw.get("formal_statement") or raw.get("problem") or raw.get("theorem") or "").strip()
-        proof = str(raw.get("formal_proof") or raw.get("solution") or raw.get("proof") or "").strip()
-        combined = f"{stmt} => {proof}".strip(" =>")
+    if source_id in ("numina_math_lean", "open_math_reasoning", "megamath", "finemath", "proof_pile_2"):
+        stmt = str(raw.get("formal_statement") or raw.get("axiom") or raw.get("problem") or raw.get("theorem") or "").strip()
+        op = str(raw.get("operator") or "").strip()
+        proof = str(raw.get("formal_proof") or raw.get("conclusion") or raw.get("solution") or raw.get("proof") or raw.get("text") or "").strip()
+        if stmt and op and proof:
+            combined = f"Premise: {stmt} | Operator: {op} => Conclusion: {proof}"
+        else:
+            combined = f"{stmt} => {proof}".strip(" =>")
         return CorpusEntry(
             category=CAT_FORMAL_MATH,
             title=str(raw.get("title") or raw.get("id") or source_id),
@@ -127,9 +219,9 @@ def normalize_external_record(source_id: str, raw: dict[str, Any]) -> CorpusEntr
             tags=(source_id,),
         )
 
-    if source_id in ("textbook_reasoning", "openstax"):
+    if source_id in ("fineweb_edu", "textbook_reasoning", "openstax"):
         question = str(raw.get("question") or raw.get("principle") or "").strip()
-        answer = str(raw.get("answer") or raw.get("derivation") or raw.get("content") or "").strip()
+        answer = str(raw.get("answer") or raw.get("derivation") or raw.get("content") or raw.get("text") or "").strip()
         body = f"Invariant: {question} -> {answer}" if question and answer else (answer or question)
         return CorpusEntry(
             category=CAT_FIRST_PRINCIPLES,
@@ -137,6 +229,32 @@ def normalize_external_record(source_id: str, raw: dict[str, Any]) -> CorpusEntr
             content=body,
             language=str(raw.get("language") or "en"),
             tags=(source_id,),
+        )
+
+    if source_id in ("agentnet", "opengcua", "android_control", "workarena_pp", "passive_shadow_obs"):
+        # Strictly strip ALL screenshot / image / pixel fields fail-closed (Red Line R3)
+        clean, stripped_n = strip_pixel_fields(raw)
+        a11y_before = clean.get("a11y_before") or clean.get("accessibility_tree_before") or clean.get("tree_t") or ""
+        action = clean.get("action") or clean.get("semantic_action") or ""
+        a11y_after = clean.get("a11y_after") or clean.get("accessibility_tree_after") or clean.get("tree_t1") or ""
+        if isinstance(a11y_before, (dict, list)):
+            a11y_before = json.dumps(a11y_before, ensure_ascii=False, sort_keys=True)
+        if isinstance(action, (dict, list)):
+            action = json.dumps(action, ensure_ascii=False, sort_keys=True)
+        if isinstance(a11y_after, (dict, list)):
+            a11y_after = json.dumps(a11y_after, ensure_ascii=False, sort_keys=True)
+        before_s = str(a11y_before).strip()
+        act_s = str(action).strip()
+        after_s = str(a11y_after).strip()
+        if not (before_s and act_s and after_s):
+            return None
+        body = f"Invariant A11yTransition: Tree(t)={before_s} -> Action={act_s} -> Tree(t+1)={after_s}"
+        return CorpusEntry(
+            category=CAT_FIRST_PRINCIPLES,
+            title=str(clean.get("title") or clean.get("id") or f"{source_id}:transition"),
+            content=body,
+            language="a11y",
+            tags=(source_id, "zero_pixel_a11y", f"pixels_stripped:{stripped_n}"),
         )
 
     if source_id == "dense_aphorisms":

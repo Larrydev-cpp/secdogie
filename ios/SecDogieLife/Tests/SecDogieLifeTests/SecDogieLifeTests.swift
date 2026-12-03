@@ -33,4 +33,42 @@ final class SecDogieLifeTests: XCTestCase {
         // After 1 hour window expires, wake is allowed again
         XCTAssertTrue(coord.acceptSilentPushWake(now: base.addingTimeInterval(3601)))
     }
+
+    func testDeltaSlabMergeDeduplicationSyntheticSleepAndProactiveStream() throws {
+        let coord = LifeBackgroundCoordinator()
+        let a1 = try HippocampalAnchor30B(
+            headerFlags: 0x13C5,
+            rvqCodes: [1, 2, 3, 4, 5, 6, 7, 8],
+            causalEpoch: Data([0x00, 0x00, 0x01, 0x02, 0x03, 0x04]),
+            snapshotVer: 2,
+            activationSeed: 0x1111
+        )
+        let a2 = try HippocampalAnchor30B(
+            headerFlags: 0x13C6,
+            rvqCodes: [9, 10, 11, 12, 13, 14, 15, 16],
+            causalEpoch: Data([0x00, 0x00, 0x01, 0x02, 0x03, 0x05]),
+            snapshotVer: 2,
+            activationSeed: 0x2222
+        )
+        var slab = Data()
+        slab.append(a1.toData())
+        slab.append(a2.toData())
+        slab.append(a1.toData())  // duplicate -> must be skipped idempotently
+
+        XCTAssertEqual(coord.mergeDeltaSlab(slab), 2)
+        XCTAssertEqual(coord.mergeDeltaSlab(slab), 0)
+        XCTAssertEqual(coord.runSyntheticSleepPass(), 2)
+        XCTAssertEqual(coord.currentMode, .syntheticSleep)
+
+        coord.enqueueProactiveUtterance(
+            ProactiveUtteranceItem(
+                id: "ev-1",
+                provenance: "Node 4 离线合并 · +2×30B",
+                text: "已无冲突合流 2 条离线 30B 锚点。",
+                surpriseScore: 0.78
+            )
+        )
+        XCTAssertEqual(coord.proactiveStream.count, 1)
+        XCTAssertEqual(coord.proactiveStream.first?.id, "ev-1")
+    }
 }

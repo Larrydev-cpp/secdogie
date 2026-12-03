@@ -862,29 +862,75 @@ export function computeAdditiveTopology(nodes = []) {
 }
 
 /**
- * Silent-by-Default UtteranceGate mirroring life/secdogie_life/utterance_gate.py.
- * ALI speaks ONLY on: (1) human_call, (2) risk_threshold >= 0.72, or (3) verified_milestone.
+ * v2.1 Proactive Utterance Scheduler mirroring life/secdogie_life/utterance_gate.py.
+ * Supports all 5 ALI speaking scenarios:
+ *   1. DMN / Synthetic Sleep cross-memory surprise (surpriseScore >= 0.65)
+ *   2. Offline Node 4 Merkle-DAG relay briefing (offlineMergedCount > 0)
+ *   3. Risk threshold alert (riskScore >= 0.72 — bypasses DEEP_FOCUS!)
+ *   4. GoalStack decision fork confirmation (goalForkPending === true)
+ *   5. Human reply / direct summon (human_call — bypasses DEEP_FOCUS!)
  */
 export function evaluateUtteranceGate({
   trigger = "idle",
   cognitiveMode = "dmn",
   riskScore = 0.0,
+  surpriseScore = 0.0,
+  offlineMergedCount = 0,
+  goalForkPending = false,
   milestoneVerified = false,
+  focusState = "available",
   text = "",
 } = {}) {
+  // Urgent triggers bypass DEEP_FOCUS immediately
   if (trigger === "human_call" && (text || "").trim().length > 0) {
-    return { speak: true, trigger: "human_call", reason: "Explicit human summon" };
+    return { speak: true, deferred: false, trigger: "human_call", reason: "Explicit human dialogue" };
   }
-  if (trigger === "risk_threshold" && Number(riskScore) >= 0.72) {
-    return { speak: true, trigger: "risk_threshold", reason: `Risk ${Number(riskScore).toFixed(2)} >= 0.72` };
+  if ((trigger === "risk_threshold" || Number(riskScore) >= 0.72) && Number(riskScore) >= 0.72) {
+    return {
+      speak: true,
+      deferred: false,
+      trigger: "risk_threshold",
+      reason: `Risk ${Number(riskScore).toFixed(2)} >= 0.72 (bypasses focus lock)`,
+    };
   }
-  if (trigger === "verified_milestone" && milestoneVerified === true) {
-    return { speak: true, trigger: "verified_milestone", reason: "Verified pytest / CRC-16 milestone" };
+
+  let proactiveTrigger = null;
+  let reason = "";
+  if (trigger === "offline_relay_report" || Number(offlineMergedCount) > 0) {
+    proactiveTrigger = "offline_relay_report";
+    reason = `Offline Merkle-DAG merged ${Math.max(1, Number(offlineMergedCount))} × 30B anchors`;
+  } else if (trigger === "goal_fork_confirm" || goalForkPending === true) {
+    proactiveTrigger = "goal_fork_confirm";
+    reason = "GoalStack reached a human decision fork";
+  } else if (
+    trigger === "dmn_association" ||
+    trigger === "sleep_insight" ||
+    Number(surpriseScore) >= 0.65
+  ) {
+    proactiveTrigger = cognitiveMode === "synthetic_sleep" || trigger === "sleep_insight" ? "sleep_insight" : "dmn_association";
+    reason = `Surprise / Information Gain ${Number(surpriseScore || 0.75).toFixed(2)} >= 0.65`;
+  } else if (trigger === "verified_milestone" && milestoneVerified === true) {
+    proactiveTrigger = "verified_milestone";
+    reason = "Verified pytest / CRC-16 milestone";
   }
+
+  if (proactiveTrigger) {
+    if (focusState === "deep_focus") {
+      return {
+        speak: false,
+        deferred: true,
+        trigger: proactiveTrigger,
+        reason: `Deferred during deep_focus (${reason})`,
+      };
+    }
+    return { speak: true, deferred: false, trigger: proactiveTrigger, reason };
+  }
+
   return {
     speak: false,
+    deferred: false,
     trigger: "silent",
-    reason: `Silent-by-Default in ${cognitiveMode} mode (zero unsolicited chatter)`,
+    reason: `Silent in ${cognitiveMode} mode (zero unsolicited chatter)`,
   };
 }
 

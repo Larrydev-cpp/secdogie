@@ -1,14 +1,16 @@
 /**
- * secdogie.com — ALI (Artificial Life Intelligence) Pulse & Additive Topology Controller.
+ * secdogie.com — ALI v2.1 Proactive Dialogue Stream & Additive Topology Controller.
  *
- * Replaces the legacy chatbot box with:
- *   - Tab 1: Continuous Stream-of-Computation Pulse (DMN / Task-Positive / Synthetic Sleep),
- *            Super-Additive Multi-Node Topology faithful to IMG_0832.jpeg (Node 1 ~75% ->
- *            +Node 2 ~76% -> +Node 3 ~84% -> +Node 4 offline Last Record ~93% + attachable
- *            bridge), and Silent-by-Default Threshold Utterance Journal + optional quiet summon.
- *   - Tab 2: Zero-Plaintext Cloudflare Durable Object Signaling + <=256B StatePulse Inspector
- *            + 30-Byte HippocampalAnchor CRC-16-CCITT Codec & E2EE Ciphertext Archive.
- *   - Tab 3: 24/7 secdogie-life Daemons + iOS TestFlight Companion + Pure-UIA Atlas MCT.
+ * Four purposeful gallery-editorial tabs:
+ *   1. 对话 / Stream (#zone-dialogue): ALI Proactive Dialogue Stream (SecDogie initiates
+ *      messages across DMN surprise, overnight Synthetic Sleep, offline Node 4 merges,
+ *      risk alerts & GoalStack forks; respects User Focus Avoidance; supports instant
+ *      bidirectional human replies with zero LLM clichés & fixed fuzzy recall).
+ *   2. 脉搏 / Pulse (#zone-pulse): Continuous Stream-of-Computation Pulse + interactive
+ *      IMG_0832.jpeg Super-Additive Multi-Node Topology (75% -> 76% -> 84% -> 93% + bridge).
+ *   3. 同步 / Sync (#zone-sync): Zero-Plaintext Cloudflare Durable Object Signaling +
+ *      <=256B StatePulse Inspector + 30B HippocampalAnchor CRC-16-CCITT Codec + E2EE archive.
+ *   4. 常驻 / Apps (#zone-downloads): secdogie-life 24/7 Daemons + iOS TestFlight Companion.
  */
 import { I18N, detectInitialLocale } from "./i18n.js";
 import {
@@ -82,7 +84,7 @@ const FALLBACK_DOWNLOADS = {
       id: "ios-testflight",
       name: "SecDogie Life — iOS Companion (TestFlight Beta)",
       description:
-        "Apple 4-tier BackgroundTasks (BGAppRefreshTask <=30s, overnight BGProcessingTask Synthetic Sleep, Silent APNs <=3/hr) + 30B RVQ Anchor sync + SwiftUI Pulse Canvas.",
+        "Apple 4-tier BackgroundTasks (BGAppRefreshTask <=30s, overnight BGProcessingTask Synthetic Sleep, Silent APNs <=3/hr) + 30B RVQ Anchor sync + Proactive Stream.",
       size_mb: 14.2,
       url: "https://testflight.apple.com/join/secdogie-life",
       sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
@@ -171,12 +173,15 @@ const COGNITIVE_MODES = ["dmn", "task", "sleep"];
 
 const state = {
   locale: detectInitialLocale(window.location.pathname, localStorage.getItem(STORAGE_LOCALE) || ""),
-  activeZone: "pulse",
+  activeZone: "dialogue",
   cognitiveMode: "dmn",
+  focusState: "available", // available | deep_focus
   worldModelVer: 3,
   anchorCount: 14,
   hlcCounter: 1,
   guestComputeEnabled: false,
+  replyingTo: null, // { id, provenance }
+  deferredQueue: [],
   e2eeKey: null,
   nodes: structuredClone(DEFAULT_NODES),
   contextCues: [],
@@ -184,17 +189,37 @@ const state = {
   hasLiveNode: false,
   e2eeRecords: [],
   downloads: FALLBACK_DOWNLOADS,
-  utterances: [
+  streamItems: [
     {
-      id: "init-milestone",
-      trigger: "verified_milestone",
-      zh: "合成睡眠已固化 14 条 30B 海马体锚点，CRC-16-CCITT 校验 100% 通过；当前切回对内自省静默态。",
-      en: "Synthetic Sleep consolidated 14 × 30B hippocampal anchors (CRC-16-CCITT 100% verified); returning to quiet DMN.",
-      ja: "合成睡眠により 14 件の 30B 海馬アンカーを定着（CRC-16-CCITT 100% 検証済）。内省沈黙モードへ戻りました。",
+      id: "pro-sleep-1",
+      role: "ali",
+      kind: "sleep",
+      provZh: "夜间合成睡眠 · 关联 2 条 30B 锚点",
+      provEn: "Overnight Synthetic Sleep · Linked 2 × 30B anchors",
+      provJa: "夜間合成睡眠 · 30B アンカー 2 件を結合",
+      zh: "昨夜合成睡眠在 16K 概念空间发现因果闭合：将 ReadProcessMemory 隔离至可选插件后，默认 atlas_mct 纯 UIA 路径零敏感 API 导入；14 条 30B 海马体锚点 CRC-16 校验全部通过。",
+      en: "Overnight Synthetic Sleep closed a causal link across 2 × 30B anchors: isolating ReadProcessMemory into an opt-in plugin keeps default atlas_mct strictly pure-UIA with zero AV-trigger imports; all 14 × 30B anchors verified CRC-16 clean.",
+      ja: "昨夜の合成睡眠で 2 件の 30B アンカー間の因果関係を確認しました。ReadProcessMemory を任意プラグインに分離し、標準 atlas_mct を純 UIA 経路に保っています（CRC-16 全件検証済）。",
       ts: "02:40",
       traces: [
-        { title: "Synthetic Sleep Consolidation", detail: "14 anchors × 30 B = 420 B slab · world_model_ver=3" },
-        { title: "UtteranceGate", detail: "trigger=verified_milestone -> permitted (silent-by-default otherwise)" },
+        { title: "Synthetic Sleep · Predictive Coding", detail: "surprise=0.81 >= 0.65 · free-energy converged in 6 steps" },
+        { title: "30B HippocampalAnchor Slab", detail: "14 anchors × 30 B = 420 B · CRC-16-CCITT verified" },
+      ],
+    },
+    {
+      id: "pro-offline-1",
+      role: "ali",
+      kind: "offline",
+      provZh: "Node 4 离线接力 · 待合并 6×30B",
+      provEn: "Node 4 Offline Relay · 6 × 30B pending merge",
+      provJa: "Node 4 オフライン継続 · 6×30B 待機中",
+      zh: "离线节点 Node 4 已基于 Last Record 在无网环境下推进 6 条 30B 锚点（180 B），当前四节点叠加能力指数 93.0%。恢复连网后可零冲突合流至主脉络。",
+      en: "Offline Node 4 evolved 6 × 30B anchors (180 B) autonomously from Last Record without Internet. Compounded 4-node capability stands at 93.0%, ready for zero-conflict 48-bit HLC + Merkle-DAG merge on reconnect.",
+      ja: "オフラインの Node 4 は Last Record から 6 件の 30B アンカー（180 B）を自律生成しました。4 端末の加算指数は 93.0%。再接続時に無衝突マージ可能です。",
+      ts: "04:12",
+      traces: [
+        { title: "Offline Last Record Continuity", detail: "Node 4 disconnected · 6 × 30 B = 180 B local slab queued" },
+        { title: "Super-Additive Mesh", detail: "Node 1 (75%) -> +Node 2 (76%) -> +Node 3 (84%) -> +Node 4 (93%)" },
       ],
     },
   ],
@@ -213,6 +238,18 @@ function nowTimeLabel() {
 
 function bytesToHex(arr) {
   return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function itemProv(item) {
+  if (item.provenance) return item.provenance;
+  if (state.locale === "en") return item.provEn || item.provZh;
+  if (state.locale === "ja") return item.provJa || item.provZh;
+  return item.provZh;
+}
+
+function itemText(item) {
+  if (item.text) return item.text;
+  return item[state.locale] || item.zh || "";
 }
 
 function refreshWireSnapshot() {
@@ -253,6 +290,7 @@ function applyLocale() {
     cycleBtn.textContent = state.locale === "zh" ? "中" : state.locale === "en" ? "EN" : "日";
   }
   updateApiKeyButton();
+  renderDialogueStream();
   renderPulseCanvas();
   renderSyncInspector();
   renderDownloads();
@@ -391,7 +429,240 @@ function openTraceDrawer(traces) {
 }
 
 // ---------------------------------------------------------------------------
-// Tab 1 Rendering: Living Pulse + IMG_0832.jpeg Additive Topology + Utterances
+// Tab 1 Rendering: ALI Proactive Dialogue Stream + Focus Avoidance + Reply
+// ---------------------------------------------------------------------------
+
+function saveConfirmedAlias(candidate) {
+  if (!candidate || !candidate.query || !candidate.canonical) return;
+  state.confirmedAliases[candidate.query] = {
+    canonical: candidate.canonical,
+    description: candidate.description || "",
+    confirmed_at: Date.now(),
+  };
+  localStorage.setItem(STORAGE_ALIASES, JSON.stringify(state.confirmedAliases));
+}
+
+function setReplyContext(item) {
+  state.replyingTo = item ? { id: item.id, provenance: itemProv(item) } : null;
+  const bar = document.getElementById("replyContextBar");
+  const txt = document.getElementById("replyContextText");
+  if (!bar || !txt) return;
+  if (!state.replyingTo) {
+    bar.classList.add("hidden");
+    return;
+  }
+  txt.textContent = `${t("replyingPrefix")}：${state.replyingTo.provenance}`;
+  bar.classList.remove("hidden");
+  document.getElementById("chatInput")?.focus();
+}
+
+function emitProactiveMessage(spec) {
+  const gate = evaluateUtteranceGate({
+    trigger: spec.trigger,
+    cognitiveMode: state.cognitiveMode,
+    riskScore: spec.riskScore || 0,
+    surpriseScore: spec.surpriseScore || 0,
+    offlineMergedCount: spec.offlineMergedCount || 0,
+    goalForkPending: Boolean(spec.goalForkPending),
+    focusState: state.focusState,
+  });
+  const entry = {
+    id: `pro-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    role: "ali",
+    kind: spec.kind || "dmn",
+    provZh: spec.provZh,
+    provEn: spec.provEn,
+    provJa: spec.provJa,
+    zh: spec.zh,
+    en: spec.en,
+    ja: spec.ja,
+    ts: nowTimeLabel(),
+    traces: [
+      { title: "ProactiveUtteranceScheduler", detail: `${gate.trigger} · ${gate.reason}` },
+      ...(spec.traces || []),
+    ],
+  };
+  if (gate.deferred) {
+    state.deferredQueue.push(entry);
+    renderDialogueStream();
+    return;
+  }
+  if (gate.speak) {
+    state.streamItems.push(entry);
+    renderDialogueStream();
+    window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+  }
+}
+
+function renderDialogueStream() {
+  const focusBtn = document.getElementById("btnFocusToggle");
+  if (focusBtn) {
+    focusBtn.textContent = state.focusState === "deep_focus" ? t("focusDeep") : t("focusAvailable");
+  }
+  const pill = document.getElementById("deferredPill");
+  if (pill) {
+    if (state.deferredQueue.length > 0) {
+      pill.textContent = `${t("deferredBadge")} (${state.deferredQueue.length})`;
+      pill.classList.remove("hidden");
+    } else {
+      pill.classList.add("hidden");
+    }
+  }
+
+  const stream = document.getElementById("dialogueStream");
+  if (!stream) return;
+  stream.innerHTML = "";
+
+  for (const item of state.streamItems) {
+    if (item.role === "user") {
+      const uDiv = document.createElement("div");
+      uDiv.className = "stream-user-turn";
+      if (item.replyToProv) {
+        const ref = document.createElement("div");
+        ref.className = "stream-reply-ref";
+        ref.textContent = `↩ ${item.replyToProv}`;
+        uDiv.appendChild(ref);
+      }
+      const txt = document.createElement("div");
+      txt.textContent = item.text;
+      uDiv.appendChild(txt);
+      stream.appendChild(uDiv);
+      continue;
+    }
+
+    const card = document.createElement("article");
+    card.className = `stream-card-ali${item.kind === "risk" ? " is-risk" : ""}`;
+
+    const head = document.createElement("div");
+    head.className = "stream-card-head";
+    const prov = document.createElement("div");
+    prov.className = "stream-provenance";
+    const dot = document.createElement("span");
+    dot.className = `prov-dot ${item.kind || ""}`;
+    const provText = document.createElement("span");
+    provText.textContent = itemProv(item);
+    prov.append(dot, provText);
+
+    const ts = document.createElement("span");
+    ts.className = "paper-row-mono";
+    ts.style.marginTop = "0";
+    ts.textContent = item.ts;
+    head.append(prov, ts);
+
+    const body = document.createElement("div");
+    body.className = "stream-body";
+    body.textContent = itemText(item);
+
+    card.append(head, body);
+
+    if (item.fuzzyCandidate && !item.aliasResolved) {
+      const confirmRow = document.createElement("div");
+      confirmRow.className = "alias-confirm-row";
+      const okBtn = document.createElement("button");
+      okBtn.type = "button";
+      okBtn.className = "ink-text-link";
+      okBtn.textContent = t("confirmAlias");
+      const sep = document.createElement("span");
+      sep.className = "ink-dot";
+      sep.textContent = "·";
+      const noBtn = document.createElement("button");
+      noBtn.type = "button";
+      noBtn.className = "ink-text-link";
+      noBtn.textContent = t("rejectAlias");
+
+      okBtn.addEventListener("click", () => {
+        saveConfirmedAlias(item.fuzzyCandidate);
+        item.aliasResolved = `${t("aliasSaved")}：${item.fuzzyCandidate.displayQuery} → ${item.fuzzyCandidate.canonical}`;
+        renderDialogueStream();
+      });
+      noBtn.addEventListener("click", () => {
+        item.aliasResolved = t("aliasDismissed");
+        renderDialogueStream();
+      });
+      confirmRow.append(okBtn, sep, noBtn);
+      card.appendChild(confirmRow);
+    } else if (item.aliasResolved) {
+      const note = document.createElement("div");
+      note.className = "paper-row-meta";
+      note.style.marginTop = "6px";
+      note.textContent = item.aliasResolved;
+      card.appendChild(note);
+    }
+
+    const footer = document.createElement("div");
+    footer.className = "stream-footer";
+    const replyBtn = document.createElement("button");
+    replyBtn.type = "button";
+    replyBtn.className = "ink-text-link";
+    replyBtn.textContent = t("replyToThis");
+    replyBtn.addEventListener("click", () => setReplyContext(item));
+    footer.appendChild(replyBtn);
+
+    if (item.traces && item.traces.length) {
+      const traceBtn = document.createElement("button");
+      traceBtn.type = "button";
+      traceBtn.className = "trace-whisper-btn";
+      traceBtn.textContent = `· ${t("traceToggle")}`;
+      traceBtn.addEventListener("click", () => openTraceDrawer(item.traces));
+      footer.appendChild(traceBtn);
+    }
+
+    card.appendChild(footer);
+    stream.appendChild(card);
+  }
+}
+
+async function handleHumanReply(raw) {
+  const text = (raw || "").trim();
+  if (!text) return;
+
+  const replyCtx = state.replyingTo;
+  setReplyContext(null);
+
+  state.streamItems.push({
+    id: `u-${Date.now()}`,
+    role: "user",
+    text,
+    replyToProv: replyCtx ? replyCtx.provenance : "",
+    ts: nowTimeLabel(),
+  });
+
+  const t0 = performance.now();
+  const hasApiKey = Boolean(localStorage.getItem(STORAGE_APIKEY_ENC));
+  const result = respondLocalTurn(text, {
+    locale: state.locale,
+    contextCues: state.contextCues,
+    onlineNodes: state.nodes,
+    hasApiKey,
+    hasLiveNode: state.hasLiveNode,
+    confirmedAliases: state.confirmedAliases,
+  });
+  state.contextCues = result.updatedCues;
+  state.cognitiveMode = "task";
+  const elapsed = Math.max(0.4, Number((performance.now() - t0).toFixed(1)));
+
+  state.streamItems.push({
+    id: `a-${Date.now()}`,
+    role: "ali",
+    kind: "dmn",
+    provZh: `实时双向对话 · ${elapsed} ms`,
+    provEn: `Live Dialogue · ${elapsed} ms`,
+    provJa: `双方向対話 · ${elapsed} ms`,
+    text: result.reply,
+    ts: nowTimeLabel(),
+    fuzzyCandidate: result.fuzzyCandidate,
+    traces: result.traces,
+  });
+
+  renderDialogueStream();
+  renderPulseCanvas();
+  renderSyncInspector();
+  window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+  await persistE2EETurn(text, result.reply);
+}
+
+// ---------------------------------------------------------------------------
+// Tab 2 Rendering: Living Pulse + IMG_0832.jpeg Super-Additive Topology
 // ---------------------------------------------------------------------------
 
 function renderTopologySvg(topo) {
@@ -404,7 +675,6 @@ function renderTopologySvg(topo) {
   const baseY = 148;
 
   const parts = [];
-  // Upper curved bridge "(可接入其它节点)" faithful to founder's sketch
   parts.push(
     `<path d="M ${xs[0]} 108 C 210 22, 540 22, ${xs[3]} 108" fill="none" stroke="rgba(20,20,19,0.22)" stroke-width="1.35" stroke-dasharray="5 5" />`,
   );
@@ -412,17 +682,13 @@ function renderTopologySvg(topo) {
     `<text x="380" y="34" text-anchor="middle" fill="#8e8b86" font-size="11.5" font-family="Inter, PingFang SC, sans-serif">${t("topologyBridgeHint")}</text>`,
   );
 
-  // Horizontal chain links between primary 4 nodes
   for (let i = 0; i < baseNodes.length - 1; i++) {
-    const x1 = xs[i] + 58;
-    const x2 = xs[i + 1] - 58;
     const nextOffline = baseNodes[i + 1].offlineAutonomous && !baseNodes[i + 1].online;
     parts.push(
-      `<line x1="${x1}" y1="${baseY}" x2="${x2}" y2="${baseY}" stroke="${nextOffline ? "rgba(115,108,142,0.55)" : "rgba(20,20,19,0.26)"}" stroke-width="1.4" ${nextOffline ? 'stroke-dasharray="4 4"' : ""} />`,
+      `<line x1="${xs[i] + 58}" y1="${baseY}" x2="${xs[i + 1] - 58}" y2="${baseY}" stroke="${nextOffline ? "rgba(115,108,142,0.55)" : "rgba(20,20,19,0.26)"}" stroke-width="1.4" ${nextOffline ? 'stroke-dasharray="4 4"' : ""} />`,
     );
   }
 
-  // Render extra attached nodes along the upper curved bridge!
   extraNodes.forEach((extra, idx) => {
     const bd = topo.breakdown[4 + idx];
     const ex = 250 + idx * 140;
@@ -436,7 +702,6 @@ function renderTopologySvg(topo) {
     );
   });
 
-  // Render 4 primary nodes along the horizontal spine
   baseNodes.forEach((n, idx) => {
     const bd = topo.breakdown[idx];
     const x = xs[idx];
@@ -468,13 +733,13 @@ function renderTopologySvg(topo) {
         { title: `${node.short} · ${node.label}`, detail: `DID: ${node.did}` },
         {
           title: "Super-Additive Contribution",
-          detail: `Cumulative=${bd?.cumulativePct ?? topo.effectivePct}% · Marginal gain=+${bd?.deltaPct ?? 0}% (compounds depth & memory, never divides 100%)`,
+          detail: `Cumulative=${bd?.cumulativePct ?? topo.effectivePct}% · Marginal=+${bd?.deltaPct ?? 0}%`,
         },
         {
           title: "Autonomy & 30B Anchor State",
           detail:
             node.offlineAutonomous && !node.online
-              ? `Offline autonomous on Last Record · ${node.pendingAnchors} pending 30B HippocampalAnchors ready for zero-conflict Merkle-DAG merge`
+              ? `Offline autonomous on Last Record · ${node.pendingAnchors} pending 30B anchors`
               : `Online via ${node.link_tier} (${node.latency_ms} ms) · HLC synchronized`,
         },
       ]);
@@ -486,7 +751,6 @@ function renderPulseCanvas() {
   refreshWireSnapshot();
   const topo = computeAdditiveTopology(state.nodes);
 
-  // 1. Living Pulse Ribbon
   const orb = document.getElementById("pulseOrb");
   const modeLabel = document.getElementById("pulseModeLabel");
   const modeDesc = document.getElementById("pulseModeDesc");
@@ -508,10 +772,8 @@ function renderPulseCanvas() {
     clockMeta.textContent = `HLC #${state.hlcCounter} · v${state.worldModelVer} · ${state.latestPulse.byteLength}B / 256B`;
   }
 
-  // 2. Super-Additive SVG Topology
   renderTopologySvg(topo);
 
-  // 3. Metrics
   const mAdd = document.getElementById("metricAdditiveVal");
   const mBr = document.getElementById("metricBranchesVal");
   const mMem = document.getElementById("metricMemoryVal");
@@ -525,7 +787,6 @@ function renderPulseCanvas() {
   }
   if (mVer) mVer.textContent = `v${state.worldModelVer}`;
 
-  // 4. Owned Device List
   const grid = document.getElementById("nodeGrid");
   if (grid) {
     grid.innerHTML = "";
@@ -549,121 +810,14 @@ function renderPulseCanvas() {
     });
   }
 
-  // 5. Guest Browser Compute Toggle
   const guestBtn = document.getElementById("btnGuestCompute");
   if (guestBtn) {
     guestBtn.textContent = state.guestComputeEnabled ? t("guestComputeOn") : t("guestComputeOff");
   }
-
-  // 6. Silent-by-Default Utterance Journal
-  renderUtteranceJournal();
-}
-
-function saveConfirmedAlias(candidate) {
-  if (!candidate || !candidate.query || !candidate.canonical) return;
-  state.confirmedAliases[candidate.query] = {
-    canonical: candidate.canonical,
-    description: candidate.description || "",
-    confirmed_at: Date.now(),
-  };
-  localStorage.setItem(STORAGE_ALIASES, JSON.stringify(state.confirmedAliases));
-}
-
-function renderUtteranceJournal() {
-  const journal = document.getElementById("utteranceJournal");
-  if (!journal) return;
-  journal.innerHTML = "";
-
-  if (!state.utterances.length) {
-    const empty = document.createElement("p");
-    empty.className = "paper-row-meta";
-    empty.textContent = t("utteranceSilentNote");
-    journal.appendChild(empty);
-    return;
-  }
-
-  for (const u of state.utterances) {
-    const row = document.createElement("div");
-    row.className = "paper-row";
-    const left = document.createElement("div");
-    left.style.flex = "1";
-    left.style.minWidth = "0";
-
-    const tag = document.createElement("span");
-    tag.className = "utterance-tag";
-    tag.textContent = u.trigger;
-
-    const textSpan = document.createElement("span");
-    textSpan.className = "paper-row-title";
-    textSpan.style.fontWeight = "400";
-    textSpan.textContent = u.text || u[state.locale] || u.zh;
-
-    const topLine = document.createElement("div");
-    topLine.append(tag, textSpan);
-    left.appendChild(topLine);
-
-    if (u.prompt) {
-      const pLine = document.createElement("div");
-      pLine.className = "paper-row-meta";
-      pLine.textContent = `↑ ${u.prompt}`;
-      left.appendChild(pLine);
-    }
-
-    if (u.fuzzyCandidate && !u.aliasResolved) {
-      const confirmRow = document.createElement("div");
-      confirmRow.className = "alias-confirm-row";
-      const okBtn = document.createElement("button");
-      okBtn.type = "button";
-      okBtn.className = "ink-text-link";
-      okBtn.textContent = t("confirmAlias");
-      const sep = document.createElement("span");
-      sep.className = "ink-dot";
-      sep.textContent = "·";
-      const noBtn = document.createElement("button");
-      noBtn.type = "button";
-      noBtn.className = "ink-text-link";
-      noBtn.textContent = t("rejectAlias");
-
-      okBtn.addEventListener("click", () => {
-        saveConfirmedAlias(u.fuzzyCandidate);
-        u.aliasResolved = `${t("aliasSaved")}：${u.fuzzyCandidate.displayQuery} → ${u.fuzzyCandidate.canonical}`;
-        renderUtteranceJournal();
-      });
-      noBtn.addEventListener("click", () => {
-        u.aliasResolved = t("aliasDismissed");
-        renderUtteranceJournal();
-      });
-      confirmRow.append(okBtn, sep, noBtn);
-      left.appendChild(confirmRow);
-    } else if (u.aliasResolved) {
-      const note = document.createElement("div");
-      note.className = "paper-row-meta";
-      note.textContent = u.aliasResolved;
-      left.appendChild(note);
-    }
-
-    if (u.traces && u.traces.length) {
-      const metaBtn = document.createElement("button");
-      metaBtn.type = "button";
-      metaBtn.className = "trace-whisper-btn";
-      metaBtn.textContent = `· ${u.ts} · ${t("traceToggle")}`;
-      metaBtn.addEventListener("click", () => openTraceDrawer(u.traces));
-      left.appendChild(metaBtn);
-    }
-
-    const right = document.createElement("div");
-    right.className = "paper-row-mono";
-    right.style.marginTop = "2px";
-    right.style.whiteSpace = "nowrap";
-    right.textContent = u.ts;
-
-    row.append(left, right);
-    journal.appendChild(row);
-  }
 }
 
 // ---------------------------------------------------------------------------
-// Tab 2 Rendering: <=256B StatePulse + 30B HippocampalAnchor + E2EE Archive
+// Tab 3 Rendering: <=256B StatePulse + 30B HippocampalAnchor + E2EE Archive
 // ---------------------------------------------------------------------------
 
 function renderSyncInspector() {
@@ -685,22 +839,17 @@ function renderSyncInspector() {
   if (ancEl) {
     const raw = state.latestAnchorBytes;
     const dec = unpackAnchor30B(raw);
-    const flagsHex = bytesToHex(raw.subarray(0, 2));
-    const rvqHex = bytesToHex(raw.subarray(2, 18));
-    const hlcHex = bytesToHex(raw.subarray(18, 24));
-    const verHex = bytesToHex(raw.subarray(24, 28));
-    const crcHex = bytesToHex(raw.subarray(28, 30));
     ancEl.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;">
         <div class="paper-row-title">HippocampalAnchor · Exact ${dec.byteLength} Bytes · CRC-16-CCITT 0x${dec.crc16.toString(16).padStart(4, "0").toUpperCase()} Verified</div>
         <div class="paper-row-mono" style="margin-top:0;">HLC=${dec.hlcMs}#${dec.hlcCounter} · world_ver=v${dec.worldModelVer}</div>
       </div>
       <div class="wire-hex-grid">
-        <span class="wire-seg"><strong>FLAGS(2B)</strong>${flagsHex}</span>
-        <span class="wire-seg"><strong>16K-RVQ(16B)</strong>${rvqHex}</span>
-        <span class="wire-seg"><strong>HLC48(6B)</strong>${hlcHex}</span>
-        <span class="wire-seg"><strong>VER(4B)</strong>${verHex}</span>
-        <span class="wire-seg"><strong>CRC16(2B)</strong>${crcHex}</span>
+        <span class="wire-seg"><strong>FLAGS(2B)</strong>${bytesToHex(raw.subarray(0, 2))}</span>
+        <span class="wire-seg"><strong>16K-RVQ(16B)</strong>${bytesToHex(raw.subarray(2, 18))}</span>
+        <span class="wire-seg"><strong>HLC48(6B)</strong>${bytesToHex(raw.subarray(18, 24))}</span>
+        <span class="wire-seg"><strong>VER(4B)</strong>${bytesToHex(raw.subarray(24, 28))}</span>
+        <span class="wire-seg"><strong>CRC16(2B)</strong>${bytesToHex(raw.subarray(28, 30))}</span>
       </div>
     `;
   }
@@ -709,12 +858,7 @@ function renderSyncInspector() {
 async function persistE2EETurn(prompt, reply) {
   const key = await ensureLocalKey();
   const convId = `ali_${Date.now().toString(36)}`;
-  const envelope = await encryptJsonE2EE(key, {
-    conv_id: convId,
-    prompt,
-    reply,
-    ts: Date.now(),
-  });
+  const envelope = await encryptJsonE2EE(key, { conv_id: convId, prompt, reply, ts: Date.now() });
   const record = { conv_id: convId, ...envelope, updated_at: Date.now() };
   state.e2eeRecords.unshift(record);
   state.e2eeRecords = state.e2eeRecords.slice(0, 20);
@@ -750,7 +894,6 @@ async function renderE2EEHistory() {
     }
     const row = document.createElement("div");
     row.className = "e2ee-pair";
-
     const left = document.createElement("div");
     const lTitle = document.createElement("div");
     lTitle.className = "paper-row-title";
@@ -772,7 +915,7 @@ async function renderE2EEHistory() {
 }
 
 // ---------------------------------------------------------------------------
-// Tab 3 Rendering: 24/7 Daemons + iOS TestFlight + Pure-UIA Modules + Studio
+// Tab 4 Rendering: 24/7 Daemons + iOS TestFlight + Pure-UIA Modules + Studio
 // ---------------------------------------------------------------------------
 
 function renderDownloads() {
@@ -823,75 +966,34 @@ function renderDownloads() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Interactive Actions (Human Summon, Synthetic Sleep, Offline Merkle Merge)
-// ---------------------------------------------------------------------------
-
-async function handleSummon(raw) {
-  const text = (raw || "").trim();
-  if (!text) return;
-
-  const gate = evaluateUtteranceGate({
-    trigger: "human_call",
-    cognitiveMode: state.cognitiveMode,
-    text,
-  });
-  if (!gate.speak) return;
-
-  const hasApiKey = Boolean(localStorage.getItem(STORAGE_APIKEY_ENC));
-  const result = respondLocalTurn(text, {
-    locale: state.locale,
-    contextCues: state.contextCues,
-    onlineNodes: state.nodes,
-    hasApiKey,
-    hasLiveNode: state.hasLiveNode,
-    confirmedAliases: state.confirmedAliases,
-  });
-  state.contextCues = result.updatedCues;
-  state.cognitiveMode = "task";
-
-  state.utterances.unshift({
-    id: `sum-${Date.now()}`,
-    trigger: "human_call",
-    prompt: text,
-    text: result.reply,
-    ts: nowTimeLabel(),
-    fuzzyCandidate: result.fuzzyCandidate,
-    traces: [
-      { title: "UtteranceGate", detail: `${gate.trigger} · ${gate.reason}` },
-      ...result.traces,
-    ],
-  });
-  state.utterances = state.utterances.slice(0, 12);
-
-  renderPulseCanvas();
-  renderSyncInspector();
-  await persistE2EETurn(text, result.reply);
-}
-
-function triggerSyntheticSleep() {
-  state.cognitiveMode = "sleep";
-  state.worldModelVer += 1;
-  state.anchorCount += 5;
-  const gate = evaluateUtteranceGate({
-    trigger: "verified_milestone",
-    cognitiveMode: "synthetic_sleep",
-    milestoneVerified: true,
-  });
-  if (gate.speak) {
-    state.utterances.unshift({
-      id: `sleep-${Date.now()}`,
-      trigger: "verified_milestone",
-      zh: `合成睡眠完成：新增 5 条 30B 海马体锚点并晋升世界模型至 v${state.worldModelVer}，热微专家零回退。`,
-      en: `Synthetic Sleep complete: consolidated 5 × 30B anchors and promoted world model to v${state.worldModelVer} with zero exam regression.`,
-      ja: `合成睡眠完了：30B アンカー 5 件を定着し、世界モデルを v${state.worldModelVer} へ更新しました（回帰ゼロ）。`,
-      ts: nowTimeLabel(),
-      traces: [
-        { title: "Synthetic Sleep", detail: `world_model_ver -> v${state.worldModelVer} · total anchors=${state.anchorCount}` },
-        { title: "CRC-16 Integrity", detail: "All 30B HippocampalAnchors verified bit-exact" },
-      ],
+function toggleNode4OfflineMerge() {
+  const n4 = state.nodes.find((n) => n.node_id === "node-4");
+  if (!n4) return;
+  if (!n4.online) {
+    const merged = n4.pendingAnchors || 6;
+    n4.online = true;
+    n4.link_tier = "WebRTC P2P";
+    n4.latency_ms = 8.4;
+    n4.pendingAnchors = 0;
+    state.anchorCount += merged;
+    emitProactiveMessage({
+      trigger: "offline_relay_report",
+      offlineMergedCount: merged,
+      kind: "offline",
+      provZh: `Node 4 离线合并 · +${merged}×30B`,
+      provEn: `Node 4 Offline Merge · +${merged}×30B`,
+      provJa: `Node 4 オフライン合流 · +${merged}×30B`,
+      zh: `Node 4 已恢复连网并完成 Merkle-DAG 零冲突合并：合流 ${merged} 条离线 30B 锚点（共 ${merged * 30} B），最新坐标已同步至所有自有节点。`,
+      en: `Node 4 reconnected and finished zero-conflict Merkle-DAG merge: ${merged} offline 30B anchors (${merged * 30} B) reconciled across all owned devices.`,
+      ja: `Node 4 が再接続し Merkle-DAG 無衝突マージを完了しました（オフライン 30B アンカー ${merged} 件 / ${merged * 30} B）。`,
+      traces: [{ title: "48-bit HLC + Merkle-DAG", detail: `${merged} × 30 B = ${merged * 30} B · zero conflicts` }],
     });
-    state.utterances = state.utterances.slice(0, 12);
+  } else {
+    n4.online = false;
+    n4.offlineAutonomous = true;
+    n4.link_tier = "Last Record";
+    n4.latency_ms = 0;
+    n4.pendingAnchors = 4;
   }
   triggerWaterDropRefresh(() => {
     renderPulseCanvas();
@@ -899,38 +1001,22 @@ function triggerSyntheticSleep() {
   });
 }
 
-function toggleNode4OfflineMerge() {
-  const n4 = state.nodes.find((n) => n.node_id === "node-4");
-  if (!n4) return;
-  if (!n4.online) {
-    // Reconnect and zero-conflict Merkle-DAG merge pending 30B anchors!
-    const merged = n4.pendingAnchors || 6;
-    n4.online = true;
-    n4.link_tier = "WebRTC P2P";
-    n4.latency_ms = 8.4;
-    n4.pendingAnchors = 0;
-    state.anchorCount += merged;
-    state.utterances.unshift({
-      id: `merge-${Date.now()}`,
-      trigger: "verified_milestone",
-      zh: `Node 4 已恢复连网：通过 48-bit HLC + Merkle-DAG 零冲突合流 ${merged} 条离线 30B 锚点（共 ${merged * 30} B）。`,
-      en: `Node 4 reconnected: zero-conflict 48-bit HLC + Merkle-DAG merged ${merged} offline 30B anchors (${merged * 30} B total).`,
-      ja: `Node 4 が再接続：48-bit HLC + Merkle-DAG によりオフライン 30B アンカー ${merged} 件（計 ${merged * 30} B）を無衝突マージしました。`,
-      ts: nowTimeLabel(),
-      traces: [
-        { title: "Merkle-DAG Delta Sync", detail: `${merged} × 30 B = ${merged * 30} B transferred · zero conflicts` },
-        { title: "Offline Continuity", detail: "Node 4 evolved from Last Record while disconnected and rejoined cleanly" },
-      ],
-    });
-    state.utterances = state.utterances.slice(0, 12);
-  } else {
-    // Disconnect Node 4 cleanly -> keeps evolving offline from Last Record
-    n4.online = false;
-    n4.offlineAutonomous = true;
-    n4.link_tier = "Last Record";
-    n4.latency_ms = 0;
-    n4.pendingAnchors = 4;
-  }
+function triggerSyntheticSleep() {
+  state.cognitiveMode = "sleep";
+  state.worldModelVer += 1;
+  state.anchorCount += 5;
+  emitProactiveMessage({
+    trigger: "sleep_insight",
+    surpriseScore: 0.84,
+    kind: "sleep",
+    provZh: `合成睡眠完成 · v${state.worldModelVer} · +5×30B`,
+    provEn: `Synthetic Sleep · v${state.worldModelVer} · +5×30B`,
+    provJa: `合成睡眠完了 · v${state.worldModelVer} · +5×30B`,
+    zh: `本轮合成睡眠固化 5 条 30B 海马体锚点并晋升世界模型至 v${state.worldModelVer}，预测编码误差收敛，热微专家零回退。`,
+    en: `Synthetic Sleep consolidated 5 × 30B anchors and promoted world model to v${state.worldModelVer} with zero regression.`,
+    ja: `合成睡眠で 30B アンカー 5 件を定着し、世界モデルを v${state.worldModelVer} へ更新しました（回帰ゼロ）。`,
+    traces: [{ title: "Synthetic Sleep", detail: `world_model_ver -> v${state.worldModelVer} · anchors=${state.anchorCount}` }],
+  });
   triggerWaterDropRefresh(() => {
     renderPulseCanvas();
     renderSyncInspector();
@@ -950,6 +1036,7 @@ async function syncFromEdge() {
   } catch {
     // Static / offline preview fallback
   }
+  renderDialogueStream();
   renderPulseCanvas();
   renderSyncInspector();
   await renderE2EEHistory();
@@ -976,8 +1063,7 @@ async function boot() {
   if (cycleBtn) {
     cycleBtn.addEventListener("click", () => {
       const order = ["zh", "en", "ja"];
-      const next = order[(order.indexOf(state.locale) + 1) % order.length];
-      setLocale(next);
+      setLocale(order[(order.indexOf(state.locale) + 1) % order.length]);
     });
   }
 
@@ -1031,15 +1117,96 @@ async function boot() {
     tab.addEventListener("click", () => switchZone(tab.dataset.zone));
   }
 
+  // Tab 1: Focus Avoidance + 4 Proactive Scenario Triggers + Direct Human Reply
+  document.getElementById("btnFocusToggle").addEventListener("click", () => {
+    if (state.focusState === "available") {
+      state.focusState = "deep_focus";
+      renderDialogueStream();
+    } else {
+      state.focusState = "available";
+      const flushed = state.deferredQueue.splice(0);
+      if (flushed.length) {
+        state.streamItems.push(...flushed);
+        triggerWaterDropRefresh(() => renderDialogueStream());
+      } else {
+        renderDialogueStream();
+      }
+    }
+  });
+
+  document.getElementById("btnSimDmn").addEventListener("click", () => {
+    state.cognitiveMode = "dmn";
+    emitProactiveMessage({
+      trigger: "dmn_association",
+      surpriseScore: 0.86,
+      kind: "dmn",
+      provZh: "DMN 自省 · 惊奇度 0.86 · 16K VSA 一次绑定",
+      provEn: "DMN Introspection · Surprise 0.86 · 16K VSA",
+      provJa: "DMN 内省 · 驚異度 0.86 · 16K VSA",
+      zh: "DMN 自省在 16K 超维坐标发现新同构：JEPA 潜在空间预测误差已由 0.91 压缩至 0.05，无需梯度刷题即可直接迁移至新模块。",
+      en: "DMN introspection found a 16K VSA structural isomorphism: JEPA latent prediction error compressed from 0.91 to 0.05, enabling direct one-shot transfer without RL grinding.",
+      ja: "DMN 内省により 16K VSA 空間で同型構造を発見：JEPA 予測誤差が 0.91 から 0.05 へ収束し、ワンショット転移が可能です。",
+      traces: [{ title: "Direct Understanding Trinity", detail: "JEPA + 16K VSA one-shot binding + Predictive Coding (surprise=0.86)" }],
+    });
+  });
+
+  document.getElementById("btnSimOffline").addEventListener("click", () => {
+    const n4 = state.nodes.find((n) => n.node_id === "node-4");
+    if (n4 && n4.online) {
+      n4.online = false;
+      n4.offlineAutonomous = true;
+      n4.pendingAnchors = 5;
+    }
+    toggleNode4OfflineMerge();
+  });
+
+  document.getElementById("btnSimFork").addEventListener("click", () => {
+    emitProactiveMessage({
+      trigger: "goal_fork_confirm",
+      goalForkPending: true,
+      kind: "fork",
+      provZh: "目标分岔确认 · GoalStack",
+      provEn: "GoalStack Decision Fork",
+      provJa: "目標分岐の確認 · GoalStack",
+      zh: "后台 GoalStack 到达关键分岔：夜间训练管线是先接入 xlangai/AgentNet 纯无障碍树轨迹，还是先跑 FineWeb-Edu 因果表征预热？请直接回复倾向。",
+      en: "Background GoalStack reached a decision fork: should overnight ETL prioritize xlangai/AgentNet zero-pixel A11y trajectories or FineWeb-Edu JEPA causal warmup first?",
+      ja: "背後の GoalStack が分岐点に到達しました。夜間 ETL は AgentNet 無障害ツリー軌跡と FineWeb-Edu 因果予熱のどちらを優先しますか？",
+      traces: [{ title: "GoalStack Fork", detail: "Requires operator preference before committing overnight ETL schedule" }],
+    });
+  });
+
+  document.getElementById("btnSimRisk").addEventListener("click", () => {
+    emitProactiveMessage({
+      trigger: "risk_threshold",
+      riskScore: 0.92,
+      kind: "risk",
+      provZh: "风险越阈拦截 · risk=0.92（穿透专注态）",
+      provEn: "Risk Threshold Intercept · risk=0.92 (bypasses focus)",
+      provJa: "リスク閾値遮断 · risk=0.92（集中回避を貫通）",
+      zh: "检测到目标脚本存在未签名高权限写入重试循环（risk=0.92 >= sure_at），已前置拦截并保持原子未修改状态，请确认是否放行。",
+      en: "Intercepted an unsigned privileged retry loop (risk=0.92 >= sure_at). State remains atomically untouched; confirm whether to abort or authorize via Ed25519.",
+      ja: "未署名の高権限リトライ循環を検知し前置遮断しました（risk=0.92）。状態は原子的に保護されています。",
+      traces: [{ title: "Gate 2 Risk Interception", detail: "risk=0.92 >= sure_at (0.75) · bypassed DEEP_FOCUS immediately" }],
+    });
+  });
+
+  document.getElementById("btnCancelReply").addEventListener("click", () => setReplyContext(null));
+
+  document.getElementById("chatForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const inp = document.getElementById("chatInput");
+    const val = inp.value;
+    inp.value = "";
+    await handleHumanReply(val);
+  });
+
+  // Tab 2 & Tab 3 controls
   document.getElementById("btnCycleMode").addEventListener("click", () => {
-    const nextIdx = (COGNITIVE_MODES.indexOf(state.cognitiveMode) + 1) % COGNITIVE_MODES.length;
-    state.cognitiveMode = COGNITIVE_MODES[nextIdx];
+    state.cognitiveMode = COGNITIVE_MODES[(COGNITIVE_MODES.indexOf(state.cognitiveMode) + 1) % COGNITIVE_MODES.length];
     renderPulseCanvas();
     renderSyncInspector();
   });
-
   document.getElementById("btnSleepNow").addEventListener("click", () => triggerSyntheticSleep());
-
   document.getElementById("btnAddNode").addEventListener("click", () => {
     const num = state.nodes.length + 1;
     const tag = Math.random().toString(36).slice(2, 6).toUpperCase();
@@ -1059,39 +1226,18 @@ async function boot() {
       renderSyncInspector();
     });
   });
-
   document.getElementById("btnToggleOffline").addEventListener("click", () => toggleNode4OfflineMerge());
-
   document.getElementById("btnGuestCompute").addEventListener("click", () => {
     state.guestComputeEnabled = !state.guestComputeEnabled;
     renderPulseCanvas();
   });
-
-  document.getElementById("btnSummonToggle").addEventListener("click", () => {
-    const form = document.getElementById("summonForm");
-    form.classList.toggle("hidden");
-    if (!form.classList.contains("hidden")) {
-      document.getElementById("chatInput").focus();
-    }
-  });
-
-  document.getElementById("summonForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const inp = document.getElementById("chatInput");
-    const val = inp.value;
-    inp.value = "";
-    await handleSummon(val);
-  });
-
   document.getElementById("btnMintAnchor").addEventListener("click", () => {
     state.anchorCount += 1;
     refreshWireSnapshot();
     renderPulseCanvas();
     renderSyncInspector();
   });
-
   document.getElementById("btnMergeOffline").addEventListener("click", () => toggleNode4OfflineMerge());
-
   document.getElementById("btnClearHistory").addEventListener("click", async () => {
     state.e2eeRecords = [];
     localStorage.removeItem(STORAGE_HISTORY);
