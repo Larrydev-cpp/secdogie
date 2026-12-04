@@ -452,15 +452,21 @@ test("Tidal Coral UI purity: zero water-drop remnants, Ocean Wave & Coral Vortex
   for (const id of [
     "oceanWaveStage",
     "coralVortexStage",
-    "vortexDistortFilter",
+    "vortexCanvas",
     "vortexCoralSvg",
     "btnThemeCover",
     "btnThemeWorkspace",
     "btnSyncVortex",
     "nbTabIndicator",
+    "dialogueStatusText",
+    "demoSimDock",
   ]) {
     assert.ok(html.includes(`id="${id}"`), `Missing #${id} in site/index.html`);
   }
+  // Simulator dock must remain strictly hidden by default in production HTML
+  assert.ok(html.includes('id="demoSimDock" class="demo-sim-dock hidden"'));
+  // Avoid slow per-frame CPU feDisplacementMap SVG filter on iOS Safari WebKit
+  assert.equal(html.includes("feDisplacementMap"), false);
   // Exact canonical main stem from site/assets/coral-icon.svg
   assert.ok(html.includes("M 118 394 Q 230 290 338 116"));
 
@@ -468,8 +474,11 @@ test("Tidal Coral UI purity: zero water-drop remnants, Ocean Wave & Coral Vortex
   assert.ok(css.includes(':root[data-theme="light"]'));
   assert.ok(css.includes(':root[data-theme="dark"]'));
   assert.ok(css.includes("prefers-reduced-motion: reduce"));
+  assert.equal(css.includes("vortexDistortFilter"), false);
 
   for (const loc of ["zh", "en", "ja"]) {
+    assert.ok(I18N[loc].statusAwakeTpl, `Missing statusAwakeTpl in ${loc}`);
+    assert.ok(I18N[loc].demoDockLabel, `Missing demoDockLabel in ${loc}`);
     assert.ok(I18N[loc].syncVortexHint, `Missing syncVortexHint in ${loc}`);
     assert.ok(I18N[loc].syncVortexSaved, `Missing syncVortexSaved in ${loc}`);
     assert.ok(I18N[loc].themeToDark, `Missing themeToDark in ${loc}`);

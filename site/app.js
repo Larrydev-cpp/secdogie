@@ -221,15 +221,16 @@ const state = {
       id: "pro-sleep-1",
       role: "ali",
       kind: "sleep",
-      provZh: "夜间合成睡眠 · 关联 2 条 30B 锚点",
-      provEn: "Overnight Synthetic Sleep · Linked 2 × 30B anchors",
-      provJa: "夜間合成睡眠 · 30B アンカー 2 件を結合",
-      zh: "昨夜合成睡眠在 16K 概念空间发现因果闭合：将 ReadProcessMemory 隔离至可选插件后，默认 atlas_mct 纯 UIA 路径零敏感 API 导入；14 条 30B 海马体锚点 CRC-16 校验全部通过。",
-      en: "Overnight Synthetic Sleep closed a causal link across 2 × 30B anchors: isolating ReadProcessMemory into an opt-in plugin keeps default atlas_mct strictly pure-UIA with zero AV-trigger imports; all 14 × 30B anchors verified CRC-16 clean.",
-      ja: "昨夜の合成睡眠で 2 件の 30B アンカー間の因果関係を確認しました。ReadProcessMemory を任意プラグインに分離し、標準 atlas_mct を純 UIA 経路に保っています（CRC-16 全件検証済）。",
+      provZh: "昨夜整理",
+      provEn: "Last night",
+      provJa: "昨夜の整理",
+      zh: "昨晚把桌面操控路径理顺了——默认不再触碰敏感系统接口，运行会更安静，也不容易触发误报。近期 14 条记忆已核对完好。",
+      en: "Tidied up the desktop control path overnight—it now avoids sensitive system APIs by default, keeping runs quieter with fewer false alerts. All 14 recent memories checked out cleanly.",
+      ja: "昨夜、操作モジュールの経路を整理しました。標準では敏感なシステム API に触れず、誤検知を抑えて静かに動きます。直近 14 件の記憶も整合しています。",
       ts: "02:40",
       traces: [
-        { title: "Synthetic Sleep · Predictive Coding", detail: "surprise=0.81 >= 0.65 · free-energy converged in 6 steps" },
+        { title: "Synthetic Sleep · Predictive Coding", detail: "16K causal closure · surprise=0.81 >= 0.65 · free-energy converged in 6 steps" },
+        { title: "Pure-UIA Control Isolation", detail: "ReadProcessMemory isolated into optional plugin; default atlas_mct strictly zero-pixel UIA" },
         { title: "30B HippocampalAnchor Slab", detail: "14 anchors × 30 B = 420 B · CRC-16-CCITT verified" },
       ],
     },
@@ -237,16 +238,16 @@ const state = {
       id: "pro-offline-1",
       role: "ali",
       kind: "offline",
-      provZh: "Node 4 离线接力 · 待合并 6×30B",
-      provEn: "Node 4 Offline Relay · 6 × 30B pending merge",
-      provJa: "Node 4 オフライン継続 · 6×30B 待機中",
-      zh: "离线节点 Node 4 已基于 Last Record 在无网环境下推进 6 条 30B 锚点（180 B），当前四节点叠加能力指数 93.0%。恢复连网后可零冲突合流至主脉络。",
-      en: "Offline Node 4 evolved 6 × 30B anchors (180 B) autonomously from Last Record without Internet. Compounded 4-node capability stands at 93.0%, ready for zero-conflict 48-bit HLC + Merkle-DAG merge on reconnect.",
-      ja: "オフラインの Node 4 は Last Record から 6 件の 30B アンカー（180 B）を自律生成しました。4 端末の加算指数は 93.0%。再接続時に無衝突マージ可能です。",
+      provZh: "离线设备 · Node 4",
+      provEn: "Offline · Node 4",
+      provJa: "オフライン · Node 4",
+      zh: "断网的那台设备刚才自己续完了 6 条进展，随时连上网就能自动合并进来，不会打乱你现在的上下文。",
+      en: "Your offline unit wrapped up 6 local thoughts on its own. Once it reconnects, they will fold in cleanly without disturbing your current thread.",
+      ja: "オフライン端末が独自に 6 件の進捗をまとめました。再接続すれば、今の文脈を乱さず自動で合流します。",
       ts: "04:12",
       traces: [
-        { title: "Offline Last Record Continuity", detail: "Node 4 disconnected · 6 × 30 B = 180 B local slab queued" },
-        { title: "Super-Additive Mesh", detail: "Node 1 (75%) -> +Node 2 (76%) -> +Node 3 (84%) -> +Node 4 (93%)" },
+        { title: "Offline Last Record Continuity", detail: "Node 4 disconnected · 6 × 30 B = 180 B local slab queued for 48-bit HLC + Merkle-DAG merge" },
+        { title: "Super-Additive Mesh", detail: "Node 1 (75%) -> +Node 2 (76%) -> +Node 3 (84%) -> +Node 4 (93.0%)" },
       ],
     },
   ],
@@ -378,6 +379,9 @@ function clearWaveOverlay() {
   if (!stage) return;
   stage.classList.remove("active");
   stage.style.opacity = "0";
+  setThreadCoords(0, 0, 0, 0);
+  const wTip = document.getElementById("waveTip");
+  if (wTip) wTip.setAttribute("opacity", "0");
   const splash = document.getElementById("waveSplash");
   if (splash) splash.innerHTML = "";
 }
@@ -633,6 +637,7 @@ export function triggerOceanWaveThemeToggle(originEl = null) {
   const duration = 940;
   const start = performance.now();
   waveRunning = true;
+  document.getElementById("oceanWaveStage")?.classList.add("active");
 
   const step = (now) => {
     const p = clamp01((now - start) / duration);
@@ -697,17 +702,17 @@ const CANONICAL_CORAL_NORM = [
 
 const HERO_CORAL_WIDTHS = [21 / 512, 15 / 512, 15 / 512, 14 / 512, 14 / 512, 15 / 512];
 
-const AMBIENT_RIBBONS = Array.from({ length: 12 }, (_, i) => ({
-  baseAngle: (i / 12) * Math.PI * 2 + (i % 2 === 0 ? 0.14 : -0.11),
-  radiusScale: 0.72 + (i % 3) * 0.14,
+const AMBIENT_RIBBONS = Array.from({ length: 16 }, (_, i) => ({
+  baseAngle: (i / 16) * Math.PI * 2 + (i % 2 === 0 ? 0.14 : -0.11),
+  radiusScale: 0.70 + (i % 4) * 0.11,
   swirl: 2.35 + (i % 4) * 0.34,
-  width: 2.0 + (i % 3) * 1.4,
+  width: 1.9 + (i % 3) * 1.45,
   tone: i % 3,
 }));
 
-const VORTEX_SPARKS = Array.from({ length: 28 }, (_, i) => ({
-  angle: (i / 28) * Math.PI * 2 + (i % 5) * 0.19,
-  startR: 0.24 + ((i * 37) % 100) / 130,
+const VORTEX_SPARKS = Array.from({ length: 36 }, (_, i) => ({
+  angle: (i / 36) * Math.PI * 2 + (i % 5) * 0.19,
+  startR: 0.22 + ((i * 37) % 100) / 128,
   speed: 0.85 + (i % 4) * 0.22,
   size: 1.3 + (i % 3) * 0.9,
   tone: i % 3,
@@ -741,10 +746,7 @@ function clearVortexOverlay() {
   if (viewport) {
     viewport.classList.remove("is-vortexing");
     viewport.style.transform = "";
-    viewport.style.filter = "";
   }
-  const disp = document.getElementById("vortexDisp");
-  if (disp) disp.setAttribute("scale", "0");
 
   const stage = document.getElementById("coralVortexStage");
   if (stage) {
@@ -764,8 +766,6 @@ function renderVortexFrame(rawP, hintKey = "syncVortexHint", reduced = false) {
   const canvas = document.getElementById("vortexCanvas");
   const centerWrap = document.getElementById("vortexCenterWrap");
   const viewport = document.getElementById("appViewport");
-  const turb = document.getElementById("vortexTurb");
-  const disp = document.getElementById("vortexDisp");
   const squircle = document.getElementById("vortexSquircle");
   const auraDisc = document.getElementById("vortexAuraDisc");
   const glowGroup = document.getElementById("vortexCoralGlow");
@@ -787,31 +787,24 @@ function renderVortexFrame(rawP, hintKey = "syncVortexHint", reduced = false) {
   stage.style.opacity = stageAlpha.toFixed(3);
 
   if (scrim) {
-    const scrimAlpha = smoothstep(0.04, 0.24, p) * (1 - smoothstep(0.78, 0.98, p));
+    const scrimAlpha = smoothstep(0.03, 0.22, p) * (1 - smoothstep(0.78, 0.98, p));
     scrim.style.opacity = scrimAlpha.toFixed(3);
   }
 
-  // 1. Live DOM subtle fluid distortion + centripetal pull (ONLY while active!)
+  // 1. Lightweight GPU-only centripetal pull (60fps on iOS Safari WebKit & desktop Chromium; stripped on end!)
   if (viewport && !reduced) {
     if (p > 0.005 && p < 0.96) {
       const warpBell = Math.sin(smoothstep(0.0, 0.78, p) * Math.PI);
       const pull = Math.pow(warpBell, 1.15);
       viewport.classList.add("is-vortexing");
-      viewport.style.transform = `scale(${(1 - 0.036 * pull).toFixed(4)}) rotate(${(-1.45 * pull).toFixed(2)}deg)`;
-      if (disp) disp.setAttribute("scale", (warpBell * 38).toFixed(1));
-      if (turb) {
-        const fx = (0.007 + 0.011 * warpBell).toFixed(4);
-        const fy = (0.011 + 0.009 * Math.sin(p * Math.PI * 1.4)).toFixed(4);
-        turb.setAttribute("baseFrequency", `${fx} ${fy}`);
-      }
+      viewport.style.transform = `translate3d(0,0,0) scale(${(1 - 0.042 * pull).toFixed(4)}) rotate(${(-1.85 * pull).toFixed(2)}deg)`;
     } else {
       viewport.classList.remove("is-vortexing");
       viewport.style.transform = "";
-      if (disp) disp.setAttribute("scale", "0");
     }
   }
 
-  // 2. High-DPI Fluid Vortex Canvas + 6 Hero Coral-Morphing Streams
+  // 2. High-DPI 60fps Fluid Vortex Canvas + 6 Hero Coral-Morphing Streams
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const targetW = Math.round(vw * dpr);
   const targetH = Math.round(vh * dpr);
@@ -825,10 +818,10 @@ function renderVortexFrame(rawP, hintKey = "syncVortexHint", reduced = false) {
     ctx.clearRect(0, 0, vw, vh);
 
     if (!reduced) {
-      const maxR = Math.hypot(vw, vh) * 0.56;
+      const maxR = Math.hypot(vw, vh) * 0.58;
       const sealSize = Math.min(228, vw * 0.52);
-      const ambientEnv = Math.sin(smoothstep(0.0, 0.72, p) * Math.PI);
-      const shrink = 1 - smoothstep(0.06, 0.68, p) * 0.84;
+      const ambientEnv = Math.sin(smoothstep(0.0, 0.74, p) * Math.PI);
+      const shrink = 1 - smoothstep(0.05, 0.68, p) * 0.84;
 
       const palette = isDark
         ? [
@@ -842,23 +835,34 @@ function renderVortexFrame(rawP, hintKey = "syncVortexHint", reduced = false) {
             [19, 37, 44], // deep celadon ink
           ];
 
-      // Concentric soft fluid slipstream rings pulling inward
+      // Soft volumetric radial fluid wash spiraling inward (replaces slow CPU feDisplacementMap on Safari)
       if (ambientEnv > 0.02) {
-        for (let k = 0; k < 3; k++) {
-          const rRing = maxR * (0.28 + k * 0.20) * (1 - smoothstep(0.0, 0.70, p) * 0.68);
-          if (rRing < sealSize * 0.24) continue;
+        const coreR = sealSize * (0.45 + 0.95 * (1 - smoothstep(0.0, 0.65, p)));
+        const well = ctx.createRadialGradient(cx, cy, sealSize * 0.06, cx, cy, coreR * 2.2);
+        const c0 = palette[1];
+        const c1 = palette[0];
+        well.addColorStop(0, `rgba(${c0[0]}, ${c0[1]}, ${c0[2]}, ${(ambientEnv * (isDark ? 0.24 : 0.16)).toFixed(3)})`);
+        well.addColorStop(0.45, `rgba(${c1[0]}, ${c1[1]}, ${c1[2]}, ${(ambientEnv * (isDark ? 0.18 : 0.12)).toFixed(3)})`);
+        well.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = well;
+        ctx.fillRect(0, 0, vw, vh);
+
+        // 4 concentric fluid slipstream arcs pulling inward
+        for (let k = 0; k < 4; k++) {
+          const rRing = maxR * (0.22 + k * 0.17) * (1 - smoothstep(0.0, 0.72, p) * 0.70);
+          if (rRing < sealSize * 0.22) continue;
           const col = palette[k % palette.length];
           ctx.beginPath();
-          const startA = p * (4.2 + k * 0.8) + k * 2.1;
-          ctx.arc(cx, cy, rRing, startA, startA + Math.PI * 1.28);
-          ctx.strokeStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${(ambientEnv * (isDark ? 0.22 : 0.16)).toFixed(3)})`;
-          ctx.lineWidth = 1.4 + k * 0.4;
+          const startA = -p * (4.4 + k * 0.7) + k * 1.65;
+          ctx.arc(cx, cy, rRing, startA, startA + Math.PI * 1.18);
+          ctx.strokeStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${(ambientEnv * (isDark ? 0.24 : 0.18)).toFixed(3)})`;
+          ctx.lineWidth = 1.4 + (k % 2) * 0.8;
           ctx.lineCap = "round";
           ctx.stroke();
         }
       }
 
-      // 12 ambient ocean-fluid logarithmic spiral ribbons
+      // Ambient ocean-fluid logarithmic spiral ribbons (soft wash + crisp core)
       if (ambientEnv > 0.02) {
         const segs = 28;
         for (const rib of AMBIENT_RIBBONS) {
@@ -866,7 +870,7 @@ function renderVortexFrame(rawP, hintKey = "syncVortexHint", reduced = false) {
           ctx.beginPath();
           for (let j = 0; j <= segs; j++) {
             const s = j / segs;
-            const r = maxR * rib.radiusScale * shrink * Math.pow(1 - s * 0.86, 1.34) + sealSize * 0.08 * s;
+            const r = maxR * rib.radiusScale * shrink * Math.pow(1 - s * 0.86, 1.32) + sealSize * 0.08 * s;
             const theta = rib.baseAngle + rib.swirl * s - p * 5.2;
             const x = cx + Math.cos(theta) * r;
             const y = cy + Math.sin(theta) * r;
@@ -874,12 +878,12 @@ function renderVortexFrame(rawP, hintKey = "syncVortexHint", reduced = false) {
             else ctx.lineTo(x, y);
           }
           const grad = ctx.createRadialGradient(cx, cy, sealSize * 0.12, cx, cy, maxR * rib.radiusScale * shrink + 10);
-          const peakA = ambientEnv * (isDark ? 0.56 : 0.42);
-          grad.addColorStop(0, `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${(peakA * 0.92).toFixed(3)})`);
-          grad.addColorStop(0.55, `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${(peakA * 0.48).toFixed(3)})`);
+          const peakA = ambientEnv * (isDark ? 0.62 : 0.48);
+          grad.addColorStop(0, `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${(peakA * 0.94).toFixed(3)})`);
+          grad.addColorStop(0.55, `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${(peakA * 0.50).toFixed(3)})`);
           grad.addColorStop(1, `rgba(${col[0]}, ${col[1]}, ${col[2]}, 0)`);
           ctx.strokeStyle = grad;
-          ctx.lineWidth = rib.width * (0.65 + 0.65 * ambientEnv);
+          ctx.lineWidth = rib.width * (0.72 + 0.72 * ambientEnv);
           ctx.lineCap = "round";
           ctx.lineJoin = "round";
           ctx.stroke();
@@ -1339,14 +1343,26 @@ function emitProactiveMessage(spec) {
 }
 
 function renderDialogueStream() {
+  const onlineCount = state.nodes.filter((n) => n.online).length;
+  const statusText = document.getElementById("dialogueStatusText");
+  if (statusText) {
+    statusText.textContent = t("statusAwakeTpl").replace("{n}", String(onlineCount));
+  }
+  const statusDot = document.getElementById("dialogueStatusDot");
+  if (statusDot) {
+    statusDot.className = `status-breath-dot mode-${state.cognitiveMode}`;
+  }
   const focusBtn = document.getElementById("btnFocusToggle");
   if (focusBtn) {
-    focusBtn.textContent = state.focusState === "deep_focus" ? t("focusDeep") : t("focusAvailable");
+    const isDeep = state.focusState === "deep_focus";
+    focusBtn.textContent = isDeep ? t("focusDeep") : t("focusAvailable");
+    focusBtn.title = isDeep ? t("focusDeepTitle") : t("focusAvailableTitle");
+    focusBtn.classList.toggle("is-quiet", isDeep);
   }
   const pill = document.getElementById("deferredPill");
   if (pill) {
     if (state.deferredQueue.length > 0) {
-      pill.textContent = `${t("deferredBadge")} (${state.deferredQueue.length})`;
+      pill.textContent = `${t("deferredBadge")} ${state.deferredQueue.length}`;
       pill.classList.remove("hidden");
     } else {
       pill.classList.add("hidden");
@@ -1495,13 +1511,16 @@ async function handleHumanReply(raw) {
     id: replyId,
     role: "ali",
     kind: "dmn",
-    provZh: `实时双向对话 · ${elapsed} ms`,
-    provEn: `Live Dialogue · ${elapsed} ms`,
-    provJa: `双方向対話 · ${elapsed} ms`,
+    provZh: "SecDogie",
+    provEn: "SecDogie",
+    provJa: "SecDogie",
     text: result.reply,
     ts: nowTimeLabel(),
     fuzzyCandidate: result.fuzzyCandidate,
-    traces: result.traces,
+    traces: [
+      { title: "Local Edge Turn", detail: `elapsed=${elapsed} ms · device-local E2EE` },
+      ...(result.traces || []),
+    ],
   });
 
   renderDialogueStream();
@@ -1652,9 +1671,9 @@ function renderGenesisStatus() {
 
   const pill = document.getElementById("genesisInlinePill");
   if (pill) {
-    pill.textContent = g.paused
-      ? `Genesis · ${g.mountedShards} sh · ${capLabel} · paused`
-      : `Genesis · ${g.mountedShards} sh · ${capLabel} · ${g.activeDomain}`;
+    const shortCap = g.totalMb >= 1024 ? `${gbNow.toFixed(1)} GB` : `${Math.round(g.totalMb)} MB`;
+    pill.textContent = g.paused ? `Genesis · ${shortCap} ‖` : `Genesis · ${shortCap}`;
+    pill.title = `${g.mountedShards} shards · ${capLabel} / ${g.budgetGb.toFixed(1)} GB · ${g.activeDomain}`;
   }
 
   const badge = document.getElementById("genesisModeBadge");
@@ -1915,13 +1934,13 @@ function toggleNode4OfflineMerge() {
       trigger: "offline_relay_report",
       offlineMergedCount: merged,
       kind: "offline",
-      provZh: `Node 4 离线合并 · +${merged}×30B`,
-      provEn: `Node 4 Offline Merge · +${merged}×30B`,
-      provJa: `Node 4 オフライン合流 · +${merged}×30B`,
-      zh: `Node 4 已恢复连网并完成 Merkle-DAG 零冲突合并：合流 ${merged} 条离线 30B 锚点（共 ${merged * 30} B），最新坐标已同步至所有自有节点。`,
-      en: `Node 4 reconnected and finished zero-conflict Merkle-DAG merge: ${merged} offline 30B anchors (${merged * 30} B) reconciled across all owned devices.`,
-      ja: `Node 4 が再接続し Merkle-DAG 無衝突マージを完了しました（オフライン 30B アンカー ${merged} 件 / ${merged * 30} B）。`,
-      traces: [{ title: "48-bit HLC + Merkle-DAG", detail: `${merged} × 30 B = ${merged * 30} B · zero conflicts` }],
+      provZh: "离线设备已合流",
+      provEn: "Offline unit merged",
+      provJa: "オフライン端末が合流",
+      zh: `离线设备 Node 4 刚刚恢复连接，已把 ${merged} 条进展无冲突合并到你的所有设备。`,
+      en: `Node 4 just came back online and merged ${merged} offline notes across your devices without conflict.`,
+      ja: `Node 4 が再接続し、オフライン中の ${merged} 件の進捗を競合なく全端末へ統合しました。`,
+      traces: [{ title: "48-bit HLC + Merkle-DAG", detail: `${merged} × 30 B = ${merged * 30} B · CRC-16 verified · zero conflicts` }],
     });
   } else {
     n4.online = false;
@@ -1932,6 +1951,7 @@ function toggleNode4OfflineMerge() {
   }
   triggerCoralVortexSync(() => {
     if (reconnecting) triggerTopologyMergeWave();
+    renderDialogueStream();
     renderPulseCanvas();
     renderSyncInspector();
   });
@@ -1945,15 +1965,16 @@ function triggerSyntheticSleep() {
     trigger: "sleep_insight",
     surpriseScore: 0.84,
     kind: "sleep",
-    provZh: `合成睡眠完成 · v${state.worldModelVer} · +5×30B`,
-    provEn: `Synthetic Sleep · v${state.worldModelVer} · +5×30B`,
-    provJa: `合成睡眠完了 · v${state.worldModelVer} · +5×30B`,
-    zh: `本轮合成睡眠固化 5 条 30B 海马体锚点并晋升世界模型至 v${state.worldModelVer}，预测编码误差收敛，热微专家零回退。`,
-    en: `Synthetic Sleep consolidated 5 × 30B anchors and promoted world model to v${state.worldModelVer} with zero regression.`,
-    ja: `合成睡眠で 30B アンカー 5 件を定着し、世界モデルを v${state.worldModelVer} へ更新しました（回帰ゼロ）。`,
-    traces: [{ title: "Synthetic Sleep", detail: `world_model_ver -> v${state.worldModelVer} · anchors=${state.anchorCount}` }],
+    provZh: "记忆整理完成",
+    provEn: "Memory settled",
+    provJa: "記憶の整理完了",
+    zh: `刚完成一轮安静整理，压实了 5 条新记忆，原有理解保持稳定没有回退。`,
+    en: `Finished a quiet consolidation pass—5 new memories settled cleanly with no regression.`,
+    ja: `静かな整理を一巡終え、新しい記憶 5 件を定着しました。既存の理解に後退はありません。`,
+    traces: [{ title: "Synthetic Sleep · Predictive Coding", detail: `world_model_ver -> v${state.worldModelVer} · +5 × 30 B (total ${state.anchorCount} anchors)` }],
   });
   triggerCoralVortexSync(() => {
+    renderDialogueStream();
     renderPulseCanvas();
     renderSyncInspector();
   });
@@ -2099,23 +2120,23 @@ async function boot() {
     }
   });
 
-  document.getElementById("btnSimDmn").addEventListener("click", () => {
+  document.getElementById("btnSimDmn")?.addEventListener("click", () => {
     state.cognitiveMode = "dmn";
     emitProactiveMessage({
       trigger: "dmn_association",
       surpriseScore: 0.86,
       kind: "dmn",
-      provZh: "DMN 自省 · 惊奇度 0.86 · 16K VSA 一次绑定",
-      provEn: "DMN Introspection · Surprise 0.86 · 16K VSA",
-      provJa: "DMN 内省 · 驚異度 0.86 · 16K VSA",
-      zh: "DMN 自省在 16K 超维坐标发现新同构：JEPA 潜在空间预测误差已由 0.91 压缩至 0.05，无需梯度刷题即可直接迁移至新模块。",
-      en: "DMN introspection found a 16K VSA structural isomorphism: JEPA latent prediction error compressed from 0.91 to 0.05, enabling direct one-shot transfer without RL grinding.",
-      ja: "DMN 内省により 16K VSA 空間で同型構造を発見：JEPA 予測誤差が 0.91 から 0.05 へ収束し、ワンショット転移が可能です。",
-      traces: [{ title: "Direct Understanding Trinity", detail: "JEPA + 16K VSA one-shot binding + Predictive Coding (surprise=0.86)" }],
+      provZh: "联想发现",
+      provEn: "New connection",
+      provJa: "新しい気づき",
+      zh: "刚才翻看旧思路时发现两套模块其实同构，现在的规律可以直接搬过去用，不用再从头摸索一遍。",
+      en: "Spotted a structural match between two modules while reflecting—what already works can carry straight over without relearning from scratch.",
+      ja: "振り返りの中で二つのモジュールが同じ構造だと分かりました。既存の学びをそのまま活かせます。",
+      traces: [{ title: "Direct Understanding Trinity", detail: "JEPA latent error 0.91 -> 0.05 · 16K VSA one-shot binding · surprise=0.86" }],
     });
   });
 
-  document.getElementById("btnSimOffline").addEventListener("click", () => {
+  document.getElementById("btnSimOffline")?.addEventListener("click", () => {
     const n4 = state.nodes.find((n) => n.node_id === "node-4");
     if (n4 && n4.online) {
       n4.online = false;
@@ -2125,33 +2146,33 @@ async function boot() {
     toggleNode4OfflineMerge();
   });
 
-  document.getElementById("btnSimFork").addEventListener("click", () => {
+  document.getElementById("btnSimFork")?.addEventListener("click", () => {
     emitProactiveMessage({
       trigger: "goal_fork_confirm",
       goalForkPending: true,
       kind: "fork",
-      provZh: "目标分岔确认 · GoalStack",
-      provEn: "GoalStack Decision Fork",
-      provJa: "目標分岐の確認 · GoalStack",
-      zh: "后台 GoalStack 到达关键分岔：夜间训练管线是先接入 xlangai/AgentNet 纯无障碍树轨迹，还是先跑 FineWeb-Edu 因果表征预热？请直接回复倾向。",
-      en: "Background GoalStack reached a decision fork: should overnight ETL prioritize xlangai/AgentNet zero-pixel A11y trajectories or FineWeb-Edu JEPA causal warmup first?",
-      ja: "背後の GoalStack が分岐点に到達しました。夜間 ETL は AgentNet 無障害ツリー軌跡と FineWeb-Edu 因果予熱のどちらを優先しますか？",
-      traces: [{ title: "GoalStack Fork", detail: "Requires operator preference before committing overnight ETL schedule" }],
+      provZh: "需要你拿主意",
+      provEn: "Quick preference",
+      provJa: "方針の確認",
+      zh: "今晚的后台学习有两个顺序可选：先补桌面操作轨迹，还是先打牢通用因果阅读？直接回复你的偏好就行。",
+      en: "Two options for tonight's background learning: prioritize desktop action traces first, or general causal reading? Reply with whichever you prefer.",
+      ja: "今夜の学習順を確認させてください。操作軌跡を先に進めますか、それとも汎用的な因果読解を優先しますか？",
+      traces: [{ title: "GoalStack Fork", detail: "xlangai/AgentNet pure-A11y trajectories vs FineWeb-Edu JEPA causal warmup" }],
     });
   });
 
-  document.getElementById("btnSimRisk").addEventListener("click", () => {
+  document.getElementById("btnSimRisk")?.addEventListener("click", () => {
     emitProactiveMessage({
       trigger: "risk_threshold",
       riskScore: 0.92,
       kind: "risk",
-      provZh: "风险越阈拦截 · risk=0.92（穿透专注态）",
-      provEn: "Risk Threshold Intercept · risk=0.92 (bypasses focus)",
-      provJa: "リスク閾値遮断 · risk=0.92（集中回避を貫通）",
-      zh: "检测到目标脚本存在未签名高权限写入重试循环（risk=0.92 >= sure_at），已前置拦截并保持原子未修改状态，请确认是否放行。",
-      en: "Intercepted an unsigned privileged retry loop (risk=0.92 >= sure_at). State remains atomically untouched; confirm whether to abort or authorize via Ed25519.",
-      ja: "未署名の高権限リトライ循環を検知し前置遮断しました（risk=0.92）。状態は原子的に保護されています。",
-      traces: [{ title: "Gate 2 Risk Interception", detail: "risk=0.92 >= sure_at (0.75) · bypassed DEEP_FOCUS immediately" }],
+      provZh: "已拦下异常写入",
+      provEn: "Blocked risky write",
+      provJa: "異常な書き込みを遮断",
+      zh: "拦下了一个反复尝试高权限写入的未签名脚本，文件目前原封未动。确认需要的话再授权放行。",
+      en: "Stopped an unsigned script retrying a privileged write. Nothing has been modified—let me know if you want to authorize or discard it.",
+      ja: "未署名のスクリプトが高権限の書き込みを繰り返していたため止めました。ファイルは未変更のまま保護されています。",
+      traces: [{ title: "Gate 2 Risk Interception", detail: "risk=0.92 >= sure_at (0.75) · bypassed DEEP_FOCUS · Ed25519 signature required" }],
     });
   });
 
@@ -2168,6 +2189,7 @@ async function boot() {
   // Tab 2 & Tab 3 controls
   document.getElementById("btnCycleMode").addEventListener("click", () => {
     state.cognitiveMode = COGNITIVE_MODES[(COGNITIVE_MODES.indexOf(state.cognitiveMode) + 1) % COGNITIVE_MODES.length];
+    renderDialogueStream();
     renderPulseCanvas();
     renderSyncInspector();
   });
@@ -2211,6 +2233,7 @@ async function boot() {
       pendingAnchors: 0,
     });
     triggerCoralVortexSync(() => {
+      renderDialogueStream();
       renderPulseCanvas();
       renderSyncInspector();
     });
@@ -2235,9 +2258,14 @@ async function boot() {
     await renderE2EEHistory();
   });
 
+  const params = new URLSearchParams(window.location.search);
+  const demoDock = document.getElementById("demoSimDock");
+  if (demoDock && params.get("demo") === "1") {
+    demoDock.classList.remove("hidden");
+  }
+
   applyLocale();
 
-  const params = new URLSearchParams(window.location.search);
   if (params.get("onboard") === "step2") {
     showWorkspace(true);
   }
