@@ -6,6 +6,7 @@ thread and lands in the snapshot, so the view never calls Qt from a thread.
 """
 from __future__ import annotations
 
+import json
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +34,7 @@ class Snapshot:
     returncode: int | None = None
     link: str = ""                 # the node's reply to the last link check
     log: tuple[str, ...] = field(default_factory=tuple)
+    genesis_status: dict[str, object] = field(default_factory=dict)
 
 
 class StudioController:
@@ -162,6 +164,16 @@ class StudioController:
                     listen = f"{ready.host}:{ready.port}"
             else:
                 state, code = EXITED, node.returncode
+        g_status: dict[str, object] = {}
+        life_record = self.profile.root / "life" / "last_record.json"
+        if life_record.exists():
+            try:
+                raw_rec = json.loads(life_record.read_text(encoding="utf-8"))
+                gs = raw_rec.get("genesis_status")
+                if isinstance(gs, dict):
+                    g_status = dict(gs)
+            except (OSError, ValueError):
+                pass
         return Snapshot(True, busy=busy, error=error, node_state=state, node_did=ids[0], app_did=ids[1],
                         operator_did=ids[2], roles=tuple(settings.get("roles", ())), listen=listen, pid=pid,
-                        returncode=code, link=link, log=log)
+                        returncode=code, link=link, log=log, genesis_status=g_status)

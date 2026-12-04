@@ -227,6 +227,8 @@
             <p data-i18n="dialogueSub"></p>
           </div>
           <div class="editorial-actions">
+            <button id="genesisInlinePill" class="genesis-pill" type="button" title="First-Boot Genesis"></button>
+            <span class="ink-dot">·</span>
             <button id="btnFocusToggle" class="ink-text-link" type="button"></button>
             <span id="deferredPill" class="deferred-pill hidden"></span>
           </div>
@@ -286,6 +288,27 @@
             </div>
           </div>
           <div id="pulseClockMeta" class="paper-row-mono" style="margin-top:0;text-align:right;"></div>
+        </div>
+
+        <!-- First-Boot Genesis Full-Scale Ingestion Observability Strip -->
+        <div class="genesis-card" id="genesisStatusCard">
+          <div class="genesis-card-top">
+            <div>
+              <div class="genesis-title-row">
+                <span id="genesisTitle" class="pulse-mode-title" data-i18n="genesisTitle"></span>
+                <span id="genesisModeBadge" class="genesis-mode-badge">CORTICAL_TRAINED</span>
+              </div>
+              <div id="genesisMeta" class="pulse-mode-desc"></div>
+            </div>
+            <div class="editorial-actions">
+              <button id="btnGenesisTier" class="ink-text-link" type="button"></button>
+              <span class="ink-dot">·</span>
+              <button id="btnGenesisToggle" class="ink-text-link" type="button"></button>
+            </div>
+          </div>
+          <div class="genesis-track" aria-hidden="true">
+            <div id="genesisProgressFill" class="genesis-track-fill" style="width: 38%;"></div>
+          </div>
         </div>
 
         <div class="topology-section">

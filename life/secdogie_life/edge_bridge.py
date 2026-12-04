@@ -95,19 +95,26 @@ class EdgeSignalingClient:
         additive_pct: float,
         anchor_head_hex: str,
         hlc_ms: int,
+        genesis_status: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        _status, data = self._request(
-            "POST",
-            "/api/hub/pulse",
-            {
-                "node_id": self.node_id,
-                "cognitive_mode": cognitive_mode,
-                "world_model_ver": world_model_ver,
-                "additive_pct": round(additive_pct, 1),
-                "anchor_head_hex": anchor_head_hex[:32],
-                "hlc_ms": int(hlc_ms),
-            },
-        )
+        payload: dict[str, Any] = {
+            "node_id": self.node_id[:24],
+            "cognitive_mode": cognitive_mode,
+            "world_model_ver": world_model_ver,
+            "additive_pct": round(additive_pct, 1),
+            "anchor_head_hex": anchor_head_hex[:16],
+            "hlc_ms": int(hlc_ms),
+        }
+        if genesis_status:
+            candidate = dict(payload)
+            candidate["g_sh"] = int(genesis_status.get("mounted_shards", genesis_status.get("shards_mounted", 0)))
+            candidate["g_mb"] = int(round(float(genesis_status.get("total_mb", 0))))
+            candidate["g_dom"] = str(genesis_status.get("active_domain", "idle"))[:10]
+            candidate["g_tr"] = bool(genesis_status.get("cortical_trained", False))
+            candidate["g_pa"] = bool(genesis_status.get("paused", False))
+            if len(json.dumps(candidate, separators=(",", ":")).encode()) <= 256:
+                payload = candidate
+        _status, data = self._request("POST", "/api/hub/pulse", payload)
         return data
 
     def send_signal(

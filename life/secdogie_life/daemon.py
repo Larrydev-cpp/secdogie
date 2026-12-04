@@ -24,6 +24,7 @@ from secdogie_citadel.cortex import (
     MODALITY_SLEEP_CONSOLIDATED,
     HippocampalAnchor,
     HippocampalAnchorStore,
+    MultiShardMemoryPool,
     RecurrentPeerCortex,
     RVQ16KQuantizer,
     pack_header_flags,
@@ -32,6 +33,11 @@ from secdogie_citadel.mind import AbstractionLibrary, SleepAbstractionReport
 from secdogie_identity import Identity
 
 from .edge_bridge import EdgeSignalingClient
+from .genesis_bootstrap import (
+    GenesisBootstrapConfig,
+    GenesisBootstrapper,
+    GenesisStatus,
+)
 from .hlc import HybridLogicalClock, MergeReport, MerkleAnchorDAG
 from .pulse import CognitiveMode, StatePulse
 from .utterance_gate import (
@@ -80,6 +86,8 @@ class LifeConfig:
     key_count: int = 128  # 16,384 fast default for daemon startup; scales to 512/1024 (262K–1M)
     top_k: int = 8
     proactive_cooldown_s: float = 0.0  # configurable cooldown (e.g. 120s in live mode, 0s in deterministic tests)
+    auto_genesis: bool = False  # True -> auto-launch non-blocking background GenesisBootstrapper on first boot
+    genesis_config: GenesisBootstrapConfig | None = None
 
 
 class LifeDaemon:
@@ -95,11 +103,14 @@ class LifeDaemon:
         utterance_gate: UtteranceGate | None = None,
         scheduler: ProactiveUtteranceScheduler | None = None,
         abstractions: AbstractionLibrary | None = None,
+        memory_pool: MultiShardMemoryPool | None = None,
+        genesis_stream_factory=None,
+        genesis_disk_free_fn=None,
         now_sec_fn=None,
     ) -> None:
         self.cfg = config or LifeConfig()
         self.identity = identity or Identity.generate()
-        self.quantizer = quantizer or RVQ16KQuantizer(codebook_size=64, seed=16384)
+        self.quantizer = quantizer or RVQ16KQuantizer(codebook_size=256 if self.cfg.genesis_config else 64, seed=16384)
         self.cortex = cortex or RecurrentPeerCortex(
             dim=64,
             key_count=self.cfg.key_count,
@@ -118,6 +129,7 @@ class LifeDaemon:
         self.dag = MerkleAnchorDAG(clock=self.clock)
         self.anchor_store = HippocampalAnchorStore(quantizer=self.quantizer)
         self.abstractions = abstractions or AbstractionLibrary(node_id=self.cfg.node_id)
+        self.memory_pool = memory_pool if memory_pool is not None else MultiShardMemoryPool()
 
         self.mode: CognitiveMode = CognitiveMode.DMN
         self.cycle_count: int = 0
@@ -125,7 +137,28 @@ class LifeDaemon:
         self.sleep_cycles: int = 0
         self.pending_goals: list[PendingGoal] = []
         self._cortical_state = None
+        self.genesis: GenesisBootstrapper | None = None
         self._load_last_record()
+
+        if self.cfg.genesis_config is not None or self.cfg.auto_genesis:
+            gcfg = self.cfg.genesis_config or GenesisBootstrapConfig(
+                node_id=self.cfg.node_id,
+                shards_dir=self.cfg.state_dir / "born",
+                manifest_path=self.cfg.state_dir / "born" / "weight_manifest.json",
+                checkpoint_path=self.cfg.state_dir / "born" / "genesis_checkpoint.json",
+            )
+            self.genesis = GenesisBootstrapper(
+                gcfg,
+                quantizer=self.quantizer,
+                pool=self.memory_pool,
+                scheduler=self.scheduler,
+                abstractions=self.abstractions,
+                on_proactive_event=self._append_proactive_log,
+                stream_factory=genesis_stream_factory,
+                disk_free_fn=genesis_disk_free_fn,
+            )
+            if self.cfg.auto_genesis and not self.cfg.offline_mode and self.genesis.available and self.genesis.needs_first_boot():
+                self.genesis.start_background()
 
     @property
     def last_record_path(self) -> Path:
@@ -172,11 +205,82 @@ class LifeDaemon:
         with self.proactive_log_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(ev.to_dict(), ensure_ascii=False) + "\n")
 
+    def genesis_status(self) -> GenesisStatus:
+        """Return current First-Boot Genesis ingestion & hot-mounted ``SDMEM001`` status."""
+        if self.genesis is not None:
+            return self.genesis.status()
+        enc = self.quantizer.encoding_mode.value
+        return GenesisStatus(
+            state="idle",
+            tier="standard",
+            mounted_shards=len(self.memory_pool),
+            total_bytes=self.memory_pool.total_disk_bytes,
+            total_mb=round(self.memory_pool.total_disk_bytes / (1024 * 1024), 2),
+            total_gb=round(self.memory_pool.total_disk_bytes / (1024 * 1024 * 1024), 4),
+            disk_budget_gb=3.0,
+            total_slots=self.memory_pool.total_occupied_slots,
+            active_domain="idle",
+            encoding_mode=enc,
+            cortical_trained=(enc == "cortical_trained"),
+            paused=False,
+            on_battery=False,
+            ram_rss_mb=0.0,
+            records_written=0,
+            pixel_fields_stripped=0,
+            throughput_rec_per_s=0.0,
+            throughput_mb_per_s=0.0,
+            assigned_domains=(),
+            completed_domains=(),
+            authorized_dirs=(),
+            needs_first_boot=(len(self.memory_pool) == 0),
+            resumed_from_checkpoint=False,
+        )
+
+    def pause_genesis(self) -> bool:
+        return self.genesis.pause() if self.genesis is not None else False
+
+    def resume_genesis(self) -> bool:
+        return self.genesis.resume() if self.genesis is not None else False
+
+    def set_genesis_disk_budget_gb(self, gb: float) -> bool:
+        return self.genesis.set_disk_budget_gb(gb) if self.genesis is not None else False
+
+    def set_genesis_power_source(self, *, on_battery: bool) -> None:
+        if self.genesis is not None:
+            self.genesis.set_power_source(on_battery=on_battery)
+
+    def authorize_and_ingest_directory(
+        self,
+        directory: str | Path,
+        *,
+        max_files: int = 2000,
+        run_dreamcoder_sleep: bool = True,
+    ):
+        if self.genesis is None:
+            raise RuntimeError("GenesisBootstrapper is not initialized on this LifeDaemon")
+        res, sleep_rep = self.genesis.authorize_and_ingest_directory(
+            directory,
+            max_files=max_files,
+            run_dreamcoder_sleep=run_dreamcoder_sleep,
+        )
+        self.save_last_record()
+        return res, sleep_rep
+
+    def query_memory_pool(self, text: str, *, top_k: int = 5, probe_k: int = 8):
+        return self.memory_pool.query_text(text, top_k=top_k, probe_k=probe_k)
+
+    def close(self) -> None:
+        if self.genesis is not None:
+            self.genesis.close()
+        else:
+            self.memory_pool.close_all()
+
     def save_last_record(self) -> None:
         """Atomically persist Last Record checkpoint, 30B anchor slab, and DreamCoder abstractions."""
         self.cfg.state_dir.mkdir(parents=True, exist_ok=True)
         self.anchor_slab_path.write_bytes(self.dag.export_slab())
         abs_sha = self.abstractions.save(self.abstractions_path)
+        g_stat = self.genesis.status().to_dict() if self.genesis is not None else None
         record = {
             "node_id": self.cfg.node_id,
             "did": self.identity.did,
@@ -189,6 +293,8 @@ class LifeDaemon:
             "abstraction_count": len(self.abstractions),
             "abstraction_merkle_root": self.abstractions.merkle_root_hex(),
             "abstraction_sha256": abs_sha,
+            "encoding_mode": self.quantizer.encoding_mode.value,
+            "genesis_status": g_stat,
             "offline_mode": self.cfg.offline_mode,
             "pending_proactive_events": len(self.scheduler.event_queue),
             "saved_at": time.time(),
@@ -399,6 +505,7 @@ class LifeDaemon:
             branch_capacity=self.cfg.branch_capacity,
             peak_utilization_pct=self.cfg.peak_utilization_pct,
             offline_relay=self.cfg.offline_mode,
+            genesis_status=self.genesis.status().to_pulse_status() if self.genesis is not None else None,
         ).sign(self.identity)
 
         if persist:
@@ -456,16 +563,24 @@ class LifeDaemon:
         return rep, event
 
     def sync_with_peer(self, peer: LifeDaemon) -> tuple[MergeReport, MergeReport]:
-        """Bidirectional zero-conflict Merkle-DAG delta sync for 30B anchors + DreamCoder primitives."""
+        """Bidirectional zero-conflict Merkle-DAG delta sync for 30B anchors, primitives & shards."""
         to_peer = self.dag.delta_for_peer(peer.dag.anchor_ids())
         to_self = peer.dag.delta_for_peer(self.dag.anchor_ids())
         self_abs = self.abstractions.export_merkle_bundle()
         peer_abs = peer.abstractions.export_merkle_bundle()
         peer.abstractions.merge_merkle_bundle(self_abs)
         self.abstractions.merge_merkle_bundle(peer_abs)
+        if self.genesis is not None and peer.genesis is not None:
+            self.genesis.sync_shards_with_peer(peer.genesis)
         rep_peer, _ = peer.merge_remote_slab(self.cfg.node_id, to_peer, emit_proactive_report=True)
         rep_self, _ = self.merge_remote_slab(peer.cfg.node_id, to_self, emit_proactive_report=True)
         return rep_self, rep_peer
+
+    def sync_shards_with_peer(self, peer: LifeDaemon) -> tuple[int, int]:
+        """Bidirectional SHA-256-verified ``SDMEM001`` shard relay across cooperative owned nodes."""
+        if self.genesis is None or peer.genesis is None:
+            return 0, 0
+        return self.genesis.sync_shards_with_peer(peer.genesis)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -476,6 +591,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--offline", action="store_true", help="Run in offline Last Record relay mode")
     parser.add_argument("--sleep", action="store_true", help="Run a Synthetic Sleep consolidation cycle")
     parser.add_argument("--goal", default="", help="Optional verified goal description to record during tick")
+    parser.add_argument(
+        "--genesis",
+        choices=("off", "auto", "standard", "frontier-full"),
+        default="off",
+        help="First-Boot full-scale single-pass SDMEM001 Genesis tier (standard=2-4GB, frontier-full=10-32GB)",
+    )
+    parser.add_argument("--disk-budget-gb", type=float, default=None, help="Override SSD disk budget in GB for Genesis shards")
+    parser.add_argument("--shard-size-mb", type=int, default=None, help="Per-shard chunk size in MB (default 256/512)")
+    parser.add_argument("--basis", default="born/canonical_basis_16k.bin", help="Path to frozen canonical_basis_16k.bin")
+    parser.add_argument("--shards-dir", default="born", help="Target directory for hot-mounted SDMEM001 shards")
+    parser.add_argument("--manifest", default="born/weight_manifest.json", help="Path to weight_manifest.json")
+    parser.add_argument("--authorize-dir", action="append", default=[], help="Explicit local directory to digest once (zero upload)")
+    parser.add_argument("--on-battery", action="store_true", help="Enable gentle low-power battery I/O throttling")
+    parser.add_argument("--wait-genesis", action="store_true", help="Wait for background Genesis pass before exiting")
+    parser.add_argument("--genesis-dry-init", action="store_true", help="Initialize Genesis config/status without fetching remote streams")
     parser.add_argument("--edge-url", default="", help="Optional site/worker.js URL for real signaling & 30B sync")
     parser.add_argument("--session-cookie", default="", help="Optional shared sd_session cookie for multi-node hub")
     parser.add_argument("--peer-node", default="", help="Target peer node_id for WebRTC signaling / 30B delta relay")
@@ -487,101 +617,131 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    gcfg: GenesisBootstrapConfig | None = None
+    auto_genesis = False
+    if args.genesis != "off" or args.authorize_dir:
+        tier_name = "standard" if args.genesis in ("off", "auto") else args.genesis
+        shards_dir = Path(args.shards_dir)
+        gcfg = GenesisBootstrapConfig(
+            node_id=args.node_id,
+            tier=tier_name,
+            basis_path=Path(args.basis),
+            manifest_path=Path(args.manifest),
+            shards_dir=shards_dir,
+            checkpoint_path=shards_dir / "genesis_checkpoint.json",
+            disk_budget_gb=args.disk_budget_gb,
+            shard_size_mb=args.shard_size_mb,
+            on_battery=args.on_battery,
+        )
+        auto_genesis = (args.genesis != "off") and (not args.genesis_dry_init) and (not args.offline)
+
     daemon = LifeDaemon(
         LifeConfig(
             node_id=args.node_id,
             state_dir=Path(args.state_dir),
             offline_mode=args.offline,
+            auto_genesis=auto_genesis,
+            genesis_config=gcfg,
         )
     )
-    if args.goal:
-        daemon.enqueue_goal(f"goal-{daemon.cycle_count + 1}", args.goal, verified=True)
+    try:
+        for auth_dir in args.authorize_dir:
+            daemon.authorize_and_ingest_directory(auth_dir)
+        if args.wait_genesis and daemon.genesis is not None:
+            daemon.genesis.wait(timeout=3600.0)
+        if args.goal:
+            daemon.enqueue_goal(f"goal-{daemon.cycle_count + 1}", args.goal, verified=True)
 
-    last_rep: MicroCycleReport | None = None
-    for _ in range(max(1, args.ticks)):
-        last_rep = daemon.tick(force_sleep=args.sleep)
-    assert last_rep is not None
+        last_rep: MicroCycleReport | None = None
+        for _ in range(max(1, args.ticks)):
+            last_rep = daemon.tick(force_sleep=args.sleep)
+        assert last_rep is not None
 
-    edge_summary: dict[str, object] = {}
-    if args.edge_url and not args.offline:
-        client = EdgeSignalingClient(args.edge_url, node_id=daemon.cfg.node_id, did=daemon.identity.did)
-        if args.session_cookie:
-            client.session_cookie = args.session_cookie
-        else:
-            client.authenticate_sandbox(daemon.cfg.node_id)
-        hb = client.heartbeat(label=daemon.cfg.node_id, link_tier="webrtc_p2p", latency_ms=4.2)
-        pulse_resp = client.publish_pulse(
-            cognitive_mode=last_rep.mode.value,
-            world_model_ver=daemon.cortex.world_model_ver,
-            additive_pct=float(daemon.cfg.peak_utilization_pct),
-            anchor_head_hex=daemon.dag.root_hash_hex(),
-            hlc_ms=int(time.time() * 1000),
-        )
-        edge_summary = {
-            "session_cookie": client.session_cookie,
-            "hub_nodes": len(hb.get("nodes", [])),
-            "pulse_bytes_wire": pulse_resp.get("bytes", 0),
-        }
-
-        if args.edge_action == "offer" and args.peer_node:
-            sig = daemon.identity.sign(f"offer:{daemon.cfg.node_id}:{args.peer_node}".encode()).hex()
-            client.send_signal(
-                to_node=args.peer_node,
-                signal_type="offer",
-                payload_e2ee=f"v=0;ice-ufrag={daemon.cfg.node_id};e2ee=1",
-                did_signature=sig,
+        edge_summary: dict[str, object] = {}
+        if args.edge_url and not args.offline:
+            client = EdgeSignalingClient(args.edge_url, node_id=daemon.cfg.node_id, did=daemon.identity.did)
+            if args.session_cookie:
+                client.session_cookie = args.session_cookie
+            else:
+                client.authenticate_sandbox(daemon.cfg.node_id)
+            hb = client.heartbeat(label=daemon.cfg.node_id, link_tier="webrtc_p2p", latency_ms=4.2)
+            pulse_resp = client.publish_pulse(
+                cognitive_mode=last_rep.mode.value,
+                world_model_ver=daemon.cortex.world_model_ver,
+                additive_pct=float(daemon.cfg.peak_utilization_pct),
+                anchor_head_hex=daemon.dag.root_hash_hex(),
+                hlc_ms=int(time.time() * 1000),
+                genesis_status=daemon.genesis.status().to_dict() if daemon.genesis is not None else None,
             )
-            edge_summary["sent_signal"] = "offer"
-        elif args.edge_action == "answer" and args.peer_node:
-            frames = client.poll_signals()
-            offers = [f for f in frames if f.get("signal_type") == "offer"]
-            sig = daemon.identity.sign(f"answer:{daemon.cfg.node_id}:{args.peer_node}".encode()).hex()
-            client.send_signal(
-                to_node=args.peer_node,
-                signal_type="answer",
-                payload_e2ee=f"v=0;ice-ufrag={daemon.cfg.node_id};ack={len(offers)}",
-                did_signature=sig,
-            )
-            edge_summary["received_offers"] = len(offers)
-            edge_summary["sent_signal"] = "answer"
-        elif args.edge_action == "push-delta" and args.peer_node:
-            slab = daemon.dag.export_slab()
-            sig = daemon.identity.sign(slab).hex()
-            client.send_anchor_delta_slab(to_node=args.peer_node, raw_slab=slab, did_signature=sig)
-            edge_summary["pushed_slab_bytes"] = len(slab)
-        elif args.edge_action == "pull-merge":
-            frames = client.poll_signals()
-            merged_total = 0
-            proactive_emitted: list[dict[str, object]] = []
-            for frame in frames:
-                if frame.get("signal_type") == "anchor_delta_30b":
-                    raw = base64.b64decode(str(frame.get("payload_e2ee", "")))
-                    rep, ev = daemon.merge_remote_slab(str(frame.get("from_node", "peer")), raw)
-                    merged_total += rep.added
-                    if ev is not None:
-                        proactive_emitted.append(ev.to_dict())
-            edge_summary["polled_frames"] = len(frames)
-            edge_summary["merged_new"] = merged_total
-            edge_summary["proactive_reports"] = proactive_emitted
+            edge_summary = {
+                "session_cookie": client.session_cookie,
+                "hub_nodes": len(hb.get("nodes", [])),
+                "pulse_bytes_wire": pulse_resp.get("bytes", 0),
+            }
 
-    print(
-        json.dumps(
-            {
-                "node_id": daemon.cfg.node_id,
-                "did": daemon.identity.did,
-                "mode": last_rep.mode.value,
-                "cycle": last_rep.cycle,
-                "pulse_bytes": len(last_rep.pulse.pack_wire()),
-                "anchors": len(daemon.dag),
-                "anchor_slab_bytes": daemon.dag.total_bytes,
-                "merkle_root": daemon.dag.root_hash_hex(),
-                "spoke": last_rep.utterance.should_speak,
-                "proactive_events": [e.to_dict() for e in daemon.scheduler.event_queue],
-                "edge": edge_summary,
-            },
-            ensure_ascii=False,
+            if args.edge_action == "offer" and args.peer_node:
+                sig = daemon.identity.sign(f"offer:{daemon.cfg.node_id}:{args.peer_node}".encode()).hex()
+                client.send_signal(
+                    to_node=args.peer_node,
+                    signal_type="offer",
+                    payload_e2ee=f"v=0;ice-ufrag={daemon.cfg.node_id};e2ee=1",
+                    did_signature=sig,
+                )
+                edge_summary["sent_signal"] = "offer"
+            elif args.edge_action == "answer" and args.peer_node:
+                frames = client.poll_signals()
+                offers = [f for f in frames if f.get("signal_type") == "offer"]
+                sig = daemon.identity.sign(f"answer:{daemon.cfg.node_id}:{args.peer_node}".encode()).hex()
+                client.send_signal(
+                    to_node=args.peer_node,
+                    signal_type="answer",
+                    payload_e2ee=f"v=0;ice-ufrag={daemon.cfg.node_id};ack={len(offers)}",
+                    did_signature=sig,
+                )
+                edge_summary["received_offers"] = len(offers)
+                edge_summary["sent_signal"] = "answer"
+            elif args.edge_action == "push-delta" and args.peer_node:
+                slab = daemon.dag.export_slab()
+                sig = daemon.identity.sign(slab).hex()
+                client.send_anchor_delta_slab(to_node=args.peer_node, raw_slab=slab, did_signature=sig)
+                edge_summary["pushed_slab_bytes"] = len(slab)
+            elif args.edge_action == "pull-merge":
+                frames = client.poll_signals()
+                merged_total = 0
+                proactive_emitted: list[dict[str, object]] = []
+                for frame in frames:
+                    if frame.get("signal_type") == "anchor_delta_30b":
+                        raw = base64.b64decode(str(frame.get("payload_e2ee", "")))
+                        rep, ev = daemon.merge_remote_slab(str(frame.get("from_node", "peer")), raw)
+                        merged_total += rep.added
+                        if ev is not None:
+                            proactive_emitted.append(ev.to_dict())
+                edge_summary["polled_frames"] = len(frames)
+                edge_summary["merged_new"] = merged_total
+                edge_summary["proactive_reports"] = proactive_emitted
+
+        print(
+            json.dumps(
+                {
+                    "node_id": daemon.cfg.node_id,
+                    "did": daemon.identity.did,
+                    "mode": last_rep.mode.value,
+                    "cycle": last_rep.cycle,
+                    "pulse_bytes": len(last_rep.pulse.pack_wire()),
+                    "anchors": len(daemon.dag),
+                    "anchor_slab_bytes": daemon.dag.total_bytes,
+                    "merkle_root": daemon.dag.root_hash_hex(),
+                    "encoding_mode": daemon.quantizer.encoding_mode.value,
+                    "genesis_status": daemon.genesis_status().to_dict(),
+                    "spoke": last_rep.utterance.should_speak,
+                    "proactive_events": [e.to_dict() for e in daemon.scheduler.event_queue],
+                    "edge": edge_summary,
+                },
+                ensure_ascii=False,
+            )
         )
-    )
+    finally:
+        daemon.close()
     return 0
 
 
