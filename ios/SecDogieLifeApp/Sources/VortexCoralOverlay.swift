@@ -25,27 +25,48 @@ struct VortexCoralOverlay: View {
 
     private let duration: TimeInterval = 0.96
 
-    private static let ambientRibbons: [(angle: Double, rScale: CGFloat, swirl: Double, width: CGFloat, tone: Int)] =
-        (0..<16).map { i in
-            (
-                angle: (Double(i) / 16.0) * .pi * 2.0 + (i % 2 == 0 ? 0.14 : -0.11),
-                rScale: 0.70 + CGFloat(i % 4) * 0.11,
-                swirl: 2.35 + Double(i % 4) * 0.34,
-                width: 1.9 + CGFloat(i % 3) * 1.4,
-                tone: i % 3
-            )
-        }
+    private struct RibbonSpec {
+        let angle: Double
+        let rScale: CGFloat
+        let swirl: Double
+        let width: CGFloat
+        let tone: Int
+    }
 
-    private static let sparks: [(angle: Double, startR: CGFloat, speed: Double, size: CGFloat, tone: Int)] =
-        (0..<32).map { i in
-            (
-                angle: (Double(i) / 32.0) * .pi * 2.0 + Double(i % 5) * 0.19,
-                startR: 0.22 + CGFloat((i * 37) % 100) / 128.0,
-                speed: 0.85 + Double(i % 4) * 0.22,
-                size: 1.3 + CGFloat(i % 3) * 0.85,
-                tone: i % 3
-            )
+    private struct SparkSpec {
+        let angle: Double
+        let startR: CGFloat
+        let speed: Double
+        let size: CGFloat
+        let tone: Int
+    }
+
+    private static let ambientRibbons: [RibbonSpec] = {
+        var list: [RibbonSpec] = []
+        list.reserveCapacity(16)
+        for i in 0..<16 {
+            let jitter: Double = (i % 2 == 0) ? 0.14 : -0.11
+            let angle = (Double(i) / 16.0) * Double.pi * 2.0 + jitter
+            let rScale: CGFloat = 0.70 + CGFloat(i % 4) * 0.11
+            let swirl: Double = 2.35 + Double(i % 4) * 0.34
+            let width: CGFloat = 1.9 + CGFloat(i % 3) * 1.4
+            list.append(RibbonSpec(angle: angle, rScale: rScale, swirl: swirl, width: width, tone: i % 3))
         }
+        return list
+    }()
+
+    private static let sparks: [SparkSpec] = {
+        var list: [SparkSpec] = []
+        list.reserveCapacity(32)
+        for i in 0..<32 {
+            let angle = (Double(i) / 32.0) * Double.pi * 2.0 + Double(i % 5) * 0.19
+            let startR: CGFloat = 0.22 + CGFloat((i * 37) % 100) / 128.0
+            let speed: Double = 0.85 + Double(i % 4) * 0.22
+            let size: CGFloat = 1.3 + CGFloat(i % 3) * 0.85
+            list.append(SparkSpec(angle: angle, startR: startR, speed: speed, size: size, tone: i % 3))
+        }
+        return list
+    }()
 
     var body: some View {
         TimelineView(.animation) { timeline in
