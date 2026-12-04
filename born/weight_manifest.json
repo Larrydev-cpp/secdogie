@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "architecture": "non_repetitive_learning_trinity",
+  "red_lines": {
+    "zero_third_party_weights": true,
+    "zero_decision_regex": true,
+    "zero_pixels": true,
+    "zero_cloud_plaintext": true
+  },
+  "canonical_basis": {
+    "path": "born/canonical_basis_16k.bin",
+    "format": "SDBAS16K",
+    "version": 1,
+    "committed_to_git": true,
+    "size_bytes": 826139,
+    "max_bytes": 20971520,
+    "sha256": "c0df66830fe5791b62c423ca5373241c2f3e40d3bf2e234d1e11361a2ec4d9e9",
+    "payload_sha256": "65093724709532c72897ba714393521117e2621eed00fddee79beeaa039fa203",
+    "dim": 16384,
+    "proj_dim": 64,
+    "levels": 8,
+    "codebook_size": 256,
+    "num_concepts": 256,
+    "domains": {
+      "stem": 64,
+      "math": 64,
+      "code_ast": 64,
+      "os_a11y": 64
+    },
+    "seed": 16384,
+    "mean_rvq_cosine": 0.97715
+  },
+  "external_shards": [
+    {
+      "shard_id": "memory_shard_stem_00",
+      "path": "born/memory_shard_stem_00.sdmem",
+      "format": "SDMEM001",
+      "committed_to_git": false,
+      "ingestion_mode": "one_pass_epoch_1",
+      "sources": [
+        "HuggingFaceFW/fineweb-edu",
+        "TextbookReasoning",
+        "OpenStax"
+      ],
+      "target_virtual_slots": 1048576,
+      "estimated_disk_gb": 1.2,
+      "sha256": "",
+      "status": "external_optional",
+      "mirrors": [
+        "cloudflare_r2://secdogie-shards/v1/memory_shard_stem_00.sdmem"
+      ]
+    },
+    {
+      "shard_id": "memory_shard_math_00",
+      "path": "born/memory_shard_math_00.sdmem",
+      "format": "SDMEM001",
+      "committed_to_git": false,
+      "ingestion_mode": "one_pass_epoch_1",
+      "sources": [
+        "LLM360/MegaMath",
+        "HuggingFaceTB/finemath",
+        "EleutherAI/proof-pile-2",
+        "project-numina/NuminaMath-LEAN"
+      ],
+      "target_virtual_slots": 1048576,
+      "estimated_disk_gb": 1.2,
+      "sha256": "",
+      "status": "external_optional",
+      "mirrors": [
+        "cloudflare_r2://secdogie-shards/v1/memory_shard_math_00.sdmem"
+      ]
+    },
+    {
+      "shard_id": "memory_shard_code_00",
+      "path": "born/memory_shard_code_00.sdmem",
+      "format": "SDMEM001",
+      "committed_to_git": false,
+      "ingestion_mode": "one_pass_epoch_1",
+      "sources": [
+        "nvidia/OpenCodeReasoning-2",
+        "bigcode/the-stack-v2"
+      ],
+      "target_virtual_slots": 1048576,
+      "estimated_disk_gb": 1.4,
+      "sha256": "",
+      "status": "external_optional",
+      "mirrors": [
+        "cloudflare_r2://secdogie-shards/v1/memory_shard_code_00.sdmem"
+      ]
+    },
+    {
+      "shard_id": "memory_shard_a11y_00",
+      "path": "born/memory_shard_a11y_00.sdmem",
+      "format": "SDMEM001",
+      "committed_to_git": false,
+      "ingestion_mode": "one_pass_epoch_1_zero_pixel",
+      "sources": [
+        "xlangai/AgentNet",
+        "OpenGCUA",
+        "AndroidControl",
+        "WorkArena++"
+      ],
+      "target_virtual_slots": 262144,
+      "estimated_disk_gb": 0.3,
+      "sha256": "",
+      "status": "external_optional",
+      "mirrors": [
+        "cloudflare_r2://secdogie-shards/v1/memory_shard_a11y_00.sdmem"
+      ]
+    },
+    {
+      "shard_id": "peer_cold_1m",
+      "path": "born/peer_cold_1m.sdnvme",
+      "format": "SDNVME01",
+      "committed_to_git": false,
+      "ingestion_mode": "ternary_5in1_cold_slab",
+      "sources": [
+        "secdogie_local_azr_and_mupc"
+      ],
+      "target_virtual_slots": 1048576,
+      "estimated_disk_gb": 2.1,
+      "sha256": "",
+      "status": "external_optional",
+      "mirrors": [
+        "cloudflare_r2://secdogie-shards/v1/peer_cold_1m.sdnvme"
+      ]
+    }
+  ]
+}

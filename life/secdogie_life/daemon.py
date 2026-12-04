@@ -28,6 +28,7 @@ from secdogie_citadel.cortex import (
     RVQ16KQuantizer,
     pack_header_flags,
 )
+from secdogie_citadel.mind import AbstractionLibrary, SleepAbstractionReport
 from secdogie_identity import Identity
 
 from .edge_bridge import EdgeSignalingClient
@@ -63,6 +64,7 @@ class MicroCycleReport:
     new_anchor_id: str = ""
     elapsed_ms: float = 0.0
     proactive_event: ProactiveEvent | None = None
+    sleep_abstraction: SleepAbstractionReport | None = None
 
 
 @dataclass
@@ -92,6 +94,7 @@ class LifeDaemon:
         cortex: RecurrentPeerCortex | None = None,
         utterance_gate: UtteranceGate | None = None,
         scheduler: ProactiveUtteranceScheduler | None = None,
+        abstractions: AbstractionLibrary | None = None,
         now_sec_fn=None,
     ) -> None:
         self.cfg = config or LifeConfig()
@@ -114,6 +117,7 @@ class LifeDaemon:
         self.clock = HybridLogicalClock(node_tag=node_tag, now_sec_fn=now_sec_fn)
         self.dag = MerkleAnchorDAG(clock=self.clock)
         self.anchor_store = HippocampalAnchorStore(quantizer=self.quantizer)
+        self.abstractions = abstractions or AbstractionLibrary(node_id=self.cfg.node_id)
 
         self.mode: CognitiveMode = CognitiveMode.DMN
         self.cycle_count: int = 0
@@ -135,6 +139,10 @@ class LifeDaemon:
     def proactive_log_path(self) -> Path:
         return self.cfg.state_dir / "proactive_events.jsonl"
 
+    @property
+    def abstractions_path(self) -> Path:
+        return self.cfg.state_dir / "abstractions.json"
+
     def _load_last_record(self) -> None:
         """Resume seamlessly from Last Record + 30 B anchor slab (enables offline Node 4 relay)."""
         if self.anchor_slab_path.exists():
@@ -143,6 +151,12 @@ class LifeDaemon:
                 self.dag = MerkleAnchorDAG.from_slab(raw_slab, clock=self.clock)
                 for anc in self.dag.ordered_anchors():
                     self.anchor_store.append_anchor(anc)
+        if self.abstractions_path.exists():
+            try:
+                loaded_abs = AbstractionLibrary.load(self.abstractions_path)
+                self.abstractions = loaded_abs
+            except (ValueError, OSError, KeyError):
+                pass
         if self.last_record_path.exists():
             try:
                 data = json.loads(self.last_record_path.read_text(encoding="utf-8"))
@@ -159,9 +173,10 @@ class LifeDaemon:
             fh.write(json.dumps(ev.to_dict(), ensure_ascii=False) + "\n")
 
     def save_last_record(self) -> None:
-        """Atomically persist Last Record checkpoint and raw 30-byte anchor slab."""
+        """Atomically persist Last Record checkpoint, 30B anchor slab, and DreamCoder abstractions."""
         self.cfg.state_dir.mkdir(parents=True, exist_ok=True)
         self.anchor_slab_path.write_bytes(self.dag.export_slab())
+        abs_sha = self.abstractions.save(self.abstractions_path)
         record = {
             "node_id": self.cfg.node_id,
             "did": self.identity.did,
@@ -171,6 +186,9 @@ class LifeDaemon:
             "anchor_count": len(self.dag),
             "anchor_slab_bytes": self.dag.total_bytes,
             "merkle_root": self.dag.root_hash_hex(),
+            "abstraction_count": len(self.abstractions),
+            "abstraction_merkle_root": self.abstractions.merkle_root_hex(),
+            "abstraction_sha256": abs_sha,
             "offline_mode": self.cfg.offline_mode,
             "pending_proactive_events": len(self.scheduler.event_queue),
             "saved_at": time.time(),
@@ -182,6 +200,22 @@ class LifeDaemon:
         for ev in flushed:
             self._append_proactive_log(ev)
         return flushed
+
+    def record_verified_trace(
+        self,
+        task_name: str,
+        ops: tuple[str, ...] | list[str],
+        *,
+        code: str = "",
+        verified: bool = True,
+    ):
+        """Record a verified Wake-phase solution trace for DreamCoder Abstraction Sleep."""
+        return self.abstractions.record_verified_trace(
+            task_name,
+            ops,
+            code=code,
+            verified=verified,
+        )
 
     def enqueue_goal(
         self,
@@ -253,9 +287,11 @@ class LifeDaemon:
         goal_fork_pending = False
         from_sleep = False
         provenance = ""
+        eff_surprise = float(surprise_score)
+        sleep_rep: SleepAbstractionReport | None = None
 
         if force_sleep or (not human_called and not self.pending_goals and self.idle_ticks >= self.cfg.sleep_after_idle_ticks):
-            # SYNTHETIC SLEEP: offline memory consolidation & optional high-surprise causal insight
+            # SYNTHETIC SLEEP: offline memory consolidation + DreamCoder Abstraction Sleep
             self.mode = CognitiveMode.SYNTHETIC_SLEEP
             from_sleep = True
             self.sleep_cycles += 1
@@ -263,14 +299,28 @@ class LifeDaemon:
             sensory = self.quantizer.project_text_16k(f"synthetic sleep cycle {self.sleep_cycles} anchors {len(self.dag)}")
             rec = self.cortex.think_recurrent(sensory, initial_state=self._cortical_state, max_steps=6)
             self._cortical_state = rec.state
+            sleep_rep = self.abstractions.run_abstraction_sleep()
             new_anchor_id, _ = self._record_anchor(
-                f"sleep-consolidation:{self.cfg.node_id}:cycle-{self.cycle_count}",
+                f"sleep-consolidation:{self.cfg.node_id}:cycle-{self.cycle_count}:abs-{len(self.abstractions)}",
                 modality=MODALITY_SLEEP_CONSOLIDATED,
                 consolidation=min(15, 4 + self.sleep_cycles),
             )
-            if surprise_score >= self.gate.surprise_threshold and surprise_insight.strip():
+            if eff_surprise >= self.gate.surprise_threshold and surprise_insight.strip():
                 candidate_speech = surprise_insight.strip()
                 provenance = f"夜间合成睡眠 · 关联 {len(self.dag)} 条 30B 锚点"
+            elif sleep_rep.new_primitives:
+                names = ", ".join(p.prim_id for p in sleep_rep.new_primitives[:3])
+                candidate_speech = (
+                    f"合成睡眠抽象完成：从 {sleep_rep.traces_scanned} 条已验证轨迹中提炼出 "
+                    f"{len(sleep_rep.new_primitives)} 个新原语（{names}），"
+                    f"MDL 算子长度 {sleep_rep.mdl_before} → {sleep_rep.mdl_after}"
+                    f"（压缩比 {sleep_rep.compression_ratio:.2f}x）。"
+                )
+                provenance = (
+                    f"DreamCoder 睡眠抽象 · +{len(sleep_rep.new_primitives)} 原语 · "
+                    f"{sleep_rep.compression_ratio:.2f}x MDL"
+                )
+                eff_surprise = max(eff_surprise, min(0.98, self.gate.surprise_threshold + 0.12))
         elif human_called or self.pending_goals:
             # TASK-POSITIVE: active external goal execution or human reply/summon
             self.mode = CognitiveMode.TASK_POSITIVE
@@ -312,21 +362,28 @@ class LifeDaemon:
             sensory = self.quantizer.project_text_16k(f"dmn-introspect:{self.cfg.node_id}:{self.cycle_count}")
             rec = self.cortex.think_recurrent(sensory, initial_state=self._cortical_state, max_steps=4)
             self._cortical_state = rec.state
-            if surprise_score >= self.gate.surprise_threshold and surprise_insight.strip():
+            if eff_surprise >= self.gate.surprise_threshold and surprise_insight.strip():
                 candidate_speech = surprise_insight.strip()
-                provenance = f"DMN 自省 · 惊奇度 {surprise_score:.2f}"
+                provenance = f"DMN 自省 · 惊奇度 {eff_surprise:.2f}"
+
+        meta: dict[str, object] = {"cycle": self.cycle_count, "mode": self.mode.value}
+        if sleep_rep is not None and sleep_rep.new_primitives:
+            meta["new_primitives"] = [p.prim_id for p in sleep_rep.new_primitives]
+            meta["mdl_before"] = sleep_rep.mdl_before
+            meta["mdl_after"] = sleep_rep.mdl_after
+            meta["compression_ratio"] = sleep_rep.compression_ratio
 
         decision, event = self.scheduler.consider(
             candidate_text=candidate_speech,
             human_called=human_called,
             risk_score=risk_score,
             verified_milestone=verified_milestone,
-            surprise_score=surprise_score,
+            surprise_score=eff_surprise,
             goal_fork_pending=goal_fork_pending,
             from_sleep=from_sleep,
             provenance=provenance,
             anchor_ids=(new_anchor_id,) if new_anchor_id else (),
-            metadata={"cycle": self.cycle_count, "mode": self.mode.value},
+            metadata=meta,
         )
         if event is not None and persist:
             self._append_proactive_log(event)
@@ -358,6 +415,7 @@ class LifeDaemon:
             new_anchor_id=new_anchor_id,
             elapsed_ms=round(elapsed_ms, 3),
             proactive_event=event,
+            sleep_abstraction=sleep_rep,
         )
 
     def merge_remote_slab(
@@ -398,9 +456,13 @@ class LifeDaemon:
         return rep, event
 
     def sync_with_peer(self, peer: LifeDaemon) -> tuple[MergeReport, MergeReport]:
-        """Bidirectional zero-conflict Merkle-DAG delta sync transferring ONLY missing 30 B anchors."""
+        """Bidirectional zero-conflict Merkle-DAG delta sync for 30B anchors + DreamCoder primitives."""
         to_peer = self.dag.delta_for_peer(peer.dag.anchor_ids())
         to_self = peer.dag.delta_for_peer(self.dag.anchor_ids())
+        self_abs = self.abstractions.export_merkle_bundle()
+        peer_abs = peer.abstractions.export_merkle_bundle()
+        peer.abstractions.merge_merkle_bundle(self_abs)
+        self.abstractions.merge_merkle_bundle(peer_abs)
         rep_peer, _ = peer.merge_remote_slab(self.cfg.node_id, to_peer, emit_proactive_report=True)
         rep_self, _ = self.merge_remote_slab(peer.cfg.node_id, to_self, emit_proactive_report=True)
         return rep_self, rep_peer

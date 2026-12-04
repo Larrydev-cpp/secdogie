@@ -5,6 +5,7 @@ Verifiable Self-Play (AZR) with Multi-Node Idle Failover & Regression Rollback.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import numpy as np
 from secdogie_citadel.cortex.corpus import (
@@ -339,5 +340,98 @@ def test_v21_zero_pixel_a11y_trajectory_etl_strips_screenshots_and_ingests_new_c
     assert "InvokePattern.Invoke" in raw_jsonl
     assert "pixels_stripped:2" in raw_jsonl
     assert "Lagrange coset partition" in raw_jsonl
+
+
+def test_canonical_basis_committed_artifact_and_determinism(tmp_path: Path) -> None:
+    """Committed born/canonical_basis_16k.bin is <= 20 MB, SHA-256 verified, and deterministic."""
+    from secdogie_citadel.cortex import load_canonical_basis
+    from secdogie_training import build_canonical_basis, verify_weight_manifest
+
+    repo_root = Path(__file__).resolve().parents[2]
+    manifest_path = repo_root / "born" / "weight_manifest.json"
+    basis_path = repo_root / "born" / "canonical_basis_16k.bin"
+    assert manifest_path.exists()
+    assert basis_path.exists()
+
+    verified = verify_weight_manifest(manifest_path, repo_root=repo_root)
+    assert verified["ok"] is True
+    assert verified["num_concepts"] == 256
+    assert verified["basis_size_bytes"] <= 20 * 1024 * 1024
+
+    # Same-host repeatability must be 100% bit-exact byte-for-byte
+    rebuilt_a = build_canonical_basis(tmp_path / "born_a", seed=16384, kmeans_iters=8)
+    rebuilt_b = build_canonical_basis(tmp_path / "born_b", seed=16384, kmeans_iters=8)
+    assert rebuilt_a.file_sha256 == rebuilt_b.file_sha256
+    assert rebuilt_a.size_bytes == verified["basis_size_bytes"]
+    assert rebuilt_a.mean_rvq_cosine >= 0.94
+
+    # Cross-BLAS/CPU invariant: discrete JL projection & 16K bipolar concept basis are bit-identical
+    committed = load_canonical_basis(basis_path, expected_sha256=verified["basis_sha256"])
+    rebuilt = load_canonical_basis(rebuilt_a.basis_path, expected_sha256=rebuilt_a.file_sha256)
+    assert np.array_equal(committed.proj_slots, rebuilt.proj_slots)
+    assert np.array_equal(committed.proj_signs, rebuilt.proj_signs)
+    assert np.array_equal(committed.concept_vectors_packed, rebuilt.concept_vectors_packed)
+    assert committed.concepts == rebuilt.concepts
+    assert committed.codebooks.shape == rebuilt.codebooks.shape
+
+
+def test_one_pass_ingest_streams_repo_ast_and_zero_pixel_a11y(tmp_path: Path) -> None:
+    """Single-pass ingestion (epochs==1) strips pixels, verifies mmap shard, and enters CORTICAL_TRAINED."""
+    from secdogie_citadel.cortex import AnchorEncodingMode, MmapMemoryShard
+    from secdogie_training import run_one_pass_ingest
+
+    repo_root = Path(__file__).resolve().parents[2]
+    basis_path = repo_root / "born" / "canonical_basis_16k.bin"
+    out_dir = tmp_path / "one_pass_out"
+
+    a11y_stream = [
+        {
+            "goal": "save_active_document",
+            "screenshot": "data:image/png;base64,FORBIDDEN_PIXEL_BLOB_999",
+            "frame_rgb": [12, 34, 56],
+            "a11y_before": "Window(Editor) > Button(Save, enabled=true)",
+            "action": "Invoke(Button(Save))",
+            "a11y_after": "Window(Editor) > StatusBar(Saved)",
+        }
+    ]
+    rep, quantizer = run_one_pass_ingest(
+        basis_path=basis_path,
+        output_dir=out_dir,
+        shard_name="test_shard_00",
+        repo_root=repo_root / "identity",
+        max_repo_entries=24,
+        include_seed_corpus=True,
+        include_canonical_concepts=True,
+        a11y_trajectories=a11y_stream,
+        num_subkeys=128,
+    )
+    assert rep.epochs_used == 1
+    assert rep.encoding_mode == AnchorEncodingMode.CORTICAL_TRAINED.value
+    assert quantizer.encoding_mode is AnchorEncodingMode.CORTICAL_TRAINED
+    assert rep.records_written >= 256 + 1
+    assert rep.a11y_written == 1
+    assert rep.pixel_fields_stripped == 2
+    assert rep.slab_bytes % 30 == 0 and rep.slab_bytes > 0
+
+    # Strict Red Line R3: no forbidden pixel blob survives into any output artifact
+    for artifact in out_dir.iterdir():
+        raw_bytes = artifact.read_bytes()
+        assert b"FORBIDDEN_PIXEL_BLOB_999" not in raw_bytes
+
+    # Re-open exported SDMEM001 shard via read-only mmap with SHA-256 verification
+    shard = MmapMemoryShard(rep.shard_path, expected_sha256=rep.shard_sha256)
+    try:
+        expected_key = (
+            "save_active_document first_principles "
+            "goal=save_active_document | before=Window(Editor) > Button(Save, enabled=true) "
+            "-> action=Invoke(Button(Save)) -> after=Window(Editor) > StatusBar(Saved)"
+        )
+        q_res = shard.query_text(expected_key, top_k=5, probe_k=8)
+        assert q_res.hits
+        assert any("save_active_document" in h.concept_id for h in q_res.hits)
+        assert q_res.scan_fraction < 0.02
+    finally:
+        shard.close()
+
 
 

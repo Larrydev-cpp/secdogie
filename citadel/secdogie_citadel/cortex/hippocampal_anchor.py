@@ -27,6 +27,7 @@ Zero regular expressions, zero third-party pretrained weights (passes ``test_no_
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import struct
 from dataclasses import dataclass
@@ -41,6 +42,11 @@ ANCHOR_SIZE_BYTES = 30
 ANCHOR_FORMAT_VERSION = 1
 RVQ_LEVELS = 8
 RVQ_SUBSPACE_DIM = 64  # 8 x 8D orthogonal subspaces -> 8 x uint16 = 16 bytes (128 bits, >0.91 fidelity)
+MAGIC_CANONICAL_BASIS = b"SDBAS16K"
+CANONICAL_BASIS_VERSION = 1
+CANONICAL_BASIS_MAX_BYTES = 20 * 1024 * 1024  # 20 MB hard ceiling for Git-committed basis
+_CANONICAL_HEADER_STRUCT = struct.Struct("<8sIIIIII32s")
+assert _CANONICAL_HEADER_STRUCT.size == 64
 
 # Modality codes (4-bit: 0..15)
 MODALITY_EPISODE = 0
@@ -187,6 +193,120 @@ class AnchorEncodingMode(str, Enum):
     CORTICAL_TRAINED = "cortical_trained"
 
 
+@dataclass(frozen=True)
+class CanonicalBasisData:
+    """Verified frozen 16,384-dim global canonical coordinate basis (``SDBAS16K``)."""
+
+    version: int
+    dim: int
+    proj_dim: int
+    levels: int
+    codebook_size: int
+    num_concepts: int
+    file_sha256: str
+    payload_sha256: str
+    proj_slots: np.ndarray  # (dim, 4) int32
+    proj_signs: np.ndarray  # (dim, 4) float32 in {-1.0, +1.0}
+    codebooks: np.ndarray  # (levels, 2, codebook_size, proj_dim // levels) float32
+    concept_vectors_packed: np.ndarray  # (num_concepts, dim // 8) uint8
+    concepts: tuple[dict[str, str], ...]
+
+    def unpack_concept_bipolar(self, index: int) -> np.ndarray:
+        """Unpack bit-packed canonical concept row ``index`` into ``(dim,)`` float32 in ``{-1, +1}``."""
+        bits = np.unpackbits(self.concept_vectors_packed[index], bitorder="little")[: self.dim]
+        return np.where(bits > 0, 1.0, -1.0).astype(np.float32)
+
+
+def load_canonical_basis(
+    path: str | Path,
+    *,
+    expected_sha256: str = "",
+) -> CanonicalBasisData:
+    """Load and SHA-256 verify ``born/canonical_basis_16k.bin`` (fail-closed)."""
+    p = Path(path)
+    raw = p.read_bytes()
+    if len(raw) > CANONICAL_BASIS_MAX_BYTES:
+        raise ValueError(
+            f"Canonical basis {p} exceeds {CANONICAL_BASIS_MAX_BYTES} bytes ceiling (got {len(raw)})"
+        )
+    if len(raw) < _CANONICAL_HEADER_STRUCT.size:
+        raise ValueError(f"Canonical basis {p} truncated: {len(raw)} bytes")
+
+    file_sha = hashlib.sha256(raw).hexdigest()
+    if expected_sha256 and file_sha != expected_sha256.lower().strip():
+        raise ValueError(
+            f"Canonical basis file SHA-256 mismatch: expected {expected_sha256}, got {file_sha}"
+        )
+
+    magic, version, dim, proj_dim, levels, codebook_size, num_concepts, hdr_sha = (
+        _CANONICAL_HEADER_STRUCT.unpack_from(raw, 0)
+    )
+    if magic != MAGIC_CANONICAL_BASIS:
+        raise ValueError(f"Invalid canonical basis magic: expected {MAGIC_CANONICAL_BASIS!r}, got {magic!r}")
+    if version != CANONICAL_BASIS_VERSION:
+        raise ValueError(f"Unsupported canonical basis version: {version}")
+    if dim % 8 != 0 or proj_dim % levels != 0 or levels != RVQ_LEVELS:
+        raise ValueError(f"Invalid canonical basis geometry: dim={dim}, proj_dim={proj_dim}, levels={levels}")
+
+    payload = memoryview(raw)[_CANONICAL_HEADER_STRUCT.size :]
+    actual_payload_sha = hashlib.sha256(payload).digest()
+    if actual_payload_sha != hdr_sha:
+        raise ValueError(
+            f"Canonical basis payload SHA-256 mismatch: expected {hdr_sha.hex()}, got {actual_payload_sha.hex()}"
+        )
+
+    sub_dim = proj_dim // levels
+    slots_n = dim * 4
+    signs_n = dim * 4
+    books_elems = levels * 2 * codebook_size * sub_dim
+    books_n = books_elems * 4
+    packed_n = num_concepts * (dim // 8)
+    min_payload = slots_n + signs_n + books_n + packed_n + 4
+    if len(payload) < min_payload:
+        raise ValueError(f"Canonical basis payload truncated: {len(payload)} < {min_payload}")
+
+    off = 0
+    proj_slots = np.frombuffer(payload[off : off + slots_n], dtype=np.uint8).reshape(dim, 4).astype(np.int32)
+    off += slots_n
+    proj_signs = np.frombuffer(payload[off : off + signs_n], dtype=np.int8).reshape(dim, 4).astype(np.float32)
+    off += signs_n
+    codebooks = (
+        np.frombuffer(payload[off : off + books_n], dtype="<f4")
+        .reshape(levels, 2, codebook_size, sub_dim)
+        .astype(np.float32, copy=True)
+    )
+    off += books_n
+    concept_packed = (
+        np.frombuffer(payload[off : off + packed_n], dtype=np.uint8)
+        .reshape(num_concepts, dim // 8)
+        .copy()
+    )
+    off += packed_n
+    (json_len,) = struct.unpack_from("<I", payload, off)
+    off += 4
+    if off + json_len != len(payload):
+        raise ValueError(f"Canonical basis concept index length mismatch: {off + json_len} != {len(payload)}")
+    concepts_raw = json.loads(bytes(payload[off : off + json_len]).decode("utf-8"))
+    if not isinstance(concepts_raw, list) or len(concepts_raw) != num_concepts:
+        raise ValueError("Canonical basis concept index count mismatch")
+
+    return CanonicalBasisData(
+        version=int(version),
+        dim=int(dim),
+        proj_dim=int(proj_dim),
+        levels=int(levels),
+        codebook_size=int(codebook_size),
+        num_concepts=int(num_concepts),
+        file_sha256=file_sha,
+        payload_sha256=actual_payload_sha.hex(),
+        proj_slots=proj_slots,
+        proj_signs=proj_signs,
+        codebooks=codebooks,
+        concept_vectors_packed=concept_packed,
+        concepts=tuple(dict(c) for c in concepts_raw),
+    )
+
+
 class RVQ16KQuantizer:
     """8-Level Residual Vector Quantizer over 16,384-dim sparse Kanerva coordinates.
 
@@ -200,7 +320,7 @@ class RVQ16KQuantizer:
     - ``AnchorEncodingMode.BOOTSTRAP_PROJECTION``: deterministic lexical random projection
       used before offline SDT158 v2 cortical training (protocol, CRC, and retrieval testing).
     - ``AnchorEncodingMode.CORTICAL_TRAINED``: active ONLY after verified offline-trained
-      cortical codebooks / SDT158 v2 weights are loaded via ``load_trained_codebooks()``.
+      cortical codebooks / SDT158 v2 weights or verified canonical basis ingestion are loaded.
     """
 
     def __init__(
@@ -226,6 +346,7 @@ class RVQ16KQuantizer:
         self.seed = int(seed)
         self.encoding_mode: AnchorEncodingMode = AnchorEncodingMode.BOOTSTRAP_PROJECTION
         self.trained_world_model_sha256: str = ""
+        self.basis_sha256: str = ""
 
         rng = np.random.default_rng(self.seed)
         # Sparse Johnson-Lindenstrauss projection table: each 16K index hashes to 4 signed slots in proj_dim
@@ -246,6 +367,57 @@ class RVQ16KQuantizer:
             [[1.0 if (b & (1 << k)) else -1.0 for k in range(8)] for b in range(256)],
             dtype=np.float32,
         )
+
+    def apply_canonical_basis(
+        self,
+        basis: CanonicalBasisData,
+        *,
+        mark_trained: bool = False,
+        checkpoint_sha256: str = "",
+    ) -> None:
+        """Align projection table and 8-level RVQ codebooks to a verified frozen canonical basis."""
+        if (
+            basis.dim != self.dim
+            or basis.proj_dim != self.proj_dim
+            or basis.levels != self.levels
+            or basis.codebook_size != self.codebook_size
+        ):
+            raise ValueError(
+                "Canonical basis geometry mismatch with RVQ16KQuantizer: "
+                f"basis=({basis.dim}, {basis.proj_dim}, {basis.levels}, {basis.codebook_size}) "
+                f"vs quantizer=({self.dim}, {self.proj_dim}, {self.levels}, {self.codebook_size})"
+            )
+        self._proj_slots = basis.proj_slots.copy()
+        self._proj_signs = basis.proj_signs.copy()
+        self._codebooks = basis.codebooks.copy()
+        self.basis_sha256 = basis.file_sha256
+        if mark_trained:
+            digest = checkpoint_sha256 or basis.file_sha256
+            self.load_trained_codebooks(basis.codebooks, checkpoint_sha256=digest)
+
+    @classmethod
+    def from_canonical_basis(
+        cls,
+        path: str | Path,
+        *,
+        expected_sha256: str = "",
+        mark_trained: bool = False,
+        checkpoint_sha256: str = "",
+    ) -> RVQ16KQuantizer:
+        """Instantiate an ``RVQ16KQuantizer`` directly from ``born/canonical_basis_16k.bin``."""
+        basis = load_canonical_basis(path, expected_sha256=expected_sha256)
+        q = cls(
+            dim=basis.dim,
+            proj_dim=basis.proj_dim,
+            levels=basis.levels,
+            codebook_size=basis.codebook_size,
+        )
+        q.apply_canonical_basis(
+            basis,
+            mark_trained=mark_trained,
+            checkpoint_sha256=checkpoint_sha256,
+        )
+        return q
 
     def load_trained_codebooks(self, codebooks: np.ndarray, *, checkpoint_sha256: str) -> None:
         """Transition from BOOTSTRAP_PROJECTION to CORTICAL_TRAINED using verified SDT158 weights."""
@@ -553,6 +725,9 @@ class HippocampalAnchorStore:
 __all__ = [
     "ANCHOR_FORMAT_VERSION",
     "ANCHOR_SIZE_BYTES",
+    "CANONICAL_BASIS_MAX_BYTES",
+    "CANONICAL_BASIS_VERSION",
+    "MAGIC_CANONICAL_BASIS",
     "MODALITY_CAUSAL",
     "MODALITY_CODE",
     "MODALITY_CONCEPT",
@@ -563,10 +738,12 @@ __all__ = [
     "RVQ_SUBSPACE_DIM",
     "AnchorEncodingMode",
     "AnchorRecallHit",
+    "CanonicalBasisData",
     "HippocampalAnchor",
     "HippocampalAnchorStore",
     "RVQ16KQuantizer",
     "crc16_ccitt",
+    "load_canonical_basis",
     "pack_causal_epoch_6b",
     "pack_header_flags",
     "unpack_causal_epoch_6b",

@@ -17,3 +17,8 @@ venv/
 # Local secrets -- the agent's config file holds an API key
 secdogie.env
 secdogie.log
+
+# Multi-GB external memory shards (only compact canonical_basis_16k.bin + weight_manifest.json are committed)
+born/*.sdmem
+born/*.sdnvme
+
