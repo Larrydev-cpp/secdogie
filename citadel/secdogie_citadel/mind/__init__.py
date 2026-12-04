@@ -15,6 +15,13 @@ how sure it is. This package thinks with those answers; it reads no words itself
 """
 from __future__ import annotations
 
+from .abstraction_library import (
+    AbstractionLibrary,
+    PrimitiveSpec,
+    SleepAbstractionReport,
+    VerifiedTrace,
+    canonical_ast_subtrees,
+)
 from .code_builder import (
     CodeBuildResult,
     CodePatchProposal,
@@ -132,6 +139,7 @@ from .world import (
 __all__ = [
     "ACTS",
     "ASK",
+    "AbstractionLibrary",
     "BranchEvaluation",
     "CausalBrick",
     "CausalTransition",
@@ -176,6 +184,7 @@ __all__ = [
     "OwnedNodePeer",
     "PROCEED",
     "PatchProposer",
+    "PrimitiveSpec",
     "RANK",
     "REFUSE",
     "RankedFocus",
@@ -184,6 +193,7 @@ __all__ = [
     "STEPS",
     "SUPPORT",
     "SURE_AT",
+    "SleepAbstractionReport",
     "TALK",
     "TRACE_BYTES",
     "TRACE_FLAG_EVICTED",
@@ -208,6 +218,7 @@ __all__ = [
     "VTE_UTILITY_GAP",
     "VerificationCodeBuilder",
     "VerificationFeedback",
+    "VerifiedTrace",
     "WEIGHTY",
     "WorkingMemory",
     "WorldStepSimulation",
@@ -215,6 +226,7 @@ __all__ = [
     "abstract_trace_sequences",
     "actr_base_activation",
     "analogical_transfer",
+    "canonical_ast_subtrees",
     "char_ngrams",
     "chinese_pinyin_skeleton",
     "compositional_replay",

@@ -329,3 +329,41 @@ def test_two_real_life_processes_handshake_offline_evolve_and_merge_via_site_wor
             srv.wait(timeout=5)
         except subprocess.TimeoutExpired:
             srv.kill()
+
+
+def test_life_daemon_synthetic_sleep_abstraction_and_peer_sync(tmp_path: Path) -> None:
+    """SYNTHETIC_SLEEP triggers DreamCoder abstraction, emits SLEEP_INSIGHT, persists, and syncs across peers."""
+    from secdogie_life.daemon import LifeConfig, LifeDaemon
+
+    dir_a = tmp_path / "life_a"
+    dir_b = tmp_path / "life_b"
+    daemon_a = LifeDaemon(LifeConfig(node_id="node-a", state_dir=dir_a, key_count=64, top_k=4))
+    daemon_b = LifeDaemon(LifeConfig(node_id="node-b", state_dir=dir_b, key_count=64, top_k=4))
+
+    shared_motif = ("parse_a11y", "strip_pixels", "invoke_uia", "verify_settled")
+    for idx in range(3):
+        daemon_a.record_verified_trace(f"task_a_{idx}", (*shared_motif, f"log_{idx}"), verified=True)
+
+    sleep_rep = daemon_a.tick(force_sleep=True)
+    assert sleep_rep.sleep_abstraction is not None
+    assert len(sleep_rep.sleep_abstraction.new_primitives) >= 1
+    assert sleep_rep.sleep_abstraction.compression_ratio > 1.5
+    assert sleep_rep.proactive_event is not None
+    trig_val = getattr(sleep_rep.proactive_event.trigger, "value", str(sleep_rep.proactive_event.trigger))
+    assert trig_val == "sleep_insight"
+    assert "原语" in sleep_rep.proactive_event.utterance
+    assert (dir_a / "abstractions.json").exists()
+
+    # Restart daemon_a from disk and confirm primitives reload with identical Merkle root
+    restarted_a = LifeDaemon(LifeConfig(node_id="node-a", state_dir=dir_a, key_count=64, top_k=4))
+    assert restarted_a.abstractions.merkle_root_hex() == daemon_a.abstractions.merkle_root_hex()
+    assert len(restarted_a.abstractions) == len(daemon_a.abstractions)
+
+    # Bidirectional sync merges synthesized primitives into daemon_b conflict-free
+    assert len(daemon_b.abstractions) == 0
+    restarted_a.sync_with_peer(daemon_b)
+    assert daemon_b.abstractions.merkle_root_hex() == restarted_a.abstractions.merkle_root_hex()
+    assert len(daemon_b.abstractions) >= 1
+    comp_b, shortcuts_b = daemon_b.abstractions.compress_ops((*shared_motif, "done"))
+    assert len(comp_b) == 2 and shortcuts_b == 1
+
