@@ -180,6 +180,15 @@ const state = {
   anchorCount: 14,
   hlcCounter: 1,
   guestComputeEnabled: false,
+  genesis: {
+    tier: "standard",
+    mountedShards: 4,
+    totalMb: 1024,
+    budgetGb: 3.0,
+    activeDomain: "math",
+    corticalTrained: true,
+    paused: false,
+  },
   replyingTo: null, // { id, provenance }
   deferredQueue: [],
   e2eeKey: null,
@@ -747,8 +756,46 @@ function renderTopologySvg(topo) {
   }
 }
 
+function renderGenesisStatus() {
+  const g = state.genesis;
+  const gbNow = g.totalMb / 1024;
+  const capLabel = g.totalMb >= 1024 ? `${gbNow.toFixed(2)} GB` : `${Math.round(g.totalMb)} MB`;
+  const pct = Math.max(4, Math.min(100, Math.round((gbNow / Math.max(0.1, g.budgetGb)) * 100)));
+  const modeStr = g.corticalTrained ? "CORTICAL_TRAINED" : "BOOTSTRAP";
+
+  const pill = document.getElementById("genesisInlinePill");
+  if (pill) {
+    pill.textContent = g.paused
+      ? `Genesis · ${g.mountedShards} sh · ${capLabel} · paused`
+      : `Genesis · ${g.mountedShards} sh · ${capLabel} · ${g.activeDomain}`;
+  }
+
+  const badge = document.getElementById("genesisModeBadge");
+  if (badge) badge.textContent = modeStr;
+
+  const meta = document.getElementById("genesisMeta");
+  if (meta) {
+    const tag = g.paused ? t("genesisPausedTag") : t("genesisActiveTag");
+    meta.textContent = `${g.mountedShards} shards · ${capLabel} / ${g.budgetGb.toFixed(1)} GB · ${g.activeDomain} · ${tag}`;
+  }
+
+  const tierBtn = document.getElementById("btnGenesisTier");
+  if (tierBtn) {
+    tierBtn.textContent = g.tier === "frontier-full" ? t("genesisTierFull") : t("genesisTierStd");
+  }
+
+  const toggleBtn = document.getElementById("btnGenesisToggle");
+  if (toggleBtn) {
+    toggleBtn.textContent = g.paused ? t("genesisResume") : t("genesisPause");
+  }
+
+  const fill = document.getElementById("genesisProgressFill");
+  if (fill) fill.style.width = `${pct}%`;
+}
+
 function renderPulseCanvas() {
   refreshWireSnapshot();
+  renderGenesisStatus();
   const topo = computeAdditiveTopology(state.nodes);
 
   const orb = document.getElementById("pulseOrb");
@@ -1207,6 +1254,30 @@ async function boot() {
     renderSyncInspector();
   });
   document.getElementById("btnSleepNow").addEventListener("click", () => triggerSyntheticSleep());
+  const genesisPill = document.getElementById("genesisInlinePill");
+  if (genesisPill) {
+    genesisPill.addEventListener("click", () => switchZone("pulse"));
+  }
+  const btnGenesisToggle = document.getElementById("btnGenesisToggle");
+  if (btnGenesisToggle) {
+    btnGenesisToggle.addEventListener("click", () => {
+      state.genesis.paused = !state.genesis.paused;
+      renderGenesisStatus();
+    });
+  }
+  const btnGenesisTier = document.getElementById("btnGenesisTier");
+  if (btnGenesisTier) {
+    btnGenesisTier.addEventListener("click", () => {
+      if (state.genesis.tier === "standard") {
+        state.genesis.tier = "frontier-full";
+        state.genesis.budgetGb = 16.0;
+      } else {
+        state.genesis.tier = "standard";
+        state.genesis.budgetGb = 3.0;
+      }
+      renderGenesisStatus();
+    });
+  }
   document.getElementById("btnAddNode").addEventListener("click", () => {
     const num = state.nodes.length + 1;
     const tag = Math.random().toString(36).slice(2, 6).toUpperCase();

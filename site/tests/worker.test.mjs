@@ -400,6 +400,34 @@ test("ALI Stage 1/2: 30B HippocampalAnchor CRC-16 parity, super-additive topolog
   );
   assert.equal(plainPulse.status, 400);
 
+  const genesisPulse = await hub.fetch(
+    new Request("https://hub.internal/pulse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        node_id: "macbook-hub",
+        cognitive_mode: "dmn",
+        world_model_ver: 3,
+        additive_pct: 93.0,
+        anchor_head_hex: "0123456789abcdef",
+        hlc_ms: 1700000000000,
+        g_sh: 12,
+        g_mb: 3072,
+        g_dom: "math",
+        g_tr: true,
+        g_pa: false,
+      }),
+    }),
+  );
+  assert.equal(genesisPulse.status, 201);
+  const gpBody = await genesisPulse.json();
+  assert.ok(gpBody.bytes <= 256);
+  assert.equal(gpBody.pulse.genesis_status.shards_mounted, 12);
+  assert.equal(gpBody.pulse.genesis_status.total_mb, 3072);
+  assert.equal(gpBody.pulse.genesis_status.active_domain, "math");
+  assert.equal(gpBody.pulse.genesis_status.cortical_trained, true);
+  assert.equal(gpBody.pulse.genesis_status.paused, false);
+
   // 5. Downloads manifest includes secdogie-life 24/7 daemons and iOS TestFlight companion
   const dlResp = await worker.fetch(new Request("https://secdogie.com/api/downloads"), env);
   const dl = await dlResp.json();

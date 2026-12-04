@@ -904,6 +904,62 @@ class Node:
         with self._lock:
             self.life_daemon = daemon
 
+    def genesis_status(self) -> dict[str, Any]:
+        """Return live First-Boot Genesis ingestion & hot-mounted ``SDMEM001`` shard observability."""
+        with self._lock:
+            daemon = self.life_daemon
+        if daemon is None or not hasattr(daemon, "genesis_status"):
+            return {
+                "state": "detached",
+                "tier": "standard",
+                "mounted_shards": 0,
+                "total_bytes": 0,
+                "total_mb": 0.0,
+                "total_gb": 0.0,
+                "total_slots": 0,
+                "active_domain": "idle",
+                "encoding_mode": "bootstrap_projection",
+                "cortical_trained": False,
+                "paused": False,
+            }
+        st = daemon.genesis_status()
+        return st.to_dict() if hasattr(st, "to_dict") else dict(st)
+
+    def pause_genesis(self) -> bool:
+        """Pause background First-Boot Genesis ingestion without interrupting live dialogue."""
+        with self._lock:
+            daemon = self.life_daemon
+        return bool(daemon.pause_genesis()) if daemon is not None and hasattr(daemon, "pause_genesis") else False
+
+    def resume_genesis(self) -> bool:
+        """Resume background First-Boot Genesis ingestion from exact saved checkpoint."""
+        with self._lock:
+            daemon = self.life_daemon
+        return bool(daemon.resume_genesis()) if daemon is not None and hasattr(daemon, "resume_genesis") else False
+
+    def set_genesis_disk_budget_gb(self, gb: float) -> bool:
+        """Adjust live SSD quota ceiling (GB) for First-Boot Genesis shard expansion."""
+        with self._lock:
+            daemon = self.life_daemon
+        if daemon is None or not hasattr(daemon, "set_genesis_disk_budget_gb"):
+            return False
+        return bool(daemon.set_genesis_disk_budget_gb(gb))
+
+    def authorize_genesis_directory(self, directory: str | Path) -> dict[str, Any] | None:
+        """Explicitly authorize a local directory for zero-upload single-pass digest + DreamCoder sleep."""
+        with self._lock:
+            daemon = self.life_daemon
+        if daemon is None or not hasattr(daemon, "authorize_and_ingest_directory"):
+            return None
+        res, sleep_rep = daemon.authorize_and_ingest_directory(directory)
+        return {
+            "root_dir": res.root_dir,
+            "files_scanned": res.files_scanned,
+            "files_skipped_secret": res.files_skipped_secret,
+            "records_written": res.records_written,
+            "new_primitives": len(sleep_rep.new_primitives) if sleep_rep is not None else 0,
+        }
+
     def flush_proactive_events(self) -> list[dict[str, Any]]:
         """Drain queued ``secdogie-life`` proactive utterances and forward them to the authenticated session."""
         with self._lock:

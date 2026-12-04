@@ -37,9 +37,50 @@ _MODE_TO_CODE = {
 }
 _CODE_TO_MODE = {v: k for k, v in _MODE_TO_CODE.items()}
 
-# Fixed compact binary header (38 bytes) + node_id (<= 32 B) + Ed25519 signature (64 B) = <= 135 B (<< 256 B!)
+# Compact domain & tier tables for 8-byte genesis trailer inside StatePulse (wire size <= 145 B << 256 B)
+_GENESIS_DOMAINS: tuple[str, ...] = (
+    "idle",
+    "stem",
+    "math",
+    "code",
+    "a11y",
+    "local_dir",
+    "mirror",
+    "relay",
+    "complete",
+)
+_GENESIS_DOMAIN_TO_CODE = {name: i for i, name in enumerate(_GENESIS_DOMAINS)}
+_GENESIS_TIERS: tuple[str, ...] = ("standard", "frontier-full", "custom")
+_GENESIS_TIER_TO_CODE = {name: i for i, name in enumerate(_GENESIS_TIERS)}
+_GENESIS_EXT_STRUCT = struct.Struct("<HIBB")  # shards(u16), total_mb(u32), domain(u8), tier(u8) = 8 bytes
+assert _GENESIS_EXT_STRUCT.size == 8
+
+# Fixed compact binary header (38 bytes) + node_id (<= 32 B) + optional genesis (8 B) + Ed25519 sig (64 B) = <= 143 B (<< 256 B!)
 _PULSE_BODY_STRUCT = struct.Struct("<4sBB6s8sIIIHHBB")
 assert _PULSE_BODY_STRUCT.size == 38
+
+
+@dataclass(frozen=True)
+class GenesisPulseStatus:
+    """Compact First-Boot Genesis ingestion observability carried inside ``StatePulse``."""
+
+    shards_mounted: int = 0
+    total_mb: int = 0
+    active_domain: str = "idle"
+    cortical_trained: bool = False
+    paused: bool = False
+    tier: str = "standard"
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "shards_mounted": int(self.shards_mounted),
+            "total_mb": int(self.total_mb),
+            "total_gb": round(float(self.total_mb) / 1024.0, 3),
+            "active_domain": self.active_domain,
+            "cortical_trained": bool(self.cortical_trained),
+            "paused": bool(self.paused),
+            "tier": self.tier,
+        }
 
 
 @dataclass(frozen=True)
@@ -57,6 +98,7 @@ class StatePulse:
     peak_utilization_pct: int
     offline_relay: bool = False
     signature: bytes = b""
+    genesis_status: GenesisPulseStatus | None = None
 
     def unsigned_bytes(self) -> bytes:
         nid = self.node_id.encode("utf-8")[:32]
@@ -65,6 +107,22 @@ class StatePulse:
         if len(self.merkle_root_8b) != 8:
             raise ValueError("merkle_root_8b must be 8 bytes")
         flags = 0x01 if self.offline_relay else 0x00
+        ext = b""
+        if self.genesis_status is not None:
+            gs = self.genesis_status
+            flags |= 0x02
+            if gs.cortical_trained:
+                flags |= 0x04
+            if gs.paused:
+                flags |= 0x08
+            dom_code = _GENESIS_DOMAIN_TO_CODE.get(gs.active_domain, 0)
+            tier_code = _GENESIS_TIER_TO_CODE.get(gs.tier, 2)
+            ext = _GENESIS_EXT_STRUCT.pack(
+                min(0xFFFF, max(0, int(gs.shards_mounted))),
+                min(0xFFFFFFFF, max(0, int(gs.total_mb))),
+                dom_code,
+                tier_code,
+            )
         header = _PULSE_BODY_STRUCT.pack(
             STATE_PULSE_MAGIC,
             STATE_PULSE_VERSION,
@@ -79,7 +137,7 @@ class StatePulse:
             flags,
             len(nid),
         )
-        return header + nid
+        return header + nid + ext
 
     def sign(self, identity: Identity) -> StatePulse:
         """Return a new StatePulse carrying a 64-byte Ed25519 DID signature."""
@@ -96,6 +154,7 @@ class StatePulse:
             peak_utilization_pct=self.peak_utilization_pct,
             offline_relay=self.offline_relay,
             signature=sig,
+            genesis_status=self.genesis_status,
         )
 
     def pack_wire(self) -> bytes:
@@ -106,6 +165,21 @@ class StatePulse:
         if len(raw) > STATE_PULSE_MAX_BYTES:
             raise ValueError(f"StatePulse wire size {len(raw)} exceeds {STATE_PULSE_MAX_BYTES} B limit")
         return raw
+
+    def to_status_dict(self) -> dict[str, object]:
+        """Serialize public metadata (zero plaintext) including optional ``genesis_status``."""
+        return {
+            "node_id": self.node_id,
+            "mode": self.mode.value,
+            "cycle_count": self.cycle_count,
+            "active_neurons": self.active_neurons,
+            "anchor_count": self.anchor_count,
+            "branch_capacity": self.branch_capacity,
+            "peak_utilization_pct": self.peak_utilization_pct,
+            "offline_relay": self.offline_relay,
+            "merkle_root_hex": self.merkle_root_8b.hex(),
+            "genesis_status": self.genesis_status.to_dict() if self.genesis_status is not None else None,
+        }
 
     def verify(self, peer_did: str, allowlist: Allowlist | None = None) -> bool:
         """Verify Ed25519 signature against peer DID (and optional operator allowlist)."""
@@ -147,6 +221,20 @@ class StatePulse:
             raise ValueError("truncated StatePulse node_id")
         node_id = buf[off : off + nid_len].decode("utf-8")
         off += nid_len
+        genesis_status: GenesisPulseStatus | None = None
+        if flags & 0x02:
+            if off + _GENESIS_EXT_STRUCT.size + 1 > len(buf):
+                raise ValueError("truncated StatePulse genesis_status")
+            sh_cnt, tot_mb, dom_code, tier_code = _GENESIS_EXT_STRUCT.unpack_from(buf, off)
+            off += _GENESIS_EXT_STRUCT.size
+            genesis_status = GenesisPulseStatus(
+                shards_mounted=int(sh_cnt),
+                total_mb=int(tot_mb),
+                active_domain=_GENESIS_DOMAINS[dom_code] if dom_code < len(_GENESIS_DOMAINS) else "idle",
+                cortical_trained=bool(flags & 0x04),
+                paused=bool(flags & 0x08),
+                tier=_GENESIS_TIERS[tier_code] if tier_code < len(_GENESIS_TIERS) else "custom",
+            )
         sig_len = buf[off]
         off += 1
         if off + sig_len != len(buf):
@@ -164,6 +252,7 @@ class StatePulse:
             peak_utilization_pct=peak_pct,
             offline_relay=bool(flags & 0x01),
             signature=sig,
+            genesis_status=genesis_status,
         )
 
 
@@ -244,6 +333,7 @@ __all__ = [
     "AdditiveTopologySummary",
     "CognitiveMode",
     "DeviceNodeProfile",
+    "GenesisPulseStatus",
     "StatePulse",
     "compute_additive_topology",
 ]

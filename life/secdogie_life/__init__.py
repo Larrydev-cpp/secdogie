@@ -3,6 +3,13 @@ from __future__ import annotations
 
 from .daemon import LifeConfig, LifeDaemon, MicroCycleReport, PendingGoal, main
 from .edge_bridge import EdgeBridgeError, EdgeSignalingClient
+from .genesis_bootstrap import (
+    DEFAULT_DOMAINS,
+    GenesisBootstrapConfig,
+    GenesisBootstrapper,
+    GenesisStatus,
+    partition_domains_for_nodes,
+)
 from .hlc import HybridLogicalClock, MergeReport, MerkleAnchorDAG
 from .pulse import (
     STATE_PULSE_MAGIC,
@@ -11,6 +18,7 @@ from .pulse import (
     AdditiveTopologySummary,
     CognitiveMode,
     DeviceNodeProfile,
+    GenesisPulseStatus,
     StatePulse,
     compute_additive_topology,
 )
@@ -25,6 +33,7 @@ from .utterance_gate import (
 )
 
 __all__ = [
+    "DEFAULT_DOMAINS",
     "FORBIDDEN_CHATTY_PHRASES",
     "STATE_PULSE_MAGIC",
     "STATE_PULSE_MAX_BYTES",
@@ -34,6 +43,10 @@ __all__ = [
     "DeviceNodeProfile",
     "EdgeBridgeError",
     "EdgeSignalingClient",
+    "GenesisBootstrapConfig",
+    "GenesisBootstrapper",
+    "GenesisPulseStatus",
+    "GenesisStatus",
     "HybridLogicalClock",
     "LifeConfig",
     "LifeDaemon",
@@ -50,4 +63,5 @@ __all__ = [
     "UtteranceGate",
     "compute_additive_topology",
     "main",
+    "partition_domains_for_nodes",
 ]

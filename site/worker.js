@@ -510,6 +510,12 @@ export class UserEdgeHub {
         return jsonResponse({ error: "forbidden_plaintext_or_api_key", field: bad }, 400);
       }
       const pulses = await this._getMap("state_pulses");
+      const hasGenesis =
+        body.g_sh !== undefined ||
+        body.g_mb !== undefined ||
+        body.g_dom !== undefined ||
+        body.g_tr !== undefined ||
+        body.g_pa !== undefined;
       pulses[String(body.node_id)] = {
         node_id: String(body.node_id).slice(0, 32),
         cognitive_mode: String(body.cognitive_mode || "dmn").slice(0, 24),
@@ -517,6 +523,15 @@ export class UserEdgeHub {
         additive_pct: Number(body.additive_pct || 75.0),
         anchor_head_hex: String(body.anchor_head_hex || "").slice(0, 64),
         hlc_ms: Number(body.hlc_ms || now),
+        genesis_status: hasGenesis
+          ? {
+              shards_mounted: Math.max(0, Number(body.g_sh || 0)),
+              total_mb: Math.max(0, Number(body.g_mb || 0)),
+              active_domain: String(body.g_dom || "idle").slice(0, 16),
+              cortical_trained: Boolean(body.g_tr),
+              paused: Boolean(body.g_pa),
+            }
+          : null,
         bytes: rawBytes.length,
         updated_at: now,
       };

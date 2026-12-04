@@ -92,3 +92,45 @@ Instead of repeating epochs of global backpropagation on consumer hardware, SecD
 | **$\mu$PC + Agentic-TTT (Zero Backprop)** | TTT OFF: **28.1%** (9/32), error **0.9959** | TTT ON: **100.0%** (32/32), error **0.3685** (`28` local steps, `401.6 ms`) | Zero global backprop, atomic rollback exact |
 | **Multi-Device Merkle-DAG Stacking** | Cross-node 4-hop: **0%** (Node A=0, Node B=0); joint task **5** ops | Cross-node 4-hop: **100%** (4 hops); joint task **3** ops (`raw=7`) | Commutative & idempotent Merkle root |
 
+---
+
+## 6. Stage 5 — First-Boot Genesis Full-Scale Ingestion (`SDMEM001` v2 Multi-GB Streaming)
+
+On first launch without complete local shards, SecDogie automatically boots a **non-blocking, single-pass (`epochs == 1`), crash-resumable multi-GB knowledge ingestion pipeline** into the frozen 16,384-dim canonical basis — strictly obeying all 6 Red Lines (R1–R6):
+
+- **Zero-Heap-Bloat `SDMEM001` v2 & Hot-Mount Pool** ([`memory_layer.py`](../citadel/secdogie_citadel/cortex/memory_layer.py)):
+  - `StreamingShardWriter` writes packed 5-in-1 ternary records and compact metadata straight to buffered `.part` files, sorts `(slot_id, row_idx)` via NumPy, computes incremental SHA-256 (≤ 4 MB chunk RAM), `fsync`s, and publishes atomically via `os.replace()`.
+  - `MmapMemoryShard` (`version=2`) verifies SHA-256 via 4 MB streaming chunks (`sha256_file_streaming`), binary-searches the sorted slot index directly inside OS `mmap`, and **defers `value_vec` & JSON metadata decoding to the final `top_k` winners**.
+  - `MultiShardMemoryPool` enables thread-safe live chat/retrieval while new shards hot-mount in the background.
+- **Adaptive Full-Scale Ingestor** ([`genesis_ingestor.py`](../training/secdogie_training/genesis_ingestor.py)):
+  - `standard` (**default First-Boot tier**): **2–4 GB** compressed `SDMEM001` shards (256 MB chunks; ~20–40 GB raw equivalent).
+  - `frontier-full` (**plugged-in / idle tier**): **10–32 GB** compressed `SDMEM001` shards (512 MB chunks; ~100–320 GB raw equivalent).
+  - Direct Hugging Face streaming (`datasets` streaming or zero-dependency `datasets-server.huggingface.co/rows`, zero raw dump on disk) + pre-compiled mirror pulls with HTTP `Range` resume and fail-closed SHA-256 (`pull_mirror_shard`).
+  - Anti-disk-explosion safety headroom guard (`disk_guard_paused`), atomic `born/weight_manifest.json` registration, exact cursor + byte-offset `genesis_checkpoint.json` resume, and explicit opt-in local directory digestion (skipping `.env` / `.key` / `.pem` secrets).
+- **Non-Blocking Bootstrapper, Multi-Node Relay & Observability** ([`genesis_bootstrap.py`](../life/secdogie_life/genesis_bootstrap.py), [`daemon.py`](../life/secdogie_life/daemon.py), [`pulse.py`](../life/secdogie_life/pulse.py), [`node.py`](../node/secdogie_node/node.py), [`controller.py`](../studio/secdogie_studio/controller.py), [`site/`](../site/)):
+  - Battery-aware I/O throttling, live `pause()` / `resume()` / `set_disk_budget_gb()`, deterministic cross-node domain partitioning (`partition_domains_for_nodes`), real LAN HTTP chunked shard relay (`start_lan_relay_server` / `sync_shards_with_peer`), and `ProactiveUtteranceScheduler` milestone reporting.
+  - Compact 8-byte `GenesisPulseStatus` extension carried inside `StatePulse` (**126 B** wire size, strictly `<= 160 B <= 256 B`) and mirrored across `Node.genesis_status()`, Studio `Snapshot.genesis_status`, Cloudflare Worker `/api/hub/pulse`, and the `secdogie.com` Dialogue/Pulse tabs.
+
+### 6.1 Real-Machine Startup Commands
+
+```bash
+# Default First-Boot Standard Genesis (2–4 GB compressed SDMEM001, 256 MB shards, auto background)
+secdogie-life --genesis standard --disk-budget-gb 4
+
+# Full-Scale Frontier Genesis (10–32 GB compressed SDMEM001, 512 MB shards, plugged-in desktop/server)
+secdogie-life --genesis frontier-full --disk-budget-gb 16
+
+# Include an explicit local project directory (100% on-device, zero upload, skips .env/.key, runs DreamCoder sleep)
+secdogie-life --genesis frontier-full --disk-budget-gb 16 --authorize-dir ~/projects/my-repo
+```
+
+### 6.2 Measured E2E & Multi-Shard `mmap` Stress Results (`pytest training/tests/test_genesis_full_scale_e2e.py -v -s`)
+
+| Scenario | Measured Result | Key Invariant |
+| :--- | :--- | :--- |
+| **First-Boot Auto-Launch + Live Chat** | Boot **15.0 ms**, **4** shards / **2,400** slots / **0.67 MB**, **1,200** pixel fields stripped, **4** proactive milestones, `StatePulse` **126 B** | Zero UI blocking; `CORTICAL_TRAINED` active; Red Line R3 clean |
+| **Mid-Domain Crash & Exact Resume** | Interrupted at `(stem, cursor=752, byte_off=87546)`, orphan `.part` cleaned, `2 → 16` shards (**5,631** slots, **1.78 MB**) | **0** duplicate shards; exact byte/cursor continuity |
+| **18 MB (9-Shard) `mmap` Stress** | Write **1,218 rec/s** (**1.12 MB/s**), streaming SHA-256 mount **67.1 ms** (**268 MB/s**), Python heap delta **0.331 MB** (**1.84%** of 18.00 MB disk), heap peak **6.39 MB**, RSS `70.1 → 81.7 MB`, query avg **18.87 ms** | **12/12 (100%)** cross-shard recall; `top_k` deferred value decode (**58.7×** faster than eager decode) |
+| **2-Node Cooperative LAN Relay** | `node-alpha` (`stem, code`, 2 sh) + `node-beta` (`math, a11y`, 2 sh) → synced union **4** shards via loopback HTTP & stream | Zero duplicate parsing; 1-bit tampered mirror rejected & deleted |
+
+

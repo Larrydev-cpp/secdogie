@@ -231,7 +231,7 @@ jobs:
       - name: Install (pure Python/NumPy offline pipeline, no GPU weights)
         run: |
           python -m pip install --upgrade pip
-          pip install -e identity -e citadel -e training pytest
+          pip install -e identity -e citadel -e life -e training pytest
 
       - name: Test
         run: pytest training/tests -q
@@ -254,7 +254,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e identity -e citadel -e life pytest
+          pip install -e identity -e citadel -e training -e life pytest
 
       - name: Test (unit + real 2-process secdogie-life <-> site/worker.js E2E)
         run: pytest life/tests -q
