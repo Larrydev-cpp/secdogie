@@ -30,30 +30,6 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Hidden SVG Filter Definitions for Full-Page Save/Sync Vortex Distortion -->
-  <svg class="svg-defs-hidden" width="0" height="0" aria-hidden="true" focusable="false">
-    <defs>
-      <filter id="vortexDistortFilter" x="-8%" y="-8%" width="116%" height="116%" color-interpolation-filters="sRGB">
-        <feTurbulence
-          id="vortexTurb"
-          type="fractalNoise"
-          baseFrequency="0.008 0.012"
-          numOctaves="2"
-          seed="7"
-          result="vortexNoise"
-        />
-        <feDisplacementMap
-          id="vortexDisp"
-          in="SourceGraphic"
-          in2="vortexNoise"
-          scale="0"
-          xChannelSelector="R"
-          yChannelSelector="G"
-        />
-      </filter>
-    </defs>
-  </svg>
-
   <!-- Signature Ocean Wave Light/Dark Transition Overlay -->
   <div id="oceanWaveStage" class="ocean-wave-stage" aria-hidden="true">
     <svg id="oceanWaveSvg" class="ocean-wave-svg" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
@@ -352,32 +328,35 @@
       </header>
 
       <main class="nb-main">
-        <!-- TAB 1: ALI Proactive Dialogue Stream -->
+        <!-- TAB 1: ALI Proactive Dialogue Stream (clean production surface; zero debug buttons unless ?demo=1) -->
         <section id="zone-dialogue" class="zone-panel">
-          <div class="editorial-head">
-            <div>
-              <h2 data-i18n="dialogueTitle"></h2>
-              <p data-i18n="dialogueSub"></p>
+          <div class="dialogue-status-bar" aria-live="polite">
+            <div class="dialogue-status-left">
+              <span id="dialogueStatusDot" class="status-breath-dot mode-dmn" aria-hidden="true"></span>
+              <span id="dialogueStatusText" class="dialogue-status-text"></span>
             </div>
-            <div class="editorial-actions">
+            <div class="dialogue-status-right">
               <button id="genesisInlinePill" class="genesis-pill" type="button" title="First-Boot Genesis"></button>
-              <span class="ink-dot">·</span>
-              <button id="btnFocusToggle" class="ink-text-link" type="button"></button>
+              <button id="btnFocusToggle" class="status-quiet-toggle" type="button"></button>
               <span id="deferredPill" class="deferred-pill hidden"></span>
             </div>
           </div>
 
-          <div class="proactive-toolbar">
-            <button id="btnSimDmn" class="ink-text-link" type="button" data-i18n="simDmnBtn"></button>
-            <span class="ink-dot">·</span>
-            <button id="btnSimOffline" class="ink-text-link" type="button" data-i18n="simOfflineBtn"></button>
-            <span class="ink-dot">·</span>
-            <button id="btnSimFork" class="ink-text-link" type="button" data-i18n="simForkBtn"></button>
-            <span class="ink-dot">·</span>
-            <button id="btnSimRisk" class="ink-text-link" type="button" data-i18n="simRiskBtn"></button>
-          </div>
-
           <div id="dialogueStream" class="proactive-stream"></div>
+
+          <!-- Hidden in production; revealed strictly when URL includes ?demo=1 -->
+          <details id="demoSimDock" class="demo-sim-dock hidden">
+            <summary class="demo-sim-summary" data-i18n="demoDockLabel"></summary>
+            <div class="proactive-toolbar">
+              <button id="btnSimDmn" class="ink-text-link" type="button" data-i18n="simDmnBtn"></button>
+              <span class="ink-dot">·</span>
+              <button id="btnSimOffline" class="ink-text-link" type="button" data-i18n="simOfflineBtn"></button>
+              <span class="ink-dot">·</span>
+              <button id="btnSimFork" class="ink-text-link" type="button" data-i18n="simForkBtn"></button>
+              <span class="ink-dot">·</span>
+              <button id="btnSimRisk" class="ink-text-link" type="button" data-i18n="simRiskBtn"></button>
+            </div>
+          </details>
 
           <div class="composer-dock">
             <div id="replyContextBar" class="reply-context-bar hidden">

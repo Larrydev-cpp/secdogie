@@ -204,15 +204,7 @@ a:focus-visible {
   display: none !important;
 }
 
-.svg-defs-hidden {
-  position: fixed;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-/* Live App Viewport — receives filter/transform ONLY while vortex is running! */
+/* Live App Viewport — receives lightweight GPU transform ONLY while vortex runs (60fps on iOS Safari & Chromium) */
 .app-viewport {
   position: relative;
   min-height: 100vh;
@@ -220,8 +212,9 @@ a:focus-visible {
 }
 
 .app-viewport.is-vortexing {
-  filter: url(#vortexDistortFilter);
-  will-change: transform, filter;
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
   pointer-events: none;
 }
 
@@ -344,7 +337,8 @@ a:focus-visible {
   position: absolute;
   inset: 0;
   background: var(--vortex-scrim);
-  backdrop-filter: blur(2.5px);
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
   opacity: 0;
 }
 
@@ -1443,22 +1437,128 @@ a:focus-visible {
   flex-wrap: wrap;
 }
 
-/* ALI v2.1 Proactive Dialogue Stream */
+/* ALI v2.1 Minimalist Single-Line Natural Status Strip (Production Dialogue View) */
+.dialogue-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+  padding: 2px 2px 14px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.dialogue-status-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 5px;
+  min-width: 0;
+}
+
+.status-breath-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  position: relative;
+  background: var(--celadon);
+  color: var(--celadon);
+}
+
+.status-breath-dot.mode-task {
+  background: var(--coral);
+  color: var(--coral);
+}
+
+.status-breath-dot.mode-sleep {
+  background: var(--sage);
+  color: var(--sage);
+}
+
+.status-breath-dot::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  opacity: 0.45;
+  animation: pulseBreath 3.6s ease-in-out infinite;
+}
+
+.dialogue-status-text {
+  font-size: 13px;
+  letter-spacing: 0.005em;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dialogue-status-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.status-quiet-toggle {
+  border: none;
+  background: transparent;
+  padding: 4px 6px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  cursor: pointer;
+  border-radius: 999px;
+  white-space: nowrap;
+  transition: color 0.18s ease, background 0.18s ease;
+}
+
+.status-quiet-toggle:hover {
+  color: var(--ink);
+  background: var(--hover-wash);
+}
+
+.status-quiet-toggle.is-quiet {
+  color: var(--amber);
+  background: var(--amber-soft);
+}
+
+/* Collapsible developer simulation bar — ONLY visible with ?demo=1 */
+.demo-sim-dock {
+  margin-top: 8px;
+  margin-bottom: 88px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px dashed var(--hairline-strong);
+  background: var(--paper-tint);
+}
+
+.demo-sim-summary {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
 .proactive-toolbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  margin-bottom: 20px;
+  margin-top: 10px;
 }
 
 .deferred-pill {
-  font-size: 11.5px;
-  padding: 2px 9px;
+  font-size: 11px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--amber-soft);
   border: 1px solid var(--amber-border);
   color: var(--amber);
+  white-space: nowrap;
   animation: pillPop 0.34s var(--spring) both;
 }
 
@@ -1470,15 +1570,15 @@ a:focus-visible {
 .proactive-stream {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding-bottom: 96px;
+  gap: 22px;
+  padding-bottom: 108px;
 }
 
 .stream-card-ali {
   background: var(--paper-pure);
   border: 1px solid var(--hairline);
-  border-radius: 18px;
-  padding: 18px 20px;
+  border-radius: 20px;
+  padding: 22px 26px 20px;
   box-shadow: var(--shadow-card);
   transition: border-color 0.22s ease, transform 0.28s var(--spring);
 }
@@ -1506,21 +1606,22 @@ a:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 8px;
+  margin-bottom: 11px;
   flex-wrap: wrap;
 }
 
 .stream-provenance {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font-size: 11.5px;
+  gap: 8px;
+  font-size: 12px;
+  letter-spacing: 0.01em;
   color: var(--ink-muted);
 }
 
 .prov-dot {
-  width: 7px;
-  height: 7px;
+  width: 6.5px;
+  height: 6.5px;
   border-radius: 999px;
   background: var(--celadon);
   flex-shrink: 0;
@@ -1532,8 +1633,9 @@ a:focus-visible {
 .prov-dot.fork { background: var(--amber); }
 
 .stream-body {
-  font-size: 14.8px;
-  line-height: 1.75;
+  font-size: 15.2px;
+  line-height: 1.84;
+  letter-spacing: 0.005em;
   color: var(--ink);
   white-space: pre-wrap;
 }
@@ -1542,7 +1644,7 @@ a:focus-visible {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-top: 10px;
+  margin-top: 14px;
   flex-wrap: wrap;
 }
 
@@ -1945,15 +2047,21 @@ a:focus-visible {
   }
 
   .nb-header {
-    padding: 0 10px;
-    gap: 6px;
-    height: 54px;
+    padding: 0 14px;
+    gap: 8px;
+    height: 58px;
+  }
+
+  .nb-brand {
+    min-width: 28px;
+    min-height: 36px;
+    justify-content: flex-start;
   }
 
   .nb-brand img {
-    width: 20px;
-    height: 20px;
-    border-radius: 5px;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
   }
 
   .nb-brand-name {
@@ -1961,30 +2069,32 @@ a:focus-visible {
   }
 
   .nb-tabs {
-    gap: 10px;
+    gap: 12px;
     flex: 1 1 auto;
     min-width: 0;
     justify-content: center;
   }
 
   .nb-tab {
-    font-size: 11.8px;
-    padding: 6px 0 7px;
+    font-size: 12.2px;
+    padding: 9px 0 8px;
   }
 
   .nb-right {
-    gap: 2px;
+    gap: 4px;
+    margin-right: -2px;
   }
 
   .icon-quiet-btn,
   .nb-right .theme-toggle-btn {
-    width: 24px;
-    height: 24px;
+    width: 30px;
+    height: 36px;
+    border-radius: 10px;
   }
 
   .icon-quiet-btn svg {
-    width: 13.5px;
-    height: 13.5px;
+    width: 14.5px;
+    height: 14.5px;
   }
 
   .nb-lang-desktop {
@@ -1995,14 +2105,49 @@ a:focus-visible {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 24px;
-    width: 24px;
+    min-width: 28px;
+    width: 28px;
+    height: 36px;
     padding: 0;
-    font-size: 11px;
+    font-size: 11.5px;
   }
 
   .nb-main {
-    padding: 22px 14px 86px;
+    padding: 16px 16px 96px;
+  }
+
+  .dialogue-status-bar {
+    padding: 0 2px 12px;
+    margin-bottom: 16px;
+    gap: 6px;
+  }
+
+  .dialogue-status-text {
+    font-size: 12px;
+  }
+
+  .genesis-pill {
+    font-size: 10.5px;
+    padding: 3px 8px;
+  }
+
+  .status-quiet-toggle {
+    font-size: 11px;
+    padding: 3px 5px;
+  }
+
+  .proactive-stream {
+    gap: 16px;
+  }
+
+  .stream-card-ali {
+    padding: 19px 19px 17px;
+    border-radius: 18px;
+  }
+
+  .stream-body {
+    font-size: 14.8px;
+    line-height: 1.78;
   }
 
   .ali-metrics-row {
@@ -2029,14 +2174,38 @@ a:focus-visible {
   }
 }
 
-/* Extra-tight 360px EN tune so Stream / Pulse / Sync / Apps breathe comfortably */
-@media (max-width: 390px) {
+/* Comfortable 360px micro-screen fit with safe tap targets and zero wrap */
+@media (max-width: 380px) {
+  .nb-header {
+    padding: 0 12px;
+    gap: 6px;
+  }
+
   .nb-tabs {
-    gap: 8px;
+    gap: 9px;
+  }
+
+  .nb-right {
+    gap: 2px;
+  }
+
+  .icon-quiet-btn,
+  .nb-right .theme-toggle-btn {
+    width: 28px;
+    height: 36px;
+  }
+
+  .lang-cycle-mobile {
+    min-width: 26px;
+    width: 26px;
   }
 
   :lang(en) .nb-tab {
     font-size: 11.4px;
+  }
+
+  .dialogue-status-text {
+    font-size: 11.5px;
   }
 }
 
@@ -2046,6 +2215,7 @@ a:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .coral-aura-svg,
   .pulse-orb::after,
+  .status-breath-dot::after,
   .topo-link-flow,
   .topo-bridge-flow,
   .topo-amber-halo,
