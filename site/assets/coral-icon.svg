@@ -1,34 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="SecDogie Ocean Coral">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="SecDogie Ocean Coral Seal">
   <defs>
-    <!-- Sunlit deep-to-lagoon ocean background -->
-    <linearGradient id="seaBg" gradientUnits="userSpaceOnUse" x1="56" y1="36" x2="456" y2="480">
-      <stop offset="0%" stop-color="#e9f8fc"/>
-      <stop offset="44%" stop-color="#8cd1e2"/>
-      <stop offset="100%" stop-color="#145f7c"/>
+    <!-- Warm pearl-porcelain paper ground -->
+    <linearGradient id="paperBg" gradientUnits="userSpaceOnUse" x1="48" y1="32" x2="464" y2="480">
+      <stop offset="0%" stop-color="#fffdfb"/>
+      <stop offset="56%" stop-color="#faf6f0"/>
+      <stop offset="100%" stop-color="#f2ece4"/>
     </linearGradient>
-    <radialGradient id="seaGlow" gradientUnits="userSpaceOnUse" cx="156" cy="118" r="320">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>
-      <stop offset="52%" stop-color="#d7f4fa" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#0b465e" stop-opacity="0"/>
+
+    <!-- Delicate watercolor aura washes (warm peach-blush + misty lavender-slate) -->
+    <radialGradient id="washWarm" gradientUnits="userSpaceOnUse" cx="242" cy="272" r="196">
+      <stop offset="0%" stop-color="#f0c7ba" stop-opacity="0.46"/>
+      <stop offset="58%" stop-color="#f4dcd2" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#faf6f0" stop-opacity="0"/>
     </radialGradient>
-    <!-- Unified userSpaceOnUse coral gradient so stem + all 5 branches fuse seamlessly -->
-    <linearGradient id="coralGrad" gradientUnits="userSpaceOnUse" x1="96" y1="420" x2="416" y2="96">
-      <stop offset="0%" stop-color="#d9463e"/>
-      <stop offset="48%" stop-color="#f26b54"/>
-      <stop offset="100%" stop-color="#ffb085"/>
+    <radialGradient id="washCool" gradientUnits="userSpaceOnUse" cx="194" cy="186" r="180">
+      <stop offset="0%" stop-color="#cfd6e6" stop-opacity="0.34"/>
+      <stop offset="65%" stop-color="#dce0ec" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#faf6f0" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Refined mineral watercolor coral gradient (terracotta rose -> dusty coral -> muted blush) -->
+    <linearGradient id="coralInk" gradientUnits="userSpaceOnUse" x1="112" y1="404" x2="404" y2="108">
+      <stop offset="0%" stop-color="#8f423d"/>
+      <stop offset="42%" stop-color="#c46559"/>
+      <stop offset="78%" stop-color="#dc8b79"/>
+      <stop offset="100%" stop-color="#e8b29f"/>
     </linearGradient>
-    <!-- Subtle inner ocean gleam -->
-    <linearGradient id="rimGrad" gradientUnits="userSpaceOnUse" x1="60" y1="30" x2="452" y2="482">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.78"/>
-      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.18"/>
-      <stop offset="100%" stop-color="#083649" stop-opacity="0.28"/>
-    </linearGradient>
-    <filter id="coralDrop" x="-14%" y="-14%" width="128%" height="132%">
-      <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#083344" flood-opacity="0.26"/>
+
+    <!-- Soft ambient diffusion filter for subtle watercolor bleed -->
+    <filter id="softWash" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="11"/>
     </filter>
   </defs>
 
-  <!-- True Golden Squircle container (continuous Apple/golden superellipse silhouette) -->
+  <!-- True Golden Squircle container (pearl paper editorial seal) -->
   <path
     d="M 164 16 L 348 16
        C 444 16, 496 68, 496 164
@@ -38,54 +43,57 @@
        C 68 496, 16 444, 16 348
        L 16 164
        C 16 68, 68 16, 164 16 Z"
-    fill="url(#seaBg)"/>
+    fill="url(#paperBg)"/>
+
+  <!-- Whisper-light watercolor ambient washes -->
+  <circle cx="242" cy="272" r="186" fill="url(#washWarm)"/>
+  <circle cx="194" cy="186" r="168" fill="url(#washCool)"/>
+
+  <!-- Fine paper-edge hairline seal border -->
   <path
-    d="M 164 16 L 348 16
-       C 444 16, 496 68, 496 164
-       L 496 348
-       C 496 444, 444 496, 348 496
-       L 164 496
-       C 68 496, 16 444, 16 348
-       L 16 164
-       C 16 68, 68 16, 164 16 Z"
-    fill="url(#seaGlow)"/>
-  <path
-    d="M 164 23 L 348 23
-       C 438 23, 489 74, 489 164
-       L 489 348
-       C 489 438, 438 489, 348 489
-       L 164 489
-       C 74 489, 23 438, 23 348
-       L 23 164
-       C 23 74, 74 23, 164 23 Z"
-    fill="none" stroke="url(#rimGrad)" stroke-width="5"/>
+    d="M 164 21 L 348 21
+       C 440 21, 491 72, 491 164
+       L 491 348
+       C 491 440, 440 491, 348 491
+       L 164 491
+       C 72 491, 21 440, 21 348
+       L 21 164
+       C 21 72, 72 21, 164 21 Z"
+    fill="none" stroke="#e5ded4" stroke-width="3"/>
 
-  <!-- Unified Ocean Coral: 1 diagonal parabolic stem + 5 tapering branches (seamless fill) -->
-  <g filter="url(#coralDrop)">
-    <!-- Unified coral body drawn in userSpaceOnUse gradient so junctions have zero seams -->
-    <g fill="none" stroke="url(#coralGrad)" stroke-linecap="round" stroke-linejoin="round">
-      <!-- Single clean diagonal parabolic stem (bottom-left to upper-right) -->
-      <path d="M 104 408 Q 228 296 342 108" stroke-width="34"/>
+  <!-- Subtle diffused coral pigment halo behind the stems -->
+  <g fill="none" stroke="#d88674" stroke-opacity="0.22" stroke-linecap="round" filter="url(#softWash)">
+    <path d="M 118 394 Q 230 290 338 116" stroke-width="28"/>
+    <path d="M 188 323 C 180 272, 156 228, 118 200" stroke-width="20"/>
+    <path d="M 227 274 C 238 212, 228 160, 202 114" stroke-width="20"/>
+    <path d="M 282 202 C 322 180, 362 158, 396 132" stroke-width="19"/>
+    <path d="M 250 245 C 302 250, 354 240, 400 216" stroke-width="19"/>
+    <path d="M 227 274 C 260 338, 312 374, 384 374" stroke-width="20"/>
+  </g>
 
-      <!-- Branch 1: left sweeping frond (starts exactly at B(0.32) = 182, 329) -->
-      <path d="M 182 329 C 176 274, 150 228, 108 198" stroke-width="25"/>
-      <!-- Branch 2: tall upper-left frond (starts exactly at B(0.50) = 225, 277) -->
-      <path d="M 225 277 C 238 210, 228 156, 200 106" stroke-width="25"/>
-      <!-- Branch 3: upper-right diagonal fork (starts exactly at B(0.74) = 282, 201) -->
-      <path d="M 282 201 C 324 178, 366 154, 404 126" stroke-width="24"/>
-      <!-- Branch 4: mid-right reaching coral arm (starts exactly at B(0.60) = 249, 246) -->
-      <path d="M 249 246 C 304 252, 360 242, 410 216" stroke-width="24"/>
-      <!-- Branch 5: lower-right graceful balancing arc (starts exactly at B(0.50) = 225, 277) -->
-      <path d="M 225 277 C 260 344, 314 384, 392 384" stroke-width="25"/>
-    </g>
+  <!-- Slender calligraphic Ocean Coral: 1 diagonal parabolic stem + 5 gracefully anchored branches -->
+  <g fill="none" stroke="url(#coralInk)" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Parabolic main stem: P0=(118,394), P1=(230,290), P2=(338,116) -->
+    <path d="M 118 394 Q 230 290 338 116" stroke-width="21"/>
 
-    <!-- Crisp sunlit ridge glint -->
-    <g fill="none" stroke="#fff7f2" stroke-opacity="0.46" stroke-linecap="round">
-      <path d="M 122 390 Q 230 290 334 122" stroke-width="5"/>
-      <path d="M 226 266 C 236 208, 226 160, 204 118" stroke-width="3.8"/>
-      <path d="M 292 195 C 328 175, 364 155, 394 134" stroke-width="3.5"/>
-      <path d="M 264 247 C 312 250, 360 242, 398 221" stroke-width="3.5"/>
-      <path d="M 240 298 C 272 346, 318 378, 380 379" stroke-width="3.5"/>
-    </g>
+    <!-- Branch 1: left sweeping frond anchored at B(0.32) = (188.6, 322.8) -->
+    <path d="M 188.6 322.8 C 180 272, 156 228, 118 200" stroke-width="15"/>
+    <!-- Branch 2: tall upper-left frond anchored at B(0.50) = (229, 272.5) -->
+    <path d="M 229 272.5 C 240 210, 230 158, 202 112" stroke-width="15"/>
+    <!-- Branch 3: upper-right diagonal fork anchored at B(0.74) = (281.9, 200.4) -->
+    <path d="M 281.9 200.4 C 322 179, 362 157, 396 131" stroke-width="14"/>
+    <!-- Branch 4: mid-right reaching coral arm anchored at B(0.60) = (250.9, 244.6) -->
+    <path d="M 250.9 244.6 C 302 249, 354 240, 400 216" stroke-width="14"/>
+    <!-- Branch 5: lower-right graceful balancing arc anchored at B(0.50) = (229, 272.5) -->
+    <path d="M 229 272.5 C 262 338, 312 374, 384 374" stroke-width="15"/>
+  </g>
+
+  <!-- Fine botanical highlight hairlines -->
+  <g fill="none" stroke="#fffaf6" stroke-opacity="0.45" stroke-linecap="round">
+    <path d="M 134 378 Q 232 286 330 128" stroke-width="2.6"/>
+    <path d="M 230 262 C 238 208, 228 162, 206 122" stroke-width="2"/>
+    <path d="M 290 195 C 325 176, 360 157, 388 137" stroke-width="1.8"/>
+    <path d="M 262 245 C 308 248, 352 240, 390 220" stroke-width="1.8"/>
+    <path d="M 241 292 C 272 340, 316 369, 374 370" stroke-width="2"/>
   </g>
 </svg>

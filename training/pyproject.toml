@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "secdogie-training"
+version = "1.3.0"
+description = "Offline high-density corpus ETL, 1.58-bit STE QAT trainer, SDT158 v2 exporter, and Absolute Zero (AZR) verifiable self-play pipeline (not shipped in runtime installers)"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.24",
+    "secdogie-citadel",
+    "secdogie-identity",
+]
+
+[project.optional-dependencies]
+gpu = [
+    "torch>=2.3",
+    "datasets>=2.20",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["secdogie_training*"]

@@ -117,7 +117,13 @@ def test_fuzzy_recall_benchmark_top3_above_90_percent():
 def test_learn_verified_persists_into_128b_alias_store(tmp_path):
     recall = default_fuzzy_recall()
     store = LearnedAliasStore()
-    learned = recall.learn_verified("hugfield", "Higgsfield", alias_store=store, source="fuzzy-web")
+    learned = recall.learn_verified(
+        "hugfield",
+        "Higgsfield",
+        alias_store=store,
+        source="fuzzy-web",
+        web_verified=True,
+    )
     assert learned.expansion == "Higgsfield"
     assert len(learned.coord_128b) == 128
 
@@ -128,6 +134,36 @@ def test_learn_verified_persists_into_128b_alias_store(tmp_path):
     assert hit is not None
     assert hit.expansion == "Higgsfield"
     assert len(hit.coord_128b) == 128
+
+
+def test_greetings_and_short_english_words_never_hit_higgsfield_or_pollute_aliases():
+    """Regression: 'hi' and common greetings/short words must NEVER match Higgsfield or pollute LearnedAliasStore."""
+    import pytest
+
+    recall = default_fuzzy_recall()
+    wm = WorkingMemory()
+    wm.focus("topic:ai-video", kind="topic", label="AI 视频生成工具", context="AI video generation")
+
+    for forbidden in ("hi", "hi...", "hey", "hello", "ok", "yes", "no", "thanks", "bye", "ab", "good", "你有病吗"):
+        cands = recall.suggest(forbidden, working_memory=wm, context_cues=("AI视频", "视频生成"), top_k=3)
+        assert cands == [], f"expected no fuzzy recall for {forbidden!r}, got {cands}"
+
+    # Silent unconfirmed write must be refused and leave LearnedAliasStore untouched
+    store = LearnedAliasStore()
+    with pytest.raises(ValueError, match="silent write"):
+        recall.learn_verified("hugfield", "Higgsfield", alias_store=store)
+    assert store.lookup("hugfield") is None
+
+    # Common greeting must NEVER be bound into LearnedAliasStore even with user_confirmed=True
+    with pytest.raises(ValueError, match="ineligible"):
+        recall.learn_verified("hi", "Higgsfield", alias_store=store, user_confirmed=True)
+    assert store.lookup("hi") is None
+
+    # Margin threshold rejects ambiguous ties where Top-1 and Top-2 are too close
+    amb = FuzzyAssociativeRecall()
+    amb.register("AlphaCore", description="Tool A")
+    amb.register("AlphaCord", description="Tool B")
+    assert amb.suggest("AlphaCor", min_score=0.55, min_margin=0.10) == []
 
 
 # ---------------------------------------------------------------------------

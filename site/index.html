@@ -3,217 +3,391 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SecDogie — Ocean Coral · Local-First Multi-Node Companion</title>
-  <meta name="description" content="SecDogie edge control plane on Cloudflare Workers &amp; Durable Objects: 1.58-bit ternary sparse core, multi-node parallel VTE thinking, zero-pixel local desktop harness, and E2EE history." />
+  <title>SecDogie — Artificial Life Intelligence across your own devices</title>
+  <meta name="description" content="SecDogie — 24/7 local-first Artificial Life Intelligence with proactive dialogue stream, super-additive multi-node topology, and zero cloud plaintext." />
   <link rel="icon" type="image/svg+xml" href="./assets/coral-icon.svg" />
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Signature Physical Water-Drop Refresh / Loading Animation (Condense -> Fall -> Ripple) -->
+  <!-- Pure Paper Background with Delicate Edge Watercolor Washes -->
+  <div class="paper-washes" aria-hidden="true"></div>
+
+  <!-- Physical Water-Drop Refresh Animation (Condense -> Fall -> Ripple) -->
   <div id="waterDropStage" class="water-drop-stage" aria-hidden="true">
-    <svg class="water-drop-svg" viewBox="0 0 240 132" xmlns="http://www.w3.org/2000/svg">
+    <svg class="water-drop-svg" viewBox="0 0 220 122" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <linearGradient id="dropGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#89d6eb" />
-          <stop offset="55%" stop-color="#1b7f9d" />
-          <stop offset="100%" stop-color="#0b3c53" />
+        <linearGradient id="dropInk" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#c9d3d9" />
+          <stop offset="55%" stop-color="#6b7880" />
+          <stop offset="100%" stop-color="#222528" />
         </linearGradient>
       </defs>
-      <!-- Surface-tension viscous neck -->
-      <path class="drop-neck" d="M 102 0 C 110 8, 114 16, 116 26 L 124 26 C 126 16, 130 8, 138 0 Z" fill="url(#dropGrad)" />
-      <!-- Falling water droplet with specular highlight -->
+      <path class="drop-neck" d="M 96 0 C 102 7, 105 15, 107 24 L 113 24 C 115 15, 118 7, 124 0 Z" fill="url(#dropInk)" />
       <g class="drop-orb">
-        <path d="M 120 11 C 128 22, 132 30, 120 38 C 108 30, 112 22, 120 11 Z" fill="url(#dropGrad)" />
-        <ellipse cx="117" cy="26" rx="2.6" ry="4.4" fill="rgba(255,255,255,0.72)" transform="rotate(-14 117 26)" />
+        <path d="M 110 10 C 117 20, 120 27, 110 35 C 100 27, 103 20, 110 10 Z" fill="url(#dropInk)" />
+        <ellipse cx="107.5" cy="24" rx="2.1" ry="3.8" fill="rgba(255,255,255,0.78)" transform="rotate(-14 107.5 24)" />
       </g>
-      <!-- Concentric impact ripples on the ocean surface -->
-      <ellipse class="ripple-ring ripple-1" cx="120" cy="104" rx="44" ry="13" />
-      <ellipse class="ripple-ring ripple-2" cx="120" cy="104" rx="56" ry="16" />
-      <ellipse class="ripple-ring ripple-3" cx="120" cy="104" rx="68" ry="20" />
+      <ellipse class="ripple-ring ripple-1" cx="110" cy="96" rx="40" ry="11" />
+      <ellipse class="ripple-ring ripple-2" cx="110" cy="96" rx="52" ry="14" />
+      <ellipse class="ripple-ring ripple-3" cx="110" cy="96" rx="64" ry="18" />
     </svg>
-    <span id="dropHintLabel" class="drop-hint-label" data-i18n="pullHint"></span>
+    <span id="dropHintLabel" class="drop-hint-label" data-i18n="dropHint"></span>
   </div>
 
-  <!-- VIEW 1: Oil Painting Garden Registration / Sign-In Screen -->
-  <section id="gardenScreen" class="garden-screen">
-    <div class="garden-backdrop" aria-hidden="true"></div>
-    <div class="garden-veil" aria-hidden="true"></div>
-
-    <header class="garden-topbar">
-      <a class="garden-brand-mini" href="/">
-        <img src="./assets/coral-icon.svg" alt="SecDogie Ocean Coral Icon" />
-        <span>SecDogie</span>
-      </a>
-      <div class="lang-switcher" role="group" aria-label="Language">
-        <button class="lang-btn" data-lang="zh">中文</button>
-        <button class="lang-btn" data-lang="en">EN</button>
-        <button class="lang-btn" data-lang="ja">日本語</button>
+  <!-- VIEW 1: Gallery Split Editorial Book-Spread Cover -->
+  <section id="gardenScreen" class="cover-stage">
+    <div class="cover-lang-corner">
+      <div class="lang-minimal" role="group" aria-label="Language">
+        <button data-lang="zh">中</button>
+        <span class="lang-sep">/</span>
+        <button data-lang="en">EN</button>
+        <span class="lang-sep">/</span>
+        <button data-lang="ja">日</button>
       </div>
-    </header>
+    </div>
 
-    <main class="auth-card">
-      <img class="coral-emblem" src="./assets/coral-icon.svg" alt="SecDogie Ocean Coral Emblem" />
-      <h1 class="auth-title" data-i18n="heroTitle"></h1>
-      <p class="auth-subtitle" data-i18n="heroSubtitle"></p>
+    <main class="book-spread">
+      <div class="spread-left">
+        <h1 class="editorial-title">
+          <span data-i18n="heroLine1"></span><br />
+          <span data-i18n="heroLine2"></span>
+        </h1>
 
-      <div class="auth-actions">
-        <button id="btnGoogle" class="btn btn-oauth" type="button">
-          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8Z"/>
-            <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.8-5H1.2v3.1A12 12 0 0 0 12 24Z"/>
-            <path fill="#FBBC05" d="M5.2 14.2A7.2 7.2 0 0 1 4.8 12c0-.8.1-1.5.4-2.2V6.7H1.2A12 12 0 0 0 0 12c0 1.9.5 3.8 1.2 5.3l4-3.1Z"/>
-            <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A11.5 11.5 0 0 0 12 0 12 12 0 0 0 1.2 6.7l4 3.1c.9-2.9 3.6-5 6.8-5Z"/>
+        <div class="coral-aura-wrap" aria-hidden="true">
+          <svg class="coral-aura-svg" viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <radialGradient id="auraPeach" cx="54%" cy="56%" r="46%">
+                <stop offset="0%" stop-color="#f5a87e" stop-opacity="0.72" />
+                <stop offset="46%" stop-color="#f6c7ae" stop-opacity="0.42" />
+                <stop offset="80%" stop-color="#fbe4d8" stop-opacity="0.14" />
+                <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+              </radialGradient>
+              <radialGradient id="auraMist" cx="34%" cy="46%" r="44%">
+                <stop offset="0%" stop-color="#9fd7ea" stop-opacity="0.54" />
+                <stop offset="50%" stop-color="#cfc3e5" stop-opacity="0.28" />
+                <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+              </radialGradient>
+              <radialGradient id="auraGold" cx="56%" cy="40%" r="34%">
+                <stop offset="0%" stop-color="#f9d8a7" stop-opacity="0.56" />
+                <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="auraCoral" gradientUnits="userSpaceOnUse" x1="76" y1="190" x2="188" y2="72">
+                <stop offset="0%" stop-color="#873e3a" />
+                <stop offset="46%" stop-color="#c66659" />
+                <stop offset="100%" stop-color="#e5aa95" />
+              </linearGradient>
+              <filter id="auraBlur" x="-35%" y="-35%" width="170%" height="170%">
+                <feGaussianBlur stdDeviation="15" />
+              </filter>
+            </defs>
+            <circle cx="136" cy="138" r="88" fill="url(#auraPeach)" filter="url(#auraBlur)" />
+            <circle cx="102" cy="122" r="78" fill="url(#auraMist)" filter="url(#auraBlur)" />
+            <circle cx="144" cy="108" r="62" fill="url(#auraGold)" filter="url(#auraBlur)" />
+            <g fill="none" stroke="url(#auraCoral)" stroke-linecap="round" stroke-linejoin="round" opacity="0.93">
+              <path d="M 84 184 Q 126 142 166 76" stroke-width="6.4" />
+              <path d="M 110 156 C 107 137, 98 121, 84 110" stroke-width="4.5" />
+              <path d="M 125 137 C 129 114, 125 94, 115 76" stroke-width="4.5" />
+              <path d="M 145 110 C 160 102, 175 94, 188 84" stroke-width="4.2" />
+              <path d="M 133 126 C 153 128, 172 124, 189 115" stroke-width="4.2" />
+              <path d="M 125 137 C 137 161, 156 175, 183 175" stroke-width="4.5" />
+            </g>
           </svg>
-          <span data-i18n="btnGoogle"></span>
-        </button>
+        </div>
 
-        <button id="btnGithub" class="btn btn-oauth" type="button">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.2.8-.6v-2.1c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.1.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.7.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.8 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.5-2.7 5.5-5.3 5.8.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z"/>
-          </svg>
-          <span data-i18n="btnGithub"></span>
-        </button>
+        <div class="spread-actions">
+          <button id="btnSandbox" class="ink-primary-btn" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 19 Q 12 13 18 5" />
+              <path d="M9.5 14.5 C 9 11 7.5 9 5.5 7.5" />
+              <path d="M12 12 C 12.6 8.5 12 6.5 10.5 4.8" />
+              <path d="M14.5 9 C 16.5 8 18 7 19.5 5.8" />
+              <path d="M12 12 C 13.8 15.5 16 17.2 19 17.2" />
+            </svg>
+            <span data-i18n="btnWorkspace"></span>
+          </button>
 
-        <div class="auth-divider"><span>OR</span></div>
+          <div class="ink-oauth-row">
+            <button id="btnGoogle" class="ink-text-link" type="button">
+              <span data-i18n="btnGoogle"></span>
+            </button>
+            <span class="ink-dot">·</span>
+            <button id="btnGithub" class="ink-text-link" type="button">
+              <span data-i18n="btnGithub"></span>
+            </button>
+          </div>
 
-        <button id="btnSandbox" class="btn btn-coral" type="button" data-i18n="btnSandbox"></button>
+          <p class="editorial-poem">
+            <span data-i18n="authPoem1"></span><br />
+            <span data-i18n="authPoem2"></span>
+          </p>
+        </div>
       </div>
 
-      <p class="auth-footnote" data-i18n="authFootnote"></p>
+      <div class="spread-right">
+        <img class="spread-artwork" src="./assets/garden-oil.jpg" alt="Impressionist watercolor garden flowers with sunlit prism glow" />
+
+        <svg class="deckle-vertical" viewBox="0 0 20 640" preserveAspectRatio="none" aria-hidden="true">
+          <path
+            fill="rgba(255,255,255,0.42)"
+            d="M0,0 L11,0 L9.5,9 L12.5,17 L10.2,26 L13.8,35 L10.5,43 L12.2,52 L8.8,61 L12.8,71 L10.4,81 L14.1,91 L10.2,102 L12.6,113 L9.1,123 L13.2,134 L10.6,144 L12.1,155 L8.6,166 L13.5,178 L11.0,189 L14.4,200 L10.2,211 L12.7,222 L9.4,233 L13.1,245 L10.5,257 L14.2,268 L10.1,279 L12.8,290 L8.9,302 L13.4,313 L10.8,325 L12.5,337 L9.2,349 L13.9,361 L10.4,373 L12.6,385 L9.5,397 L14.1,409 L10.7,421 L12.9,433 L9.0,445 L13.3,457 L10.2,469 L14.0,481 L10.6,493 L12.5,505 L8.8,517 L13.2,529 L10.5,541 L13.7,553 L9.8,565 L12.6,577 L9.2,589 L13.0,601 L10.4,614 L12.2,627 L10.8,640 L0,640 Z"
+          />
+          <path
+            fill="#ffffff"
+            d="M0,0 L9.4,0 L8.2,7 L10.4,14 L7.8,21 L9.9,28 L11.5,36 L8.6,44 L10.3,51 L7.4,59 L9.8,67 L11.1,75 L8.3,83 L10.7,92 L9.1,100 L11.8,108 L8.5,116 L9.9,124 L7.6,132 L10.6,141 L8.8,149 L11.2,158 L7.5,167 L10.1,176 L11.6,184 L8.4,193 L10.8,202 L9.0,210 L11.4,219 L8.2,228 L10.2,237 L7.9,246 L11.0,255 L8.7,264 L11.7,273 L8.3,282 L10.4,291 L7.6,300 L10.9,309 L9.1,318 L11.3,327 L8.1,336 L10.2,345 L7.8,354 L11.5,363 L8.6,372 L10.5,381 L8.0,390 L11.2,399 L9.0,408 L11.6,417 L8.3,426 L10.4,435 L7.5,444 L10.8,453 L8.8,462 L11.3,471 L8.2,480 L10.6,489 L8.7,498 L11.4,507 L7.9,516 L10.3,525 L8.6,534 L11.1,543 L8.1,552 L10.5,561 L7.7,570 L10.9,579 L8.5,588 L11.0,598 L8.4,608 L10.2,618 L8.1,629 L9.5,640 L0,640 Z"
+          />
+        </svg>
+
+        <svg class="deckle-horizontal" viewBox="0 0 640 18" preserveAspectRatio="none" aria-hidden="true">
+          <path
+            fill="rgba(255,255,255,0.45)"
+            d="M0,18 L0,8.5 L11,10.2 L23,6.8 L35,9.4 L48,7.2 L60,10.5 L73,6.5 L86,9.2 L99,7.4 L112,10.4 L125,6.9 L138,9.6 L151,7.0 L164,10.1 L178,6.7 L191,9.5 L204,7.3 L218,10.3 L231,6.6 L245,9.4 L258,7.1 L272,10.2 L285,6.8 L299,9.6 L312,7.2 L326,10.4 L340,6.7 L353,9.5 L367,7.0 L381,10.1 L395,6.8 L408,9.4 L422,7.3 L436,10.3 L449,6.6 L463,9.5 L477,7.1 L491,10.2 L504,6.9 L518,9.6 L532,7.2 L546,10.4 L559,6.8 L573,9.5 L587,7.1 L601,10.1 L615,6.9 L628,9.4 L640,8.2 L640,18 Z"
+          />
+          <path
+            fill="#ffffff"
+            d="M0,18 L0,10.2 L8,11.4 L16,9.0 L24,10.8 L33,8.6 L42,11.2 L51,9.3 L60,11.6 L69,8.7 L78,10.9 L87,9.1 L96,11.5 L105,8.9 L114,11.1 L123,9.2 L132,11.7 L141,8.8 L150,11.0 L159,9.4 L168,11.4 L177,8.7 L186,10.9 L195,9.1 L204,11.5 L213,8.8 L222,11.2 L231,9.0 L240,11.6 L249,8.9 L258,11.0 L267,9.2 L276,11.4 L285,8.7 L294,10.9 L303,9.3 L312,11.5 L321,8.8 L330,11.1 L339,9.1 L348,11.6 L357,8.9 L366,11.0 L375,9.2 L384,11.4 L393,8.7 L402,11.1 L411,9.0 L420,11.5 L429,8.8 L438,11.2 L447,9.3 L456,11.6 L465,8.9 L474,11.0 L483,9.1 L492,11.4 L501,8.7 L510,11.1 L519,9.2 L528,11.5 L537,8.8 L546,11.0 L555,9.3 L564,11.6 L573,8.9 L582,11.1 L591,9.1 L600,11.4 L609,8.8 L618,11.0 L629,9.4 L640,10.5 L640,18 Z"
+          />
+        </svg>
+      </div>
     </main>
   </section>
 
-  <!-- REGISTRATION STEP 2 MODAL: Optional Client-Local External API Key -->
+  <!-- STEP 2 OPTIONAL LOCAL API KEY SHEET -->
   <div id="step2Modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="step2Title">
-    <div class="modal-card">
+    <div class="modal-sheet">
       <h2 id="step2Title" data-i18n="step2Title"></h2>
       <p class="modal-lead" data-i18n="step2Lead"></p>
-
-      <div class="field-group">
+      <div class="line-field">
         <label for="apiProvider" data-i18n="step2Provider"></label>
-        <select id="apiProvider" class="field-input">
+        <select id="apiProvider" class="line-input">
           <option value="openai">OpenAI Compatible</option>
           <option value="anthropic">Anthropic Claude</option>
           <option value="deepseek">DeepSeek</option>
-          <option value="local-ollama">Local Node / Self-Hosted Endpoint</option>
+          <option value="local-node">Local Node</option>
         </select>
       </div>
-
-      <div class="field-group">
+      <div class="line-field">
         <label for="apiKeyInput" data-i18n="step2KeyLabel"></label>
-        <input id="apiKeyInput" class="field-input" type="password" autocomplete="off" />
+        <input id="apiKeyInput" class="line-input" type="password" autocomplete="off" />
       </div>
-
-      <div class="modal-actions">
-        <button id="btnSaveApiKey" class="btn btn-ocean" type="button" data-i18n="step2Save"></button>
-        <button id="btnSkipApiKey" class="btn btn-ghost" type="button" data-i18n="step2Skip"></button>
+      <div class="modal-footer">
+        <button id="btnSkipApiKey" class="modal-skip-btn" type="button" data-i18n="step2Skip"></button>
+        <button id="btnSaveApiKey" class="modal-save-btn" type="button" data-i18n="step2Save"></button>
       </div>
     </div>
   </div>
 
-  <!-- VIEW 2: Post-Login 4-Zone Edge Workspace -->
-  <div id="workspaceShell" class="workspace-shell hidden">
-    <header class="ws-header">
-      <div class="ws-brand">
-        <img src="./assets/coral-icon.svg" alt="SecDogie Coral Icon" />
-        <span>SecDogie</span>
-      </div>
+  <!-- VIEW 2: ALI v2.1 4-Tab Gallery Workspace (Proactive Dialogue Stream + Pulse + Sync + Daemons) -->
+  <div id="workspaceShell" class="notebook-shell hidden">
+    <header class="nb-header">
+      <button id="btnSignOut" class="nb-brand" type="button" title="SecDogie">
+        <img src="./assets/coral-icon.svg" alt="SecDogie" />
+        <span class="nb-brand-name">SecDogie</span>
+      </button>
 
-      <nav class="ws-nav" aria-label="Workspace Zones">
-        <button class="nav-tab active" data-zone="chat" data-i18n="navChat"></button>
-        <button class="nav-tab" data-zone="nodes" data-i18n="navNodes"></button>
-        <button class="nav-tab" data-zone="history" data-i18n="navHistory"></button>
-        <button class="nav-tab" data-zone="downloads" data-i18n="navDownloads"></button>
+      <nav class="nb-tabs" aria-label="ALI Workspace">
+        <button class="nb-tab active" data-zone="dialogue" data-i18n="navDialogue"></button>
+        <button class="nb-tab" data-zone="pulse" data-i18n="navPulse"></button>
+        <button class="nb-tab" data-zone="sync" data-i18n="navSync"></button>
+        <button class="nb-tab" data-zone="downloads" data-i18n="navDownloads"></button>
       </nav>
 
-      <div class="ws-controls">
-        <button id="btnWaterRefresh" class="pill-btn" type="button">
-          <span aria-hidden="true">💧</span>
-          <span data-i18n="refreshDrop"></span>
+      <div class="nb-right">
+        <button id="btnWaterRefresh" class="icon-quiet-btn" type="button" aria-label="Sync">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3.5 C12 3.5 6.5 10.2 6.5 14.5 A5.5 5.5 0 0 0 17.5 14.5 C 17.5 10.2 12 3.5 12 3.5 Z" />
+          </svg>
         </button>
-        <button id="btnOpenApiKey" class="pill-btn" type="button"></button>
-        <div class="lang-switcher" role="group" aria-label="Language">
-          <button class="lang-btn" data-lang="zh">中文</button>
-          <button class="lang-btn" data-lang="en">EN</button>
-          <button class="lang-btn" data-lang="ja">日本語</button>
+        <button id="btnOpenApiKey" class="icon-quiet-btn" type="button" aria-label="Local API Key">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="8.5" cy="14.5" r="4" />
+            <path d="M11.5 11.5 L20 3 M17 6 L19.5 8.5 M14.5 8.5 L16.5 10.5" />
+          </svg>
+        </button>
+        <button id="btnLangCycle" class="lang-cycle-mobile" type="button" aria-label="Switch language">中</button>
+        <div class="lang-minimal nb-lang-desktop" role="group" aria-label="Language">
+          <button data-lang="zh">中</button>
+          <span class="lang-sep">/</span>
+          <button data-lang="en">EN</button>
+          <span class="lang-sep">/</span>
+          <button data-lang="ja">日</button>
         </div>
-        <button id="btnSignOut" class="pill-btn" type="button" data-i18n="signOut"></button>
       </div>
     </header>
 
-    <main class="ws-main">
-      <!-- ZONE 1: Chat & Live Thinking Stream -->
-      <section id="zone-chat" class="zone-panel">
-        <div class="chat-layout">
-          <div class="surface-card">
-            <div id="chatStream" class="chat-stream"></div>
-            <div class="prompt-chips">
-              <button class="chip" data-prompt="hug..." data-i18n="chipFuzzy"></button>
-              <button class="chip" data-prompt="并行 VTE 修复 calc.py 除零异常并运行 pytest" data-i18n="chipVte"></button>
-              <button class="chip" data-prompt="运行 1.58-bit 零乘法核心推理基准" data-i18n="chipBitnet"></button>
+    <main class="nb-main">
+      <!-- TAB 1: ALI Proactive Dialogue Stream (SecDogie speaks first + bidirectional human reply) -->
+      <section id="zone-dialogue" class="zone-panel">
+        <div class="editorial-head">
+          <div>
+            <h2 data-i18n="dialogueTitle"></h2>
+            <p data-i18n="dialogueSub"></p>
+          </div>
+          <div class="editorial-actions">
+            <button id="btnFocusToggle" class="ink-text-link" type="button"></button>
+            <span id="deferredPill" class="deferred-pill hidden"></span>
+          </div>
+        </div>
+
+        <!-- Quiet Proactive Scenario Controls -->
+        <div class="proactive-toolbar">
+          <button id="btnSimDmn" class="ink-text-link" type="button" data-i18n="simDmnBtn"></button>
+          <span class="ink-dot">·</span>
+          <button id="btnSimOffline" class="ink-text-link" type="button" data-i18n="simOfflineBtn"></button>
+          <span class="ink-dot">·</span>
+          <button id="btnSimFork" class="ink-text-link" type="button" data-i18n="simForkBtn"></button>
+          <span class="ink-dot">·</span>
+          <button id="btnSimRisk" class="ink-text-link" type="button" data-i18n="simRiskBtn"></button>
+        </div>
+
+        <!-- Live Bidirectional Proactive Stream -->
+        <div id="dialogueStream" class="proactive-stream"></div>
+
+        <!-- Clean Frosted Reply Composer (Reply to proactive message or initiate topic anytime) -->
+        <div class="composer-dock">
+          <div id="replyContextBar" class="reply-context-bar hidden">
+            <span id="replyContextText"></span>
+            <button id="btnCancelReply" class="ink-text-link" type="button" data-i18n="cancelReply"></button>
+          </div>
+          <form id="chatForm" class="composer-pill">
+            <input id="chatInput" type="text" autocomplete="off" />
+            <button class="send-circle-btn" type="submit" aria-label="Send">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 19V5M6 11l6-6 6 6" />
+              </svg>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB 2: Living Stream-of-Computation Pulse + Super-Additive Multi-Node Topology -->
+      <section id="zone-pulse" class="zone-panel hidden">
+        <div class="editorial-head">
+          <div>
+            <h2 data-i18n="pulseTitle"></h2>
+            <p data-i18n="pulseSubtitle"></p>
+          </div>
+          <div class="editorial-actions">
+            <button id="btnCycleMode" class="ink-text-link" type="button" data-i18n="btnCycleMode"></button>
+            <span class="ink-dot">·</span>
+            <button id="btnSleepNow" class="ink-text-link" type="button" data-i18n="btnSleepNow"></button>
+          </div>
+        </div>
+
+        <div class="pulse-ribbon">
+          <div class="pulse-state-left">
+            <span id="pulseOrb" class="pulse-orb mode-dmn" aria-hidden="true"></span>
+            <div>
+              <div id="pulseModeLabel" class="pulse-mode-title"></div>
+              <div id="pulseModeDesc" class="pulse-mode-desc"></div>
             </div>
-            <form id="chatForm" class="composer">
-              <input id="chatInput" class="field-input" type="text" />
-              <button class="btn btn-coral" type="submit" data-i18n="chatSend"></button>
-            </form>
+          </div>
+          <div id="pulseClockMeta" class="paper-row-mono" style="margin-top:0;text-align:right;"></div>
+        </div>
+
+        <div class="topology-section">
+          <div class="topology-head">
+            <div>
+              <h3 class="editorial-subhead" data-i18n="topologyTitle"></h3>
+              <p class="paper-row-meta" data-i18n="topologySub"></p>
+            </div>
+            <div class="editorial-actions">
+              <button id="btnAddNode" class="ink-text-link" type="button" data-i18n="btnAddNode"></button>
+              <span class="ink-dot">·</span>
+              <button id="btnToggleOffline" class="ink-text-link" type="button" data-i18n="btnToggleOffline"></button>
+            </div>
           </div>
 
-          <aside class="surface-card">
-            <h3 style="margin:0;font-family:var(--font-display);color:var(--ocean-deep);" data-i18n="thinkingTraceTitle"></h3>
-            <div id="traceList" class="trace-list"></div>
-          </aside>
+          <div class="topology-paper-card">
+            <svg id="topologySvg" class="topology-svg" viewBox="0 0 760 228" role="img" aria-label="Super-additive multi-node topology"></svg>
+          </div>
+
+          <div class="ali-metrics-row">
+            <div class="ali-metric">
+              <span class="ali-metric-label" data-i18n="metricAdditive"></span>
+              <strong id="metricAdditiveVal" class="ali-metric-val">93.0%</strong>
+            </div>
+            <div class="ali-metric">
+              <span class="ali-metric-label" data-i18n="metricBranches"></span>
+              <strong id="metricBranchesVal" class="ali-metric-val">8</strong>
+            </div>
+            <div class="ali-metric">
+              <span class="ali-metric-label" data-i18n="metricMemory"></span>
+              <strong id="metricMemoryVal" class="ali-metric-val">1.00M · 30.0MB</strong>
+            </div>
+            <div class="ali-metric">
+              <span class="ali-metric-label" data-i18n="metricWorldVer"></span>
+              <strong id="metricWorldVerVal" class="ali-metric-val">v3</strong>
+            </div>
+          </div>
+
+          <div id="nodeGrid" class="paper-list"></div>
+
+          <div class="guest-compute-row">
+            <span class="paper-row-meta" data-i18n="guestComputeLabel"></span>
+            <button id="btnGuestCompute" class="ink-text-link" type="button"></button>
+          </div>
         </div>
       </section>
 
-      <!-- ZONE 2: Owned Nodes Topology (LAN / WebRTC P2P / E2EE Relay + Mode A & Mode B) -->
-      <section id="zone-nodes" class="zone-panel hidden">
-        <div class="section-head">
+      <!-- TAB 3: Zero-Plaintext Signaling & 30-Byte HippocampalAnchor Sync -->
+      <section id="zone-sync" class="zone-panel hidden">
+        <div class="editorial-head">
           <div>
-            <h2 data-i18n="nodesTitle"></h2>
-            <p data-i18n="nodesSub"></p>
+            <h2 data-i18n="syncTitle"></h2>
+            <p data-i18n="syncSub"></p>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button id="btnSimDrop" class="btn btn-ghost" type="button" data-i18n="btnSimDrop"></button>
-            <button id="btnPairDevice" class="btn btn-ocean" type="button" data-i18n="btnPairDevice"></button>
+          <div class="editorial-actions">
+            <button id="btnMintAnchor" class="ink-text-link" type="button" data-i18n="btnMintAnchor"></button>
+            <span class="ink-dot">·</span>
+            <button id="btnMergeOffline" class="ink-text-link" type="button" data-i18n="btnMergeOffline"></button>
           </div>
         </div>
-        <div id="nodeGrid" class="node-grid"></div>
-        <div class="surface-card">
-          <h3 style="margin:0 0 6px;color:var(--ocean-deep);" data-i18n="modeBTitle"></h3>
-          <div id="pipelineStrip" class="pipeline-strip"></div>
+
+        <div class="sub-heading" data-i18n="pulsePacketHeading"></div>
+        <div id="pulsePacketCard" class="wire-card"></div>
+
+        <div class="sub-heading" data-i18n="anchorHeading"></div>
+        <div id="anchor30BCard" class="wire-card"></div>
+        <p class="paper-row-mono" data-i18n="anchorFieldsLegend" style="margin:8px 0 22px;"></p>
+
+        <div class="topology-head" style="margin-top:26px;">
+          <div class="sub-heading" style="margin:0;" data-i18n="e2eeHeading"></div>
+          <button id="btnClearHistory" class="ink-text-link" type="button" data-i18n="historyClear"></button>
         </div>
+        <div id="e2eeList" class="paper-list"></div>
       </section>
 
-      <!-- ZONE 3: E2EE Conversation History Manager -->
-      <section id="zone-history" class="zone-panel hidden">
-        <div class="section-head">
-          <div>
-            <h2 data-i18n="historyTitle"></h2>
-            <p data-i18n="historySub"></p>
-          </div>
-          <button id="btnClearHistory" class="btn btn-ghost" type="button" data-i18n="historyClear"></button>
-        </div>
-        <div id="e2eeList" class="e2ee-list"></div>
-      </section>
-
-      <!-- ZONE 4: Native Fast-Op Modules & Full Desktop Releases -->
+      <!-- TAB 4: 24/7 Daemons, iOS TestFlight Companion & Pure-UIA Modules -->
       <section id="zone-downloads" class="zone-panel hidden">
-        <div class="section-head">
+        <div class="editorial-head">
           <div>
             <h2 data-i18n="downloadsTitle"></h2>
             <p data-i18n="downloadsSub"></p>
           </div>
         </div>
-        <h3 style="margin:0 0 12px;color:var(--ocean-deep);" data-i18n="fastOpHeading"></h3>
-        <div id="fastOpGrid" class="download-grid"></div>
-        <h3 style="margin:0 0 12px;color:var(--ocean-deep);" data-i18n="fullRelHeading"></h3>
-        <div id="fullRelGrid" class="download-grid"></div>
+        <div class="sub-heading" data-i18n="daemonsHeading"></div>
+        <div id="daemonGrid" class="paper-list"></div>
+        <div class="sub-heading" data-i18n="fastOpHeading"></div>
+        <div id="fastOpGrid" class="paper-list"></div>
+        <div class="sub-heading" data-i18n="fullRelHeading"></div>
+        <div id="fullRelGrid" class="paper-list"></div>
       </section>
     </main>
+  </div>
+
+  <!-- On-Demand Collapsed Trace Drawer -->
+  <div id="traceDrawerBackdrop" class="trace-drawer-backdrop hidden" role="dialog" aria-modal="true">
+    <aside class="trace-drawer">
+      <div class="trace-drawer-head">
+        <h3 data-i18n="traceDrawerTitle"></h3>
+        <button id="btnCloseTrace" class="ink-text-link" type="button" data-i18n="traceClose"></button>
+      </div>
+      <div id="traceDrawerBody"></div>
+    </aside>
   </div>
 
   <script type="module" src="./app.js"></script>

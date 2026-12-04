@@ -9,14 +9,19 @@ import worker, {
   verifySessionToken,
 } from "../worker.js";
 import {
+  decodeDeltaVarint,
   decryptJsonE2EE,
+  encodeDeltaVarint,
   encryptJsonE2EE,
   fuzzyRecall,
   generateOrImportLocalKey,
   packTernary2Bit,
+  packTernary5In1,
   runTernaryBenchmark,
+  sparseIntersectionCount,
   ternaryMatVecMulFree,
   unpackTernary2Bit,
+  unpackTernary5In1,
 } from "../coral-engine.js";
 
 // Minimal in-memory Durable Object storage mock for unit tests
@@ -240,4 +245,167 @@ test("Coral Edge Engine: 1.58-bit mul-free kernel, hug... -> Higgsfield recall, 
   assert.ok(!env.ciphertext_b64.includes("Higgsfield"));
   const dec = await decryptJsonE2EE(key, env);
   assert.equal(dec.reply, "Higgsfield");
+
+  // SDT158 v2 5-in-1 Base-3 packing (1.60 bits/weight) & 16K Kanerva Delta-Varint parity
+  const w5 = new Int8Array([-1, 0, 1, 0, -1, 1, 1, 0, -1, 0, 0, 1, -1]);
+  const p5 = packTernary5In1(w5);
+  assert.equal(p5.length, Math.ceil(w5.length / 5));
+  assert.deepEqual(Array.from(unpackTernary5In1(p5, w5.length)), Array.from(w5));
+
+  const sparse16k = new Uint16Array(Array.from({ length: 128 }, (_, i) => i * 127 + 3));
+  const dv = encodeDeltaVarint(sparse16k);
+  assert.ok(dv.length <= 256);
+  assert.deepEqual(Array.from(decodeDeltaVarint(dv)), Array.from(sparse16k));
+  assert.equal(sparseIntersectionCount(sparse16k, sparse16k), 128);
 });
+
+test("Regression: 'hi' never hits Higgsfield and '你有病吗' never falls into fake '记下了' fallback", async () => {
+  const { isEligibleFuzzyQuery, respondLocalTurn } = await import("../coral-engine.js");
+  const { I18N } = await import("../i18n.js");
+
+  // 1. Clean placeholder — no demo hint text like "(试试 hug... / 1.58 / vte)"
+  assert.equal(I18N.zh.chatPlaceholder, "写点什么…");
+  assert.ok(!I18N.zh.chatPlaceholder.includes("hug"));
+  assert.ok(!I18N.en.chatPlaceholder.includes("hug"));
+
+  // 2. Greetings and short English words must NEVER match Higgsfield even with AI video context cues
+  for (const w of ["hi", "hi...", "hey", "hello", "ok", "yes", "no", "thanks", "bye", "ab"]) {
+    assert.equal(isEligibleFuzzyQuery(w), false, `expected ${w} ineligible`);
+    assert.deepEqual(fuzzyRecall(w, ["AI视频", "视频生成"]), []);
+  }
+  const hiTurn = respondLocalTurn("hi", { locale: "zh", contextCues: ["AI视频", "视频生成"] });
+  assert.equal(hiTurn.intent, "greeting");
+  assert.ok(!hiTurn.reply.includes("Higgsfield"));
+  assert.ok(!hiTurn.reply.includes("记下"));
+  assert.equal(hiTurn.fuzzyCandidate, null);
+
+  // 3. Frustration/pushback ("你有病吗") must respond honestly, NEVER fall into "记下了" filler
+  const angryTurn = respondLocalTurn("你有病吗", { locale: "zh", contextCues: [] });
+  assert.equal(angryTurn.intent, "feedback");
+  assert.ok(!angryTurn.reply.includes("记下了"));
+  assert.ok(!angryTurn.reply.includes("工作记忆"));
+  assert.equal(angryTurn.fuzzyCandidate, null);
+
+  // 4. General knowledge / reasoning query while offline must honestly disclose offline preview mode
+  const qTurn = respondLocalTurn("帮我分析下今天科技新闻并写份总结", {
+    locale: "zh",
+    contextCues: [],
+    hasApiKey: false,
+    hasLiveNode: false,
+  });
+  assert.equal(qTurn.intent, "offline_preview");
+  assert.ok(qTurn.reply.includes("离线预览模式"));
+  assert.ok(!qTurn.reply.includes("记下了"));
+
+  // 5. Legitimate fuzzy match ("hug..." with video context) asks for confirmation instead of silently saving
+  const fuzzyTurn = respondLocalTurn("hug...", { locale: "zh", contextCues: ["AI视频", "视频生成"] });
+  assert.equal(fuzzyTurn.intent, "fuzzy_suggest");
+  assert.equal(fuzzyTurn.fuzzyCandidate.canonical, "Higgsfield");
+  assert.ok(fuzzyTurn.reply.includes("确认后"));
+  assert.ok(!fuzzyTurn.reply.includes("我已经在本机记下了"));
+});
+
+test("ALI Stage 1/2: 30B HippocampalAnchor CRC-16 parity, super-additive topology, Silent-by-Default gate, <=256B StatePulse & TestFlight manifest", async () => {
+  const {
+    ANCHOR_BYTES,
+    buildStatePulsePreview,
+    computeAdditiveTopology,
+    crc16CCITT,
+    evaluateUtteranceGate,
+    packAnchor30B,
+    unpackAnchor30B,
+  } = await import("../coral-engine.js");
+
+  // 1. Exact 30-byte HippocampalAnchor with CRC-16-CCITT parity & tamper fail-closed
+  assert.equal(crc16CCITT(new TextEncoder().encode("123456789")), 0x29b1);
+  const packed = packAnchor30B({ flags: 0x0003, hlcMs: 1796216102648, hlcCounter: 7, worldModelVer: 42 });
+  assert.equal(packed.length, ANCHOR_BYTES);
+  assert.equal(packed.length, 30);
+  const unpacked = unpackAnchor30B(packed);
+  assert.equal(unpacked.flags, 0x0003);
+  assert.equal(unpacked.hlcCounter, 7);
+  assert.equal(unpacked.worldModelVer, 42);
+
+  const tampered = new Uint8Array(packed);
+  tampered[5] ^= 0x01;
+  assert.throws(() => unpackAnchor30B(tampered), /CRC-16 mismatch/);
+
+  // 2. Super-additive multi-node curve matches founder sketch (75% -> 76% -> 84% -> 93% -> 96%+)
+  const fourNodes = [
+    { node_id: "n1", label: "Node 1", online: true },
+    { node_id: "n2", label: "Node 2", online: true },
+    { node_id: "n3", label: "Node 3", online: true },
+    { node_id: "n4", label: "Node 4", online: false, offlineAutonomous: true },
+  ];
+  assert.equal(computeAdditiveTopology(fourNodes.slice(0, 1)).effectivePct, 75.0);
+  assert.equal(computeAdditiveTopology(fourNodes.slice(0, 2)).effectivePct, 76.0);
+  assert.equal(computeAdditiveTopology(fourNodes.slice(0, 3)).effectivePct, 84.0);
+  const t4 = computeAdditiveTopology(fourNodes);
+  assert.equal(t4.effectivePct, 93.0);
+  const t5 = computeAdditiveTopology([...fourNodes, { node_id: "n5", label: "Node 5", online: true }]);
+  assert.ok(t5.effectivePct > 95.0 && t5.effectivePct < 99.5);
+
+  // 3. v2.1 Proactive Utterance Scheduler (5 scenarios + DEEP_FOCUS deferral + urgent risk bypass)
+  assert.equal(evaluateUtteranceGate({ trigger: "idle", cognitiveMode: "dmn" }).speak, false);
+  assert.equal(evaluateUtteranceGate({ trigger: "idle", cognitiveMode: "synthetic_sleep" }).speak, false);
+  assert.equal(evaluateUtteranceGate({ trigger: "risk_threshold", riskScore: 0.4 }).speak, false);
+  assert.equal(evaluateUtteranceGate({ trigger: "risk_threshold", riskScore: 0.85, focusState: "deep_focus" }).speak, true);
+  assert.equal(evaluateUtteranceGate({ trigger: "verified_milestone", milestoneVerified: true }).speak, true);
+  assert.equal(evaluateUtteranceGate({ trigger: "human_call", text: "status?", focusState: "deep_focus" }).speak, true);
+  const dmnDeferred = evaluateUtteranceGate({ surpriseScore: 0.84, focusState: "deep_focus" });
+  assert.equal(dmnDeferred.speak, false);
+  assert.equal(dmnDeferred.deferred, true);
+  assert.equal(dmnDeferred.trigger, "dmn_association");
+  assert.equal(evaluateUtteranceGate({ surpriseScore: 0.84, focusState: "available" }).speak, true);
+  assert.equal(evaluateUtteranceGate({ goalForkPending: true, focusState: "available" }).trigger, "goal_fork_confirm");
+  assert.equal(evaluateUtteranceGate({ offlineMergedCount: 6, focusState: "available" }).trigger, "offline_relay_report");
+
+  // 4. Compact <=256B StatePulse preview & Durable Object /pulse guard
+  const preview = buildStatePulsePreview({ nodeId: "macbook-hub", cognitiveMode: "dmn", worldModelVer: 4, additivePct: 93.0 });
+  assert.equal(preview.withinBudget, true);
+  assert.ok(preview.byteLength <= 256);
+
+  const hub = makeMockHub();
+  const env = makeMockEnv(hub);
+  const okPulse = await hub.fetch(
+    new Request("https://hub.internal/pulse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        node_id: "macbook-hub",
+        cognitive_mode: "synthetic_sleep",
+        world_model_ver: 4,
+        additive_pct: 93.0,
+        anchor_head_hex: preview.anchorHex.slice(0, 16),
+      }),
+    }),
+  );
+  assert.equal(okPulse.status, 201);
+
+  const bigPulse = await hub.fetch(
+    new Request("https://hub.internal/pulse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ node_id: "macbook-hub", anchor_head_hex: "a".repeat(260) }),
+    }),
+  );
+  assert.equal(bigPulse.status, 400);
+
+  const plainPulse = await hub.fetch(
+    new Request("https://hub.internal/pulse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ node_id: "macbook-hub", plaintext: "never allowed" }),
+    }),
+  );
+  assert.equal(plainPulse.status, 400);
+
+  // 5. Downloads manifest includes secdogie-life 24/7 daemons and iOS TestFlight companion
+  const dlResp = await worker.fetch(new Request("https://secdogie.com/api/downloads"), env);
+  const dl = await dlResp.json();
+  assert.ok(Array.isArray(dl.life_daemons));
+  assert.ok(dl.life_daemons.some((m) => m.id === "ios-testflight"));
+  assert.ok(dl.life_daemons.some((m) => m.id === "secdogie-life-macos"));
+  assert.ok(dl.life_daemons.every((m) => typeof m.sha256 === "string" && m.sha256.length === 64));
+});
+
