@@ -437,3 +437,42 @@ test("ALI Stage 1/2: 30B HippocampalAnchor CRC-16 parity, super-additive topolog
   assert.ok(dl.life_daemons.every((m) => typeof m.sha256 === "string" && m.sha256.length === 64));
 });
 
+test("Tidal Coral UI purity: zero water-drop remnants, Ocean Wave & Coral Vortex canonical coral hooks present", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { I18N } = await import("../i18n.js");
+  const files = ["../index.html", "../styles.css", "../app.js", "../i18n.js"];
+  const forbidden = /water.?drop|btnWaterRefresh|triggerWaterDrop|dropCondense|dropFall|\bdropHint\b/i;
+
+  for (const rel of files) {
+    const content = readFileSync(new URL(rel, import.meta.url), "utf8");
+    assert.equal(forbidden.test(content), false, `Found forbidden water-drop symbol in ${rel}`);
+  }
+
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  for (const id of [
+    "oceanWaveStage",
+    "coralVortexStage",
+    "vortexDistortFilter",
+    "vortexCoralSvg",
+    "btnThemeCover",
+    "btnThemeWorkspace",
+    "btnSyncVortex",
+    "nbTabIndicator",
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `Missing #${id} in site/index.html`);
+  }
+  // Exact canonical main stem from site/assets/coral-icon.svg
+  assert.ok(html.includes("M 118 394 Q 230 290 338 116"));
+
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  assert.ok(css.includes(':root[data-theme="light"]'));
+  assert.ok(css.includes(':root[data-theme="dark"]'));
+  assert.ok(css.includes("prefers-reduced-motion: reduce"));
+
+  for (const loc of ["zh", "en", "ja"]) {
+    assert.ok(I18N[loc].syncVortexHint, `Missing syncVortexHint in ${loc}`);
+    assert.ok(I18N[loc].syncVortexSaved, `Missing syncVortexSaved in ${loc}`);
+    assert.ok(I18N[loc].themeToDark, `Missing themeToDark in ${loc}`);
+    assert.ok(I18N[loc].themeToLight, `Missing themeToLight in ${loc}`);
+  }
+});
