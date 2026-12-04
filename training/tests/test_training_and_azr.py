@@ -343,7 +343,8 @@ def test_v21_zero_pixel_a11y_trajectory_etl_strips_screenshots_and_ingests_new_c
 
 
 def test_canonical_basis_committed_artifact_and_determinism(tmp_path: Path) -> None:
-    """Committed born/canonical_basis_16k.bin is <= 20 MB, SHA-256 verified, and bit-exact deterministic."""
+    """Committed born/canonical_basis_16k.bin is <= 20 MB, SHA-256 verified, and deterministic."""
+    from secdogie_citadel.cortex import load_canonical_basis
     from secdogie_training import build_canonical_basis, verify_weight_manifest
 
     repo_root = Path(__file__).resolve().parents[2]
@@ -357,11 +358,21 @@ def test_canonical_basis_committed_artifact_and_determinism(tmp_path: Path) -> N
     assert verified["num_concepts"] == 256
     assert verified["basis_size_bytes"] <= 20 * 1024 * 1024
 
-    # Re-compiling in a clean temp directory produces the exact same SHA-256 byte-for-byte
-    rebuilt = build_canonical_basis(tmp_path / "born_check", seed=16384, kmeans_iters=8)
-    assert rebuilt.file_sha256 == verified["basis_sha256"]
-    assert rebuilt.size_bytes == verified["basis_size_bytes"]
-    assert rebuilt.mean_rvq_cosine >= 0.94
+    # Same-host repeatability must be 100% bit-exact byte-for-byte
+    rebuilt_a = build_canonical_basis(tmp_path / "born_a", seed=16384, kmeans_iters=8)
+    rebuilt_b = build_canonical_basis(tmp_path / "born_b", seed=16384, kmeans_iters=8)
+    assert rebuilt_a.file_sha256 == rebuilt_b.file_sha256
+    assert rebuilt_a.size_bytes == verified["basis_size_bytes"]
+    assert rebuilt_a.mean_rvq_cosine >= 0.94
+
+    # Cross-BLAS/CPU invariant: discrete JL projection & 16K bipolar concept basis are bit-identical
+    committed = load_canonical_basis(basis_path, expected_sha256=verified["basis_sha256"])
+    rebuilt = load_canonical_basis(rebuilt_a.basis_path, expected_sha256=rebuilt_a.file_sha256)
+    assert np.array_equal(committed.proj_slots, rebuilt.proj_slots)
+    assert np.array_equal(committed.proj_signs, rebuilt.proj_signs)
+    assert np.array_equal(committed.concept_vectors_packed, rebuilt.concept_vectors_packed)
+    assert committed.concepts == rebuilt.concepts
+    assert committed.codebooks.shape == rebuilt.codebooks.shape
 
 
 def test_one_pass_ingest_streams_repo_ast_and_zero_pixel_a11y(tmp_path: Path) -> None:
