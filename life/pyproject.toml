@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "secdogie-life"
+version = "0.1.0"
+description = "SecDogie ALI 24/7 Stream-of-Computation daemon: continuous Task/DMN/Sleep consciousness, HLC + Merkle-DAG 30B anchor sync, <=256B StatePulse, non-linear multi-node additive topology, and silent-by-default UtteranceGate."
+requires-python = ">=3.11"
+dependencies = [
+    "secdogie-identity",
+    "secdogie-citadel",
+]
+
+[project.scripts]
+secdogie-life = "secdogie_life.daemon:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["secdogie_life*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

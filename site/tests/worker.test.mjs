@@ -1,0 +1,411 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import worker, {
+  UserEdgeHub,
+  containsForbiddenCloudField,
+  partitionPipelineLayers,
+  signSessionToken,
+  verifySessionToken,
+} from "../worker.js";
+import {
+  decodeDeltaVarint,
+  decryptJsonE2EE,
+  encodeDeltaVarint,
+  encryptJsonE2EE,
+  fuzzyRecall,
+  generateOrImportLocalKey,
+  packTernary2Bit,
+  packTernary5In1,
+  runTernaryBenchmark,
+  sparseIntersectionCount,
+  ternaryMatVecMulFree,
+  unpackTernary2Bit,
+  unpackTernary5In1,
+} from "../coral-engine.js";
+
+// Minimal in-memory Durable Object storage mock for unit tests
+function makeMockHub() {
+  const store = new Map();
+  const state = {
+    storage: {
+      async get(key) {
+        return store.has(key) ? structuredClone(store.get(key)) : undefined;
+      },
+      async put(key, val) {
+        store.set(key, structuredClone(val));
+      },
+    },
+  };
+  return new UserEdgeHub(state, {});
+}
+
+function makeMockEnv(hub) {
+  return {
+    SESSION_SECRET: "unit-test-hmac-secret-32bytes!",
+    PUBLIC_ORIGIN: "https://secdogie.com",
+    GOOGLE_CLIENT_ID: "google-test-client",
+    GITHUB_CLIENT_ID: "github-test-client",
+    USER_EDGE_HUB: {
+      idFromName(name) {
+        return name;
+      },
+      get() {
+        return hub;
+      },
+    },
+  };
+}
+
+test("UserEdgeHub registers owned nodes, partitions Mode B layers, and rebalances on drop", async () => {
+  const hub = makeMockHub();
+  for (const node of [
+    { node_id: "mac-hub", did: "did:key:z1", link_tier: "lan", latency_ms: 1.5 },
+    { node_id: "win-pc", did: "did:key:z2", link_tier: "lan", latency_ms: 2.2 },
+    { node_id: "linux-box", did: "did:key:z3", link_tier: "webrtc_p2p", latency_ms: 15.0 },
+  ]) {
+    const r = await hub.fetch(
+      new Request("https://hub.internal/nodes/heartbeat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...node, total_layers: 6 }),
+      }),
+    );
+    assert.equal(r.status, 200);
+  }
+
+  const listResp = await hub.fetch(new Request("https://hub.internal/nodes?layers=6"));
+  const listData = await listResp.json();
+  assert.equal(listData.nodes.length, 3);
+  assert.equal(listData.pipeline_stages.length, 3);
+  assert.equal(listData.pipeline_stages[0].layer_start, 0);
+  assert.equal(listData.pipeline_stages[2].layer_end, 6);
+
+  // Drop win-pc -> hot rebalance across remaining 2 healthy nodes (layers 0..3 and 3..6)
+  const rebResp = await hub.fetch(
+    new Request("https://hub.internal/nodes/rebalance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dropped_node_id: "win-pc", total_layers: 6 }),
+    }),
+  );
+  const reb = await rebResp.json();
+  assert.equal(reb.rebalanced, true);
+  assert.equal(reb.nodes.length, 2);
+  assert.equal(reb.pipeline_stages.length, 2);
+  assert.equal(reb.pipeline_stages[0].layer_start, 0);
+  assert.equal(reb.pipeline_stages[0].layer_end, 3);
+  assert.equal(reb.pipeline_stages[1].layer_start, 3);
+  assert.equal(reb.pipeline_stages[1].layer_end, 6);
+});
+
+test("UserEdgeHub relays WebRTC signaling frames and enforces ciphertext-only E2EE history", async () => {
+  const hub = makeMockHub();
+
+  // WebRTC SDP offer relay via mailbox
+  const sigPost = await hub.fetch(
+    new Request("https://hub.internal/signal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from_node: "mac-hub",
+        to_node: "phone-gate2",
+        signal_type: "offer",
+        payload_e2ee: "v=0...encrypted-sdp",
+        did_signature: "sig-ok",
+      }),
+    }),
+  );
+  assert.equal(sigPost.status, 200);
+  const sigGet = await hub.fetch(new Request("https://hub.internal/signal?node_id=phone-gate2"));
+  const sigFrames = await sigGet.json();
+  assert.equal(sigFrames.frames.length, 1);
+  assert.equal(sigFrames.frames[0].from_node, "mac-hub");
+
+  // E2EE ciphertext-only history succeeds
+  const histOk = await hub.fetch(
+    new Request("https://hub.internal/history", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        conv_id: "conv_1",
+        ciphertext_b64: "YWJjZGVm",
+        iv_b64: "MTIzNDU2Nzg5MDEy",
+        alg: "AES-GCM-256",
+      }),
+    }),
+  );
+  assert.equal(histOk.status, 201);
+
+  // Plaintext or API key submission MUST fail closed with 400!
+  const histPlain = await hub.fetch(
+    new Request("https://hub.internal/history", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        conv_id: "conv_2",
+        ciphertext_b64: "YWJj",
+        iv_b64: "MTIz",
+        plaintext: "secret chat text",
+      }),
+    }),
+  );
+  assert.equal(histPlain.status, 400);
+  assert.equal(containsForbiddenCloudField({ nested: { api_key: "sk-123" } }), "api_key");
+});
+
+test("Worker router handles /zh /en /ja locales, OAuth redirects, HMAC sessions, downloads, and API-key guard", async () => {
+  const hub = makeMockHub();
+  const env = makeMockEnv(hub);
+
+  // Multilingual entry routes
+  for (const loc of ["zh", "en", "ja"]) {
+    const r = await worker.fetch(new Request(`https://secdogie.com/${loc}`), env);
+    assert.equal(r.status, 200);
+    const body = await r.json();
+    assert.equal(body.locale, loc);
+  }
+
+  // Downloads manifest includes fast-op pure UIA module & full releases with SHA-256
+  const dlResp = await worker.fetch(new Request("https://secdogie.com/api/downloads"), env);
+  assert.equal(dlResp.status, 200);
+  const dl = await dlResp.json();
+  assert.ok(dl.fast_op_modules.some((m) => m.id === "atlas-mct-win64"));
+  assert.ok(dl.full_releases.length >= 3);
+  assert.ok(dl.full_releases.every((r) => typeof r.sha256 === "string" && r.sha256.length === 64));
+
+  // Google & GitHub OAuth redirects include CSRF state cookie
+  const gResp = await worker.fetch(new Request("https://secdogie.com/api/auth/google"), env);
+  assert.equal(gResp.status, 302);
+  assert.ok(gResp.headers.get("Location").startsWith("https://accounts.google.com/o/oauth2/v2/auth?"));
+  assert.ok(gResp.headers.get("Set-Cookie").includes("HttpOnly"));
+
+  const ghResp = await worker.fetch(new Request("https://secdogie.com/api/auth/github"), env);
+  assert.equal(ghResp.status, 302);
+  assert.ok(ghResp.headers.get("Location").startsWith("https://github.com/login/oauth/authorize?"));
+
+  // Global guard rejects any attempt to upload external API keys to secdogie.com
+  const keyReject = await worker.fetch(
+    new Request("https://secdogie.com/api/auth/sandbox", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "tester", api_key: "sk-live-secret" }),
+    }),
+    env,
+  );
+  assert.equal(keyReject.status, 400);
+
+  // Unauthenticated hub access rejected fail-closed
+  const unauth = await worker.fetch(new Request("https://secdogie.com/api/hub/nodes"), env);
+  assert.equal(unauth.status, 401);
+
+  // HMAC session token sign + verify + tamper detection
+  const tok = await signSessionToken({ sub: "user:42", exp: Date.now() + 60_000 }, env.SESSION_SECRET);
+  const verified = await verifySessionToken(tok, env.SESSION_SECRET);
+  assert.equal(verified.sub, "user:42");
+  assert.equal(await verifySessionToken(tok + "tampered", env.SESSION_SECRET), null);
+
+  // Authenticated hub proxy works with valid session cookie
+  const authed = await worker.fetch(
+    new Request("https://secdogie.com/api/hub/nodes", {
+      headers: { Cookie: `sd_session=${encodeURIComponent(tok)}` },
+    }),
+    env,
+  );
+  assert.equal(authed.status, 200);
+  const stages = partitionPipelineLayers([], 8);
+  assert.equal(stages[0].node_id, "browser-edge");
+});
+
+test("Coral Edge Engine: 1.58-bit mul-free kernel, hug... -> Higgsfield recall, and WebCrypto E2EE", async () => {
+  // 1.58-bit 2-bit pack/unpack + exact mul-free equivalence
+  const w = new Int8Array([1, 0, -1, 1, -1, 1, 0, -1]);
+  const packed = packTernary2Bit(w);
+  assert.equal(packed.length, 2); // 8 weights -> 2 bytes (16x smaller than fp32)
+  assert.deepEqual(Array.from(unpackTernary2Bit(packed, 8)), Array.from(w));
+
+  const x = new Float32Array([2.0, 3.0, -1.5, 4.0]);
+  const y = ternaryMatVecMulFree(x, w, 2, 4, 0.5);
+  // Row 0: (2.0 - (-1.5) + 4.0) * 0.5 = 3.75; Row 1: (-2.0 + 3.0 - 4.0) * 0.5 = -1.5
+  assert.ok(Math.abs(y[0] - 3.75) < 1e-5);
+  assert.ok(Math.abs(y[1] - -1.5) < 1e-5);
+
+  const bench = runTernaryBenchmark(64, 128, 16);
+  assert.equal(bench.compressionRatio, 16);
+  assert.ok(bench.elapsedMs >= 0);
+
+  // Three-channel fuzzy recall matches "hug..." -> Higgsfield #1
+  const hits = fuzzyRecall("hug...", ["AI视频", "视频生成"]);
+  assert.ok(hits.length > 0);
+  assert.equal(hits[0].canonical, "Higgsfield");
+
+  // WebCrypto AES-GCM-256 roundtrip (zero plaintext leak in ciphertext)
+  const { key } = await generateOrImportLocalKey();
+  const env = await encryptJsonE2EE(key, { prompt: "hug...", reply: "Higgsfield" });
+  assert.ok(!env.ciphertext_b64.includes("Higgsfield"));
+  const dec = await decryptJsonE2EE(key, env);
+  assert.equal(dec.reply, "Higgsfield");
+
+  // SDT158 v2 5-in-1 Base-3 packing (1.60 bits/weight) & 16K Kanerva Delta-Varint parity
+  const w5 = new Int8Array([-1, 0, 1, 0, -1, 1, 1, 0, -1, 0, 0, 1, -1]);
+  const p5 = packTernary5In1(w5);
+  assert.equal(p5.length, Math.ceil(w5.length / 5));
+  assert.deepEqual(Array.from(unpackTernary5In1(p5, w5.length)), Array.from(w5));
+
+  const sparse16k = new Uint16Array(Array.from({ length: 128 }, (_, i) => i * 127 + 3));
+  const dv = encodeDeltaVarint(sparse16k);
+  assert.ok(dv.length <= 256);
+  assert.deepEqual(Array.from(decodeDeltaVarint(dv)), Array.from(sparse16k));
+  assert.equal(sparseIntersectionCount(sparse16k, sparse16k), 128);
+});
+
+test("Regression: 'hi' never hits Higgsfield and '你有病吗' never falls into fake '记下了' fallback", async () => {
+  const { isEligibleFuzzyQuery, respondLocalTurn } = await import("../coral-engine.js");
+  const { I18N } = await import("../i18n.js");
+
+  // 1. Clean placeholder — no demo hint text like "(试试 hug... / 1.58 / vte)"
+  assert.equal(I18N.zh.chatPlaceholder, "写点什么…");
+  assert.ok(!I18N.zh.chatPlaceholder.includes("hug"));
+  assert.ok(!I18N.en.chatPlaceholder.includes("hug"));
+
+  // 2. Greetings and short English words must NEVER match Higgsfield even with AI video context cues
+  for (const w of ["hi", "hi...", "hey", "hello", "ok", "yes", "no", "thanks", "bye", "ab"]) {
+    assert.equal(isEligibleFuzzyQuery(w), false, `expected ${w} ineligible`);
+    assert.deepEqual(fuzzyRecall(w, ["AI视频", "视频生成"]), []);
+  }
+  const hiTurn = respondLocalTurn("hi", { locale: "zh", contextCues: ["AI视频", "视频生成"] });
+  assert.equal(hiTurn.intent, "greeting");
+  assert.ok(!hiTurn.reply.includes("Higgsfield"));
+  assert.ok(!hiTurn.reply.includes("记下"));
+  assert.equal(hiTurn.fuzzyCandidate, null);
+
+  // 3. Frustration/pushback ("你有病吗") must respond honestly, NEVER fall into "记下了" filler
+  const angryTurn = respondLocalTurn("你有病吗", { locale: "zh", contextCues: [] });
+  assert.equal(angryTurn.intent, "feedback");
+  assert.ok(!angryTurn.reply.includes("记下了"));
+  assert.ok(!angryTurn.reply.includes("工作记忆"));
+  assert.equal(angryTurn.fuzzyCandidate, null);
+
+  // 4. General knowledge / reasoning query while offline must honestly disclose offline preview mode
+  const qTurn = respondLocalTurn("帮我分析下今天科技新闻并写份总结", {
+    locale: "zh",
+    contextCues: [],
+    hasApiKey: false,
+    hasLiveNode: false,
+  });
+  assert.equal(qTurn.intent, "offline_preview");
+  assert.ok(qTurn.reply.includes("离线预览模式"));
+  assert.ok(!qTurn.reply.includes("记下了"));
+
+  // 5. Legitimate fuzzy match ("hug..." with video context) asks for confirmation instead of silently saving
+  const fuzzyTurn = respondLocalTurn("hug...", { locale: "zh", contextCues: ["AI视频", "视频生成"] });
+  assert.equal(fuzzyTurn.intent, "fuzzy_suggest");
+  assert.equal(fuzzyTurn.fuzzyCandidate.canonical, "Higgsfield");
+  assert.ok(fuzzyTurn.reply.includes("确认后"));
+  assert.ok(!fuzzyTurn.reply.includes("我已经在本机记下了"));
+});
+
+test("ALI Stage 1/2: 30B HippocampalAnchor CRC-16 parity, super-additive topology, Silent-by-Default gate, <=256B StatePulse & TestFlight manifest", async () => {
+  const {
+    ANCHOR_BYTES,
+    buildStatePulsePreview,
+    computeAdditiveTopology,
+    crc16CCITT,
+    evaluateUtteranceGate,
+    packAnchor30B,
+    unpackAnchor30B,
+  } = await import("../coral-engine.js");
+
+  // 1. Exact 30-byte HippocampalAnchor with CRC-16-CCITT parity & tamper fail-closed
+  assert.equal(crc16CCITT(new TextEncoder().encode("123456789")), 0x29b1);
+  const packed = packAnchor30B({ flags: 0x0003, hlcMs: 1796216102648, hlcCounter: 7, worldModelVer: 42 });
+  assert.equal(packed.length, ANCHOR_BYTES);
+  assert.equal(packed.length, 30);
+  const unpacked = unpackAnchor30B(packed);
+  assert.equal(unpacked.flags, 0x0003);
+  assert.equal(unpacked.hlcCounter, 7);
+  assert.equal(unpacked.worldModelVer, 42);
+
+  const tampered = new Uint8Array(packed);
+  tampered[5] ^= 0x01;
+  assert.throws(() => unpackAnchor30B(tampered), /CRC-16 mismatch/);
+
+  // 2. Super-additive multi-node curve matches founder sketch (75% -> 76% -> 84% -> 93% -> 96%+)
+  const fourNodes = [
+    { node_id: "n1", label: "Node 1", online: true },
+    { node_id: "n2", label: "Node 2", online: true },
+    { node_id: "n3", label: "Node 3", online: true },
+    { node_id: "n4", label: "Node 4", online: false, offlineAutonomous: true },
+  ];
+  assert.equal(computeAdditiveTopology(fourNodes.slice(0, 1)).effectivePct, 75.0);
+  assert.equal(computeAdditiveTopology(fourNodes.slice(0, 2)).effectivePct, 76.0);
+  assert.equal(computeAdditiveTopology(fourNodes.slice(0, 3)).effectivePct, 84.0);
+  const t4 = computeAdditiveTopology(fourNodes);
+  assert.equal(t4.effectivePct, 93.0);
+  const t5 = computeAdditiveTopology([...fourNodes, { node_id: "n5", label: "Node 5", online: true }]);
+  assert.ok(t5.effectivePct > 95.0 && t5.effectivePct < 99.5);
+
+  // 3. v2.1 Proactive Utterance Scheduler (5 scenarios + DEEP_FOCUS deferral + urgent risk bypass)
+  assert.equal(evaluateUtteranceGate({ trigger: "idle", cognitiveMode: "dmn" }).speak, false);
+  assert.equal(evaluateUtteranceGate({ trigger: "idle", cognitiveMode: "synthetic_sleep" }).speak, false);
+  assert.equal(evaluateUtteranceGate({ trigger: "risk_threshold", riskScore: 0.4 }).speak, false);
+  assert.equal(evaluateUtteranceGate({ trigger: "risk_threshold", riskScore: 0.85, focusState: "deep_focus" }).speak, true);
+  assert.equal(evaluateUtteranceGate({ trigger: "verified_milestone", milestoneVerified: true }).speak, true);
+  assert.equal(evaluateUtteranceGate({ trigger: "human_call", text: "status?", focusState: "deep_focus" }).speak, true);
+  const dmnDeferred = evaluateUtteranceGate({ surpriseScore: 0.84, focusState: "deep_focus" });
+  assert.equal(dmnDeferred.speak, false);
+  assert.equal(dmnDeferred.deferred, true);
+  assert.equal(dmnDeferred.trigger, "dmn_association");
+  assert.equal(evaluateUtteranceGate({ surpriseScore: 0.84, focusState: "available" }).speak, true);
+  assert.equal(evaluateUtteranceGate({ goalForkPending: true, focusState: "available" }).trigger, "goal_fork_confirm");
+  assert.equal(evaluateUtteranceGate({ offlineMergedCount: 6, focusState: "available" }).trigger, "offline_relay_report");
+
+  // 4. Compact <=256B StatePulse preview & Durable Object /pulse guard
+  const preview = buildStatePulsePreview({ nodeId: "macbook-hub", cognitiveMode: "dmn", worldModelVer: 4, additivePct: 93.0 });
+  assert.equal(preview.withinBudget, true);
+  assert.ok(preview.byteLength <= 256);
+
+  const hub = makeMockHub();
+  const env = makeMockEnv(hub);
+  const okPulse = await hub.fetch(
+    new Request("https://hub.internal/pulse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        node_id: "macbook-hub",
+        cognitive_mode: "synthetic_sleep",
+        world_model_ver: 4,
+        additive_pct: 93.0,
+        anchor_head_hex: preview.anchorHex.slice(0, 16),
+      }),
+    }),
+  );
+  assert.equal(okPulse.status, 201);
+
+  const bigPulse = await hub.fetch(
+    new Request("https://hub.internal/pulse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ node_id: "macbook-hub", anchor_head_hex: "a".repeat(260) }),
+    }),
+  );
+  assert.equal(bigPulse.status, 400);
+
+  const plainPulse = await hub.fetch(
+    new Request("https://hub.internal/pulse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ node_id: "macbook-hub", plaintext: "never allowed" }),
+    }),
+  );
+  assert.equal(plainPulse.status, 400);
+
+  // 5. Downloads manifest includes secdogie-life 24/7 daemons and iOS TestFlight companion
+  const dlResp = await worker.fetch(new Request("https://secdogie.com/api/downloads"), env);
+  const dl = await dlResp.json();
+  assert.ok(Array.isArray(dl.life_daemons));
+  assert.ok(dl.life_daemons.some((m) => m.id === "ios-testflight"));
+  assert.ok(dl.life_daemons.some((m) => m.id === "secdogie-life-macos"));
+  assert.ok(dl.life_daemons.every((m) => typeof m.sha256 === "string" && m.sha256.length === 64));
+});
+

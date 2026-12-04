@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDisplayName</key>
+  <string>SecDogie Life</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.secdogie.life</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.3.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>BGTaskSchedulerPermittedIdentifiers</key>
+  <array>
+    <string>com.secdogie.life.refresh</string>
+    <string>com.secdogie.life.sleep</string>
+  </array>
+  <key>UIBackgroundModes</key>
+  <array>
+    <string>fetch</string>
+    <string>processing</string>
+    <string>remote-notification</string>
+  </array>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>SecDogie Life discovers your own desktop and server nodes on the local network for low-latency encrypted thinking.</string>
+</dict>
+</plist>
