@@ -6,6 +6,13 @@
   <title>SecDogie — Artificial Life Intelligence across your own devices</title>
   <meta name="description" content="SecDogie — 24/7 local-first Artificial Life Intelligence with proactive dialogue stream, super-additive multi-node topology, and zero cloud plaintext." />
   <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#FAF7F2" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0C131C" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="SecDogie" />
+  <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./assets/coral-icon.svg" />
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
   <script>
@@ -220,6 +227,10 @@
           </div>
 
           <div class="spread-actions">
+            <div class="cover-name-wrap">
+              <input id="coverUsernameInput" class="cover-name-input" type="text" maxlength="40" autocomplete="nickname" aria-label="Username" />
+            </div>
+
             <button id="btnSandbox" class="ink-primary-btn" type="button">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 19 Q 12 13 18 5" />
@@ -228,10 +239,14 @@
                 <path d="M14.5 9 C 16.5 8 18 7 19.5 5.8" />
                 <path d="M12 12 C 13.8 15.5 16 17.2 19 17.2" />
               </svg>
-              <span data-i18n="btnWorkspace"></span>
+              <span data-i18n="btnRegisterEnter"></span>
             </button>
 
             <div class="ink-oauth-row">
+              <button id="btnDidPairLogin" class="ink-text-link" type="button">
+                <span data-i18n="btnDidPair"></span>
+              </button>
+              <span class="ink-dot">·</span>
               <button id="btnGoogle" class="ink-text-link" type="button">
                 <span data-i18n="btnGoogle"></span>
               </button>
@@ -240,6 +255,8 @@
                 <span data-i18n="btnGithub"></span>
               </button>
             </div>
+
+            <p id="coverAuthNotice" class="cover-auth-notice hidden" role="status" aria-live="polite"></p>
 
             <p class="editorial-poem">
               <span data-i18n="authPoem1"></span><br />
@@ -293,6 +310,7 @@
         </nav>
 
         <div class="nb-right">
+          <button id="userHandleChip" class="user-handle-chip hidden" type="button" title="Profile & Pairing"></button>
           <button id="btnThemeWorkspace" class="icon-quiet-btn theme-toggle-btn" type="button" aria-label="Toggle theme">
             <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="4.2" />
@@ -339,6 +357,18 @@
               <button id="genesisInlinePill" class="genesis-pill" type="button" title="First-Boot Genesis"></button>
               <button id="btnFocusToggle" class="status-quiet-toggle" type="button"></button>
               <span id="deferredPill" class="deferred-pill hidden"></span>
+            </div>
+          </div>
+
+          <!-- Whisper notice shown strictly when no local daemon or remote mesh is connected -->
+          <div id="standaloneBanner" class="standalone-whisper hidden" role="status" aria-live="polite">
+            <span id="standaloneBannerText" class="standalone-whisper-left"></span>
+            <div class="standalone-whisper-actions">
+              <button id="btnCopyLaunchCmd" class="cmd-copy-pill" type="button" title="Copy launch command">
+                <span id="launchCmdLabel">secdogie-life --hub https://ai.am000.dpdns.org</span>
+              </button>
+              <button id="btnRetryLocalProbe" class="ink-text-link" type="button" data-i18n="btnRetryLocal"></button>
+              <button id="btnOpenPairFromBar" class="ink-text-link" type="button" data-i18n="btnDidPair"></button>
             </div>
           </div>
 
@@ -530,9 +560,48 @@
         <label for="apiKeyInput" data-i18n="step2KeyLabel"></label>
         <input id="apiKeyInput" class="line-input" type="password" autocomplete="off" />
       </div>
+      <div class="line-field">
+        <label for="apiBaseUrlInput" data-i18n="step2BaseUrlLabel"></label>
+        <input id="apiBaseUrlInput" class="line-input" type="url" autocomplete="off" placeholder="https://api.openai.com/v1" />
+      </div>
+      <div class="line-field">
+        <label for="apiModelInput" data-i18n="step2ModelLabel"></label>
+        <input id="apiModelInput" class="line-input" type="text" autocomplete="off" placeholder="gpt-4o-mini / deepseek-chat / claude-sonnet-4-20250514" />
+      </div>
       <div class="modal-footer">
         <button id="btnSkipApiKey" class="modal-skip-btn" type="button" data-i18n="step2Skip"></button>
         <button id="btnSaveApiKey" class="modal-save-btn" type="button" data-i18n="step2Save"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Passwordless Node DID Signature / 6-Digit Pairing & Username Modal -->
+  <div id="didPairModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="didPairTitle">
+    <div class="modal-sheet">
+      <h2 id="didPairTitle" data-i18n="pairModalTitle"></h2>
+      <p class="modal-lead" data-i18n="pairModalLead"></p>
+      <div class="line-field">
+        <label for="pairUsernameInput" data-i18n="pairUsernameLabel"></label>
+        <input id="pairUsernameInput" class="line-input" type="text" maxlength="40" autocomplete="nickname" />
+      </div>
+      <div class="pair-modal-section">
+        <p id="pairDidHint" class="paper-row-meta" style="margin:0 0 10px;"></p>
+        <button id="btnAuthDid" class="modal-save-btn" type="button" style="width:100%;" data-i18n="pairDidBtn"></button>
+      </div>
+      <div class="pair-modal-section">
+        <div class="line-field" style="margin-bottom:10px;">
+          <label for="pairCodeInput" data-i18n="pairCodeLabel"></label>
+          <input id="pairCodeInput" class="line-input pair-code-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="000000" />
+        </div>
+        <button id="btnClaimPairCode" class="ink-text-link" type="button" data-i18n="pairClaimBtn"></button>
+        <p class="paper-row-mono" style="margin-top:10px;">
+          <span data-i18n="pairCmdHint"></span>
+          <code id="pairCmdSnippet">secdogie-life --hub https://ai.am000.dpdns.org</code>
+        </p>
+      </div>
+      <p id="pairModalStatus" class="pair-modal-status hidden" role="status" aria-live="polite"></p>
+      <div class="modal-footer">
+        <button id="btnClosePairModal" class="modal-skip-btn" type="button" data-i18n="pairCloseBtn"></button>
       </div>
     </div>
   </div>

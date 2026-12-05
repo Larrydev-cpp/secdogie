@@ -67,23 +67,38 @@ final class SecDogieLifeStore: ObservableObject {
 
     private enum Keys {
         static let theme = "secdogie_ios_theme_v1"
-        static let endpoint = "secdogie_ios_edge_endpoint_v1"
+        static let endpoint = "secdogie_ios_edge_endpoint_v2"
         static let wsPath = "secdogie_ios_ws_path_v1"
         static let autoBackground = "secdogie_ios_bg_enabled_v1"
         static let nodeName = "secdogie_ios_node_name_v1"
+        static let username = "secdogie_ios_username_v1"
+        static let registered = "secdogie_ios_registered_v1"
+        static let budgetGB = "secdogie_ios_genesis_budget_gb_v1"
     }
 
-    let coordinator = LifeBackgroundCoordinator()
-    let signaling = EdgeSignalingClient()
+    let brain: LocalBrainEngine?
+    let coordinator: LifeBackgroundCoordinator
+    let signaling: EdgeSignalingClient
+    private let launchedAt = Date()
 
     @Published var theme: TidalThemeMode {
         didSet { UserDefaults.standard.set(theme.rawValue, forKey: Keys.theme) }
     }
+    @Published var username: String {
+        didSet { UserDefaults.standard.set(username, forKey: Keys.username) }
+    }
+    @Published var hasRegistered: Bool {
+        didSet { UserDefaults.standard.set(hasRegistered, forKey: Keys.registered) }
+    }
     @Published var activeTab: AppTab = .dialogue
     @Published var cognitiveMode: CognitiveMode = .dmn
     @Published var deepFocus: Bool = false
-    @Published var worldModelVer: Int = 3
-    @Published var hlcCounter: UInt16 = 1
+    @Published var worldModelVer: Int = 1
+    @Published var sleepCycles: Int = 0
+    @Published var localDID: String = ""
+    @Published var merkleRootHex: String = "0000000000000000"
+    @Published var basisLoaded: Bool = false
+    @Published var graphEdgeCount: Int = 0
 
     @Published var waveToken: WaveTransitionToken?
     @Published var vortexToken: VortexSyncToken?
@@ -93,10 +108,12 @@ final class SecDogieLifeStore: ObservableObject {
     @Published var replyingTo: DialogueEntry?
     @Published var mergeWavePulseID: UUID?
 
-    @Published var genesisMountedShards: Int = 4
-    @Published var genesisTotalMB: Int = 1024
-    @Published var genesisBudgetGB: Double = 3.0
-    @Published var genesisActiveDomain: String = "math"
+    @Published var genesisMountedShards: Int = 0
+    @Published var genesisTotalMB: Int = 0
+    @Published var genesisBudgetGB: Double {
+        didSet { UserDefaults.standard.set(genesisBudgetGB, forKey: Keys.budgetGB) }
+    }
+    @Published var genesisActiveDomain: String = "local-16k"
     @Published var genesisPaused: Bool = false
 
     @Published var signalingEndpoint: String {
@@ -109,92 +126,55 @@ final class SecDogieLifeStore: ObservableObject {
         didSet { UserDefaults.standard.set(wsSignalingPath, forKey: Keys.wsPath) }
     }
     @Published var localNodeName: String {
-        didSet { UserDefaults.standard.set(localNodeName, forKey: Keys.nodeName) }
+        didSet {
+            UserDefaults.standard.set(localNodeName, forKey: Keys.nodeName)
+            brain?.updateNodeName(localNodeName)
+        }
     }
     @Published var backgroundSyncEnabled: Bool {
         didSet { UserDefaults.standard.set(backgroundSyncEnabled, forKey: Keys.autoBackground) }
     }
     @Published var linkState: SignalingLinkState = .idle
+    @Published var pairNotice: String = ""
     @Published var silentWakesThisHour: Int = 0
-    @Published var lastSyncLabel: String = "刚刚 · 本地已校验"
+    @Published var lastSyncLabel: String = "本机 16K 基底就绪 · 离线可用"
 
-    @Published var nodes: [OwnedNodeItem] = [
-        OwnedNodeItem(
-            id: "node-1", short: "Node 1", label: "MacBook Pro · Hub",
-            did: "did:key:z6MknHubCoralPrimary99A", linkTier: "LAN",
-            latencyMs: 1.4, online: true, offlineAutonomous: false,
-            pendingAnchors: 0, cumulativePct: 75.0
-        ),
-        OwnedNodeItem(
-            id: "node-2", short: "Node 2", label: "Windows Desktop",
-            did: "did:key:z6MkpWinDesktopNode42B", linkTier: "LAN",
-            latencyMs: 2.1, online: true, offlineAutonomous: false,
-            pendingAnchors: 0, cumulativePct: 76.0
-        ),
-        OwnedNodeItem(
-            id: "node-3", short: "Node 3", label: "iPhone · Companion",
-            did: "did:key:z6MkqIPhoneLifeNode77C", linkTier: "WebRTC P2P",
-            latencyMs: 9.2, online: true, offlineAutonomous: false,
-            pendingAnchors: 0, cumulativePct: 84.0
-        ),
-        OwnedNodeItem(
-            id: "node-4", short: "Node 4", label: "Offline Local Unit",
-            did: "did:key:z6MkrLocalOfflineUnit88D", linkTier: "Last Record",
-            latencyMs: 0.0, online: false, offlineAutonomous: true,
-            pendingAnchors: 6, cumulativePct: 93.0
-        ),
-    ]
-
-    @Published var dialogueItems: [DialogueEntry] = [
-        DialogueEntry(
-            id: "pro-sleep-1",
-            isUser: false,
-            tone: .sleep,
-            provenance: "昨夜整理",
-            replyToProvenance: nil,
-            text: "昨晚把桌面操控路径理顺了——默认不再触碰敏感系统接口，运行会更安静，也不容易触发误报。近期 14 条记忆已核对完好。",
-            timeLabel: "02:40",
-            traces: [
-                TraceRecord(title: "Synthetic Sleep · Predictive Coding", detail: "16K causal closure · surprise=0.81 >= 0.65 · free-energy converged"),
-                TraceRecord(title: "Pure-UIA Control Isolation", detail: "ReadProcessMemory isolated to optional plugin; default atlas_mct strictly zero-pixel"),
-                TraceRecord(title: "30B HippocampalAnchor Slab", detail: "14 anchors × 30 B = 420 B · CRC-16-CCITT verified"),
-            ]
-        ),
-        DialogueEntry(
-            id: "pro-offline-1",
-            isUser: false,
-            tone: .offline,
-            provenance: "离线设备 · Node 4",
-            replyToProvenance: nil,
-            text: "断网的那台设备刚才自己续完了 6 条进展，随时连上网就能自动合并进来，不会打乱你现在的上下文。",
-            timeLabel: "04:12",
-            traces: [
-                TraceRecord(title: "Offline Last Record Continuity", detail: "Node 4 autonomous · 6 × 30 B = 180 B queued for 48-bit HLC + Merkle-DAG merge"),
-                TraceRecord(title: "Super-Additive Mesh", detail: "Node 1 (75%) -> +Node 2 (76%) -> +Node 3 (84%) -> +Node 4 (93.0%)"),
-            ]
-        ),
-    ]
+    @Published var nodes: [OwnedNodeItem] = []
+    @Published var dialogueItems: [DialogueEntry] = []
 
     @Published var latestAnchorData: Data = Data()
     @Published var latestAnchorCRC: UInt16 = 0
-    @Published var totalAnchorCount: Int = 14
+    @Published var totalAnchorCount: Int = 0
 
     var palette: TidalCoralPalette {
         TidalCoralPalette.forMode(theme)
     }
 
     var onlineNodeCount: Int {
-        nodes.filter(\.online).count
+        max(1, nodes.filter(\.online).count)
+    }
+
+    var awakeLabel: String {
+        let sec = max(0, Int(Date().timeIntervalSince(launchedAt)))
+        let h = sec / 3600
+        let m = (sec % 3600) / 60
+        if h > 0 { return "醒了 \(h) 小时" }
+        if m > 0 { return "醒了 \(m) 分钟" }
+        return "刚刚苏醒"
     }
 
     var compoundedPeakPct: Double {
-        nodes.last?.cumulativePct ?? 93.0
+        nodes.last?.cumulativePct ?? 75.0
     }
 
     var compactGenesisLabel: String {
-        let gb = Double(genesisTotalMB) / 1024.0
-        let cap = genesisTotalMB >= 1024 ? String(format: "%.1f GB", gb) : "\(genesisTotalMB) MB"
-        return genesisPaused ? "Genesis · \(cap) ‖" : "Genesis · \(cap)"
+        if genesisMountedShards > 0 {
+            let cap = genesisTotalMB >= 1024
+                ? String(format: "%.1f GB", Double(genesisTotalMB) / 1024.0)
+                : "\(max(1, genesisTotalMB)) MB"
+            return genesisPaused ? "Genesis · \(cap) ‖" : "Genesis · \(cap)"
+        }
+        return basisLoaded ? "16K · 离线就绪" : "Genesis · 待挂载"
     }
 
     var modeDisplayName: String {
@@ -207,9 +187,9 @@ final class SecDogieLifeStore: ObservableObject {
 
     var modeDescription: String {
         switch cognitiveMode {
-        case .dmn: return "安静回放近期轨迹，仅在发现值得告诉你的关联时轻声开口。"
-        case .taskPositive: return "多设备协同推进当前事项，高风险写入强制走本地签名门控。"
-        case .syntheticSleep: return "充电空闲期间离线整理并压实 30 字节记忆锚点。"
+        case .dmn: return "纯 Swift 本地 16K 基底待命，飞行模式下亦可读写 30B 记忆锚点。"
+        case .taskPositive: return "正在本机执行 VSA 检索、HippoRAG 多跳联想与预测编码收敛。"
+        case .syntheticSleep: return "充电空闲期间通过 BGProcessingTask 离线巩固与修剪概念图。"
         }
     }
 
@@ -221,7 +201,7 @@ final class SecDogieLifeStore: ObservableObject {
             worldModelVer: worldModelVer,
             additivePct: compoundedPeakPct,
             anchorCount: totalAnchorCount,
-            anchorHeadHex: headHex.isEmpty ? "0100000000000000" : headHex,
+            anchorHeadHex: headHex.isEmpty ? String(merkleRootHex.prefix(16)) : headHex,
             hlcMs: Int64(Date().timeIntervalSince1970 * 1000)
         )
     }
@@ -229,17 +209,111 @@ final class SecDogieLifeStore: ObservableObject {
     private init() {
         let savedTheme = UserDefaults.standard.string(forKey: Keys.theme)
         self.theme = savedTheme.flatMap(TidalThemeMode.init(rawValue:)) ?? .light
-        let savedEndpoint = UserDefaults.standard.string(forKey: Keys.endpoint) ?? "https://secdogie.com"
+        self.username = UserDefaults.standard.string(forKey: Keys.username) ?? ""
+        self.hasRegistered = UserDefaults.standard.bool(forKey: Keys.registered)
+        let savedEndpoint = UserDefaults.standard.string(forKey: Keys.endpoint) ?? EdgeSignalingClient.defaultEndpoint
         self.signalingEndpoint = savedEndpoint
         self.wsSignalingPath = UserDefaults.standard.string(forKey: Keys.wsPath) ?? "/api/hub/ws"
-        self.localNodeName = UserDefaults.standard.string(forKey: Keys.nodeName) ?? "iphone-companion"
+        let savedNodeName = UserDefaults.standard.string(forKey: Keys.nodeName) ?? "iphone-local"
+        self.localNodeName = savedNodeName
+        let savedBudget = UserDefaults.standard.double(forKey: Keys.budgetGB)
+        self.genesisBudgetGB = savedBudget > 0 ? savedBudget : 3.0
         if UserDefaults.standard.object(forKey: Keys.autoBackground) != nil {
             self.backgroundSyncEnabled = UserDefaults.standard.bool(forKey: Keys.autoBackground)
         } else {
             self.backgroundSyncEnabled = true
         }
-        Task { await signaling.updateEndpoint(savedEndpoint) }
-        mintAnchorInternal(incrementTotal: false)
+
+        self.signaling = EdgeSignalingClient(baseURLString: savedEndpoint)
+
+        let engine = try? LocalBrainEngine(nodeId: savedNodeName)
+        self.brain = engine
+        self.coordinator = LifeBackgroundCoordinator(brain: engine)
+        self.basisLoaded = engine != nil
+
+        refreshFromBrainSnapshot()
+        rebuildNodes(remotePeers: [])
+    }
+
+    // MARK: - Registration
+
+    func completeRegistration(displayName: String) {
+        let cleaned = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleaned.isEmpty {
+            username = String(cleaned.prefix(32))
+        }
+        hasRegistered = true
+        lightHaptic()
+    }
+
+    // MARK: - Snapshot Hydration (100% real sandbox state, zero fake demo data)
+
+    private func refreshFromBrainSnapshot() {
+        guard let snap = brain?.snapshot() else { return }
+        localDID = snap.did
+        cognitiveMode = snap.mode
+        worldModelVer = Int(snap.worldModelVer)
+        sleepCycles = snap.sleepCycles
+        totalAnchorCount = snap.anchorCount
+        genesisMountedShards = snap.mountedShardCount
+        genesisTotalMB = snap.mountedShardBytes / (1024 * 1024)
+        graphEdgeCount = snap.graphEdgeCount
+        merkleRootHex = snap.merkleRootHex
+        latestAnchorData = snap.latestAnchorData
+        latestAnchorCRC = snap.latestAnchorCRC
+        dialogueItems = snap.dialogueHistory.map { rec in
+            let isUser = rec.role == "user"
+            let tone: UtteranceTone = rec.role == "proactive"
+                ? (rec.provenance.contains("合流") ? .offline : .sleep)
+                : .dmn
+            let traces: [TraceRecord] = rec.traceSummary.isEmpty ? [] : [
+                TraceRecord(title: "LocalBrainEngine · 16K VSA", detail: rec.traceSummary),
+                TraceRecord(title: "Merkle-DAG Root", detail: "root=\(snap.merkleRootHex) · edges=\(snap.graphEdgeCount)"),
+            ]
+            return DialogueEntry(
+                id: rec.id,
+                isUser: isUser,
+                tone: tone,
+                provenance: rec.provenance,
+                replyToProvenance: nil,
+                text: rec.text,
+                timeLabel: Self.formatTime(ms: rec.timestampMs),
+                traces: traces
+            )
+        }
+    }
+
+    private func rebuildNodes(remotePeers: [RemoteTopologyNode]) {
+        let selfNode = OwnedNodeItem(
+            id: localNodeName,
+            short: "This iPhone",
+            label: username.isEmpty ? "iPhone · 本机脑" : "\(username) · iPhone",
+            did: localDID.isEmpty ? "did:key:local" : localDID,
+            linkTier: "Local 16K",
+            latencyMs: 0.4,
+            online: true,
+            offlineAutonomous: true,
+            pendingAnchors: 0,
+            cumulativePct: 75.0
+        )
+        var list: [OwnedNodeItem] = [selfNode]
+        let filtered = remotePeers.filter { $0.did != localDID && $0.nodeId != localNodeName }
+        for (i, peer) in filtered.enumerated() {
+            let pct = min(98.0, 75.0 + Double(i + 1) * 7.5)
+            list.append(OwnedNodeItem(
+                id: peer.nodeId,
+                short: "Node \(i + 2)",
+                label: "\(peer.nodeId) · \(peer.role)",
+                did: peer.did,
+                linkTier: peer.online ? "Edge Relay" : "Last Record",
+                latencyMs: peer.online ? 12.0 : 0.0,
+                online: peer.online,
+                offlineAutonomous: !peer.online,
+                pendingAnchors: peer.online ? 0 : peer.anchorCount,
+                cumulativePct: pct
+            ))
+        }
+        nodes = list
     }
 
     // MARK: - BackgroundTasks Wiring (iOS 4-Tier Lifecycle)
@@ -272,17 +346,15 @@ final class SecDogieLifeStore: ObservableObject {
     }
 
     private func performBackgroundDeltaRefresh() async -> Bool {
-        let status = await signaling.probeEdge()
-        self.linkState = status
-        mintAnchorInternal(incrementTotal: false)
-        self.lastSyncLabel = "\(Self.currentTimeLabel()) · 后台刷新完成"
+        await performEdgeSyncInternal()
+        lastSyncLabel = "\(Self.currentTimeLabel()) · 后台刷新完成"
         return true
     }
 
     private func performBackgroundSyntheticSleep() async -> Bool {
         _ = coordinator.runSyntheticSleepPass()
-        self.cognitiveMode = .syntheticSleep
-        self.lastSyncLabel = "\(Self.currentTimeLabel()) · 夜间整理完成"
+        refreshFromBrainSnapshot()
+        lastSyncLabel = "\(Self.currentTimeLabel()) · 离线整理 v\(worldModelVer)"
         return true
     }
 
@@ -303,7 +375,7 @@ final class SecDogieLifeStore: ObservableObject {
 
     func triggerCoralVortexSync(
         hint: String = "正在凝聚并同步 30B 锚点…",
-        saved: String = "已保存 · 珊瑚印记已同步",
+        saved: String = "已保存 · 珊瑚印记已落盘",
         onMidSync: (() -> Void)? = nil
     ) {
         lightHaptic()
@@ -322,152 +394,125 @@ final class SecDogieLifeStore: ObservableObject {
         pendingVortexMidAction = nil
     }
 
-    // MARK: - Domain Actions
+    // MARK: - Domain Actions (Real LocalBrainEngine)
 
     func sendHumanReply(_ raw: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        let ref = replyingTo?.provenance
         replyingTo = nil
-        let nowLabel = Self.currentTimeLabel()
 
-        dialogueItems.append(
-            DialogueEntry(
-                id: "u-\(UUID().uuidString.prefix(8))",
-                isUser: true,
-                tone: .dmn,
-                provenance: "你",
-                replyToProvenance: ref,
-                text: text,
-                timeLabel: nowLabel,
-                traces: []
-            )
-        )
-
-        cognitiveMode = .taskPositive
-        let lower = text.lowercased()
-        let replyText: String
-        if ["hi", "hello", "hey", "你好", "嗨", "在吗"].contains(lower) {
-            replyText = "你好，我在。现在 \(onlineNodeCount) 台设备在线，有什么想聊或交给我处理的吗？"
-        } else if lower.contains("node") || lower.contains("离线") || lower.contains("合并") {
-            replyText = "离线设备 Node 4 目前留有未合并记录。切到「脉搏」点一下重连合流，我会按时间序无冲突合并。"
-        } else if lower.contains("睡眠") || lower.contains("整理") {
-            replyText = "夜间充电空闲时会自动运行整理；如果你想现在压实近期记忆，也可以在「脉搏」手动触发一次。"
-        } else {
-            replyText = "收到了。这条内容仅保存在你的本机加密存储中，不会以明文发往云端。"
+        if let _ = try? coordinator.handleLocalDialogue(text, locale: "zh") {
+            refreshFromBrainSnapshot()
+            lastSyncLabel = "\(Self.currentTimeLabel()) · 锚点 #\(totalAnchorCount) 已落盘"
         }
-
-        dialogueItems.append(
-            DialogueEntry(
-                id: "a-\(UUID().uuidString.prefix(8))",
-                isUser: false,
-                tone: .dmn,
-                provenance: "SecDogie",
-                replyToProvenance: nil,
-                text: replyText,
-                timeLabel: nowLabel,
-                traces: [
-                    TraceRecord(title: "Local Companion Turn", detail: "Zero cloud plaintext · fuzzy recall short-word guard active"),
-                    TraceRecord(title: "Mesh Context", detail: "\(onlineNodeCount)/\(nodes.count) devices online · world_ver=v\(worldModelVer)"),
-                ]
-            )
-        )
     }
 
     func cycleCognitiveMode() {
-        let all = CognitiveMode.allCases
-        if let idx = all.firstIndex(of: cognitiveMode) {
-            cognitiveMode = all[(idx + 1) % all.count]
+        if let next = brain?.cycleCognitiveMode() {
+            cognitiveMode = next
         }
     }
 
     func runSyntheticSleepNow() {
-        triggerCoralVortexSync(hint: "正在安静整理记忆锚点…", saved: "整理完成 · 珊瑚印记已更新") { [weak self] in
+        triggerCoralVortexSync(hint: "正在离线整理记忆锚点…", saved: "整理完成 · 珊瑚印记已更新") { [weak self] in
             guard let self else { return }
             _ = self.coordinator.runSyntheticSleepPass()
-            self.cognitiveMode = .syntheticSleep
-            self.worldModelVer += 1
-            self.totalAnchorCount += 5
-            self.mintAnchorInternal(incrementTotal: false)
+            self.refreshFromBrainSnapshot()
             self.lastSyncLabel = "\(Self.currentTimeLabel()) · 合成睡眠 v\(self.worldModelVer)"
-            let entry = DialogueEntry(
-                id: "sleep-\(UUID().uuidString.prefix(6))",
-                isUser: false,
-                tone: .sleep,
-                provenance: "记忆整理完成",
-                replyToProvenance: nil,
-                text: "刚完成一轮安静整理，压实了 5 条新记忆，原有理解保持稳定没有回退。",
-                timeLabel: Self.currentTimeLabel(),
-                traces: [
-                    TraceRecord(title: "Synthetic Sleep · BGProcessingTask", detail: "world_model_ver -> v\(self.worldModelVer) · +5 × 30 B anchors"),
-                ]
-            )
-            self.dialogueItems.append(entry)
-            self.coordinator.enqueueProactiveUtterance(
-                ProactiveUtteranceItem(id: entry.id, provenance: entry.provenance, text: entry.text, surpriseScore: 0.84)
-            )
         }
     }
 
     func toggleNode4OfflineMerge() {
-        guard let idx = nodes.firstIndex(where: { $0.id == "node-4" }) else { return }
-        let reconnecting = !nodes[idx].online
-        triggerCoralVortexSync(
-            hint: reconnecting ? "正在合流 Node 4 离线进展…" : "正在保存 Last Record 快照…",
-            saved: reconnecting ? "已无冲突合流 · 珊瑚印记已同步" : "已切换为离线自律模式"
-        ) { [weak self] in
-            guard let self else { return }
-            if reconnecting {
-                let merged = max(1, self.nodes[idx].pendingAnchors)
-                self.nodes[idx].online = true
-                self.nodes[idx].linkTier = "WebRTC P2P"
-                self.nodes[idx].latencyMs = 8.4
-                self.nodes[idx].pendingAnchors = 0
-                self.totalAnchorCount += merged
-                self.mergeWavePulseID = UUID()
-                self.mintAnchorInternal(incrementTotal: false)
-                self.lastSyncLabel = "\(Self.currentTimeLabel()) · 合流 +\(merged)×30B"
-                let entry = DialogueEntry(
-                    id: "merge-\(UUID().uuidString.prefix(6))",
-                    isUser: false,
-                    tone: .offline,
-                    provenance: "离线设备已合流",
-                    replyToProvenance: nil,
-                    text: "离线设备 Node 4 刚刚恢复连接，已把 \(merged) 条进展无冲突合并到你的所有设备。",
-                    timeLabel: Self.currentTimeLabel(),
-                    traces: [
-                        TraceRecord(title: "48-bit HLC + Merkle-DAG", detail: "\(merged) × 30 B = \(merged * 30) B · CRC-16 verified · zero conflicts"),
-                    ]
-                )
-                self.dialogueItems.append(entry)
-            } else {
-                self.nodes[idx].online = false
-                self.nodes[idx].offlineAutonomous = true
-                self.nodes[idx].linkTier = "Last Record"
-                self.nodes[idx].latencyMs = 0
-                self.nodes[idx].pendingAnchors = 4
-            }
-        }
+        syncWithEdgeNow()
     }
 
     func mintAndVerifyAnchor() {
         triggerCoralVortexSync(hint: "正在铸造并校验 30B 锚点…", saved: "CRC-16 校验通过 · 已落盘") { [weak self] in
-            self?.mintAnchorInternal(incrementTotal: true)
-            self?.lastSyncLabel = "\(Self.currentTimeLabel()) · 30B 锚点已校验"
+            guard let self else { return }
+            let label = "manual:\(self.localNodeName):\(Int(Date().timeIntervalSince1970))"
+            _ = try? self.brain?.mintManualAnchor(label: label)
+            self.refreshFromBrainSnapshot()
+            self.lastSyncLabel = "\(Self.currentTimeLabel()) · 30B 锚点已校验"
         }
     }
 
     func syncWithEdgeNow() {
         triggerCoralVortexSync { [weak self] in
             guard let self else { return }
-            self.mintAnchorInternal(incrementTotal: false)
             self.linkState = .connecting
             Task {
-                let probed = await self.signaling.probeEdge()
-                self.linkState = probed
-                self.lastSyncLabel = "\(Self.currentTimeLabel()) · \(probed.shortLabel)"
+                await self.performEdgeSyncInternal()
             }
         }
+    }
+
+    func authenticateWithDID() {
+        guard let brain else { return }
+        linkState = .connecting
+        pairNotice = "正在用本机 Ed25519 DID 签名认证…"
+        Task {
+            do {
+                await signaling.updateEndpoint(signalingEndpoint)
+                let state = try await signaling.authenticateDID(
+                    did: brain.did,
+                    displayName: username.isEmpty ? localNodeName : username,
+                    sign: { msg in try brain.signChallenge(msg) }
+                )
+                self.linkState = state
+                self.pairNotice = "DID 直连认证成功（零第三方 OAuth）"
+                await self.performEdgeSyncInternal()
+            } catch {
+                self.linkState = .offline(reason: "未联网或节点拒绝")
+                self.pairNotice = "离线模式继续运行：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    func claimPairCodeWithEdge(_ rawCode: String) {
+        let code = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard code.count >= 6 else {
+            pairNotice = "请输入 6 位配对码"
+            return
+        }
+        let did = localDID.isEmpty ? "did:key:local" : localDID
+        let name = username.isEmpty ? localNodeName : username
+        pairNotice = "正在验证配对码…"
+        Task {
+            do {
+                await signaling.updateEndpoint(signalingEndpoint)
+                let bound = try await signaling.claimPairCode(code: code, did: did, displayName: name)
+                self.pairNotice = "配对成功（\(bound.prefix(18))）"
+                self.mergeWavePulseID = UUID()
+                await self.performEdgeSyncInternal()
+            } catch {
+                self.pairNotice = "配对失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func performEdgeSyncInternal() async {
+        await signaling.updateEndpoint(signalingEndpoint)
+        if let brain {
+            if let authState = try? await signaling.authenticateDID(
+                did: brain.did,
+                displayName: username.isEmpty ? localNodeName : username,
+                sign: { msg in try brain.signChallenge(msg) }
+            ) {
+                linkState = authState
+                _ = try? await signaling.pushStatePulse(latestPulse)
+                let slab = brain.exportAnchorSlab()
+                if !slab.isEmpty {
+                    await signaling.pushAnchorSlab(slab, nodeId: localNodeName, merkleRoot: merkleRootHex)
+                }
+                let peers = await signaling.fetchTopology()
+                rebuildNodes(remotePeers: peers)
+                lastSyncLabel = "\(Self.currentTimeLabel()) · \(authState.shortLabel)"
+                return
+            }
+        }
+        let probed = await signaling.probeEdge()
+        linkState = probed
+        lastSyncLabel = "\(Self.currentTimeLabel()) · \(probed.shortLabel)"
     }
 
     func toggleWebSocketSignaling() {
@@ -483,55 +528,16 @@ final class SecDogieLifeStore: ObservableObject {
     }
 
     func saveSignalingSettings() {
-        triggerCoralVortexSync(hint: "正在保存本机信令配置…", saved: "已保存 · 仅存当前设备") { [weak self] in
+        triggerCoralVortexSync(hint: "正在保存本机配置…", saved: "已保存 · 仅存当前设备") { [weak self] in
             guard let self else { return }
             Task {
-                await self.signaling.updateEndpoint(self.signalingEndpoint)
-                self.linkState = await self.signaling.probeEdge()
+                await self.performEdgeSyncInternal()
             }
         }
     }
 
     func toggleGenesisTier() {
-        if genesisBudgetGB < 10.0 {
-            genesisBudgetGB = 16.0
-        } else {
-            genesisBudgetGB = 3.0
-        }
-    }
-
-    private func mintAnchorInternal(incrementTotal: Bool) {
-        hlcCounter &+= 1
-        let nowMs = UInt64(Date().timeIntervalSince1970 * 1000)
-        var epoch = Data(count: 6)
-        epoch[0] = UInt8((nowMs >> 32) & 0xFF)
-        epoch[1] = UInt8((nowMs >> 24) & 0xFF)
-        epoch[2] = UInt8((nowMs >> 16) & 0xFF)
-        epoch[3] = UInt8((nowMs >> 8) & 0xFF)
-        epoch[4] = UInt8(nowMs & 0xFF)
-        epoch[5] = UInt8(hlcCounter & 0xFF)
-
-        let base = UInt16((nowMs & 0x0FFF)) ^ (hlcCounter &* 131)
-        let codes: [UInt16] = (0..<8).map { i in
-            (base &+ UInt16(i) &* 409) & 0x3FFF
-        }
-        let flags: UInt16 = cognitiveMode == .syntheticSleep ? 0x13C3 : 0x13C1
-
-        if let anchor = try? HippocampalAnchor30B(
-            headerFlags: flags,
-            rvqCodes: codes,
-            causalEpoch: epoch,
-            snapshotVer: UInt16(worldModelVer & 0xFFFF),
-            activationSeed: hlcCounter
-        ) {
-            let raw = anchor.toData()
-            _ = coordinator.mergeDeltaSlab(raw)
-            latestAnchorData = raw
-            latestAnchorCRC = HippocampalAnchor30B.crc16CCITT(raw.prefix(28))
-            if incrementTotal {
-                totalAnchorCount += 1
-            }
-        }
+        genesisBudgetGB = genesisBudgetGB < 10.0 ? 16.0 : 3.0
     }
 
     private func lightHaptic() {
@@ -550,5 +556,11 @@ final class SecDogieLifeStore: ObservableObject {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
         return f.string(from: Date())
+    }
+
+    private static func formatTime(ms: Int64) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000.0))
     }
 }

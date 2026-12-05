@@ -534,8 +534,11 @@ def agent_run_task(
     check-before-redoing note in front of the task."""
     import argparse
 
-    from secdogie_agent import cli_common
-    from secdogie_agent.loop import AgentConfig, run
+    try:
+        from secdogie_agent import cli_common
+        from secdogie_agent.loop import AgentConfig, run
+    except ImportError:
+        return 1, "desktop action module (secdogie_agent) is not installed in this build"
 
     args = argparse.Namespace(
         api_key=None, model=None, config=None, provider=None,

@@ -1,0 +1,84 @@
+/**
+ * SecDogie Offline PWA Service Worker (iOS Safari + Desktop Chromium/Firefox).
+ *
+ * Caches static editorial shell + local Web Worker brain so an installed iPhone
+ * Home Screen web app boots and saves 30B anchors completely offline.
+ * Strictly bypasses /api/* and loopback 127.0.0.1 / localhost requests (zero stale signaling).
+ */
+const CACHE_NAME = "secdogie-coral-v2.1.0";
+const PRECACHE_URLS = [
+  "./",
+  "./index.html",
+  "./styles.css",
+  "./app.js",
+  "./worker-brain.js",
+  "./coral-engine.js",
+  "./ed25519.js",
+  "./i18n.js",
+  "./manifest.json",
+  "./assets/coral-icon.svg",
+  "./assets/apple-touch-icon.png",
+  "./assets/garden-oil.jpg",
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_URLS).catch(() => undefined))
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))),
+      )
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+
+  // Never intercept /api/* signaling endpoints, loopback daemons, or cross-origin API keys/models
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/")) return;
+
+  // Network-first for HTML navigations so deploys appear promptly, falling back to cache offline
+  if (req.mode === "navigate" || req.destination === "document") {
+    event.respondWith(
+      fetch(req)
+        .then((resp) => {
+          if (resp && resp.ok) {
+            const copy = resp.clone();
+            caches.open(CACHE_NAME).then((c) => c.put("./index.html", copy)).catch(() => {});
+          }
+          return resp;
+        })
+        .catch(() => caches.match(req).then((hit) => hit || caches.match("./index.html"))),
+    );
+    return;
+  }
+
+  // Stale-while-revalidate for static scripts, styles, icons, and artwork
+  event.respondWith(
+    caches.match(req).then((cached) => {
+      const net = fetch(req)
+        .then((resp) => {
+          if (resp && resp.ok) {
+            const copy = resp.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+          }
+          return resp;
+        })
+        .catch(() => cached);
+      return cached || net;
+    }),
+  );
+});

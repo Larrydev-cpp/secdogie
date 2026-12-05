@@ -1,0 +1,8 @@
+worker.js
+wrangler.toml
+package.json
+package-lock.json
+DEPLOY.md
+tests
+tests/**
+.assetsignore

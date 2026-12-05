@@ -2240,3 +2240,160 @@ a:focus-visible {
     transform: none !important;
   }
 }
+
+/* Production Auth, Username Line & Whisper Standalone Notice (preserves exact Tidal Coral aesthetic) */
+.cover-name-wrap {
+  width: min(260px, 100%);
+  margin: 0 auto 2px;
+}
+
+.cover-name-input {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--hairline-strong);
+  background: transparent;
+  padding: 7px 4px 8px;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  text-align: center;
+  color: var(--ink);
+  outline: none;
+  transition: border-color 0.2s ease;
+}
+
+.cover-name-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.cover-name-input:focus {
+  border-bottom-color: var(--coral);
+}
+
+.ink-oauth-row {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.ink-text-link.is-unconfigured {
+  opacity: 0.56;
+}
+
+.cover-auth-notice {
+  margin: 4px auto 0;
+  max-width: 300px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--coral);
+  text-align: center;
+}
+
+.standalone-whisper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: -10px 0 18px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--hairline);
+  background: var(--paper-tint);
+  font-size: 11.5px;
+  color: var(--ink-soft);
+}
+
+.standalone-whisper-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.standalone-whisper-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cmd-copy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--paper-pure);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.18s ease, color 0.18s ease;
+}
+
+.cmd-copy-pill:hover {
+  border-color: var(--coral-border);
+  color: var(--ink);
+}
+
+.runtime-mode-dot-live {
+  background: var(--sage) !important;
+  color: var(--sage) !important;
+}
+
+.runtime-mode-dot-mesh {
+  background: var(--celadon) !important;
+  color: var(--celadon) !important;
+}
+
+.runtime-mode-dot-standalone {
+  background: var(--amber) !important;
+  color: var(--amber) !important;
+}
+
+.pair-code-input {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  letter-spacing: 0.34em;
+  text-align: center;
+}
+
+.pair-modal-section {
+  padding: 12px 0;
+  border-top: 1px solid var(--hairline);
+  margin-top: 12px;
+}
+
+.pair-modal-status {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.pair-modal-status.is-error {
+  color: var(--coral);
+}
+
+.pair-modal-status.is-ok {
+  color: var(--sage);
+}
+
+.user-handle-chip {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  border: none;
+  background: transparent;
+  padding: 4px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-handle-chip:hover {
+  color: var(--ink);
+  background: var(--hover-wash);
+}

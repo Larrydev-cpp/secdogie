@@ -16,12 +16,18 @@ let package = Package(
     targets: [
         .target(
             name: "SecDogieLife",
-            path: "Sources/SecDogieLife"
+            path: "Sources/SecDogieLife",
+            resources: [
+                .copy("Resources/canonical_basis_16k.bin"),
+            ]
         ),
         .testTarget(
             name: "SecDogieLifeTests",
             dependencies: ["SecDogieLife"],
-            path: "Tests/SecDogieLifeTests"
+            path: "Tests/SecDogieLifeTests",
+            resources: [
+                .copy("Resources/golden_v2.sdmem"),
+            ]
         ),
     ]
 )

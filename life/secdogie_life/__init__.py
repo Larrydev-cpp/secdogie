@@ -11,6 +11,13 @@ from .genesis_bootstrap import (
     partition_domains_for_nodes,
 )
 from .hlc import HybridLogicalClock, MergeReport, MerkleAnchorDAG
+from .local_api import (
+    DEFAULT_ALLOWED_ORIGINS,
+    DEFAULT_LOCAL_API_HOST,
+    DEFAULT_LOCAL_API_PORT,
+    LocalLifeBridge,
+    is_allowed_origin,
+)
 from .pulse import (
     STATE_PULSE_MAGIC,
     STATE_PULSE_MAX_BYTES,
@@ -33,7 +40,10 @@ from .utterance_gate import (
 )
 
 __all__ = [
+    "DEFAULT_ALLOWED_ORIGINS",
     "DEFAULT_DOMAINS",
+    "DEFAULT_LOCAL_API_HOST",
+    "DEFAULT_LOCAL_API_PORT",
     "FORBIDDEN_CHATTY_PHRASES",
     "STATE_PULSE_MAGIC",
     "STATE_PULSE_MAX_BYTES",
@@ -50,6 +60,7 @@ __all__ = [
     "HybridLogicalClock",
     "LifeConfig",
     "LifeDaemon",
+    "LocalLifeBridge",
     "MergeReport",
     "MerkleAnchorDAG",
     "MicroCycleReport",
@@ -62,6 +73,7 @@ __all__ = [
     "UtteranceDecision",
     "UtteranceGate",
     "compute_additive_topology",
+    "is_allowed_origin",
     "main",
     "partition_domains_for_nodes",
 ]

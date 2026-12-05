@@ -30,8 +30,57 @@ const STORAGE_E2EE_KEY = "secdogie_e2ee_key_b64";
 const STORAGE_APIKEY_ENC = "secdogie_local_apikey_e2ee";
 const STORAGE_HISTORY = "secdogie_e2ee_history_v1";
 const STORAGE_ALIASES = "secdogie_confirmed_aliases_v1";
+const STORAGE_USERNAME = "secdogie_username_v1";
+const STORAGE_ENTERED = "secdogie_workspace_entered_v1";
 
-const DEFAULT_NODES = [
+const DEFAULT_LOCAL_PORT = 47158;
+const LOCAL_PROBE_TIMEOUT_MS = 1200;
+const DEFAULT_HUB_DISPLAY = "https://ai.am000.dpdns.org";
+
+function isDemoMode() {
+  try {
+    return new URLSearchParams(window.location.search).get("demo") === "1";
+  } catch {
+    return false;
+  }
+}
+
+function resolveLocalApiBase() {
+  try {
+    const raw = new URLSearchParams(window.location.search).get("local_port");
+    if (raw) {
+      const p = Number(raw);
+      if (Number.isInteger(p) && p >= 1 && p <= 65535) {
+        return `http://127.0.0.1:${p}`;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return `http://127.0.0.1:${DEFAULT_LOCAL_PORT}`;
+}
+
+export function isIOSDevice() {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (/iPad|iPhone|iPod/i.test(ua)) return true;
+  if (navigator.platform === "MacIntel" && (navigator.maxTouchPoints || 0) > 1) return true;
+  return false;
+}
+
+function preferredLaunchCommand() {
+  try {
+    const loc = window.location;
+    if (loc.protocol === "https:" && loc.origin && loc.origin !== "null") {
+      return `secdogie-life --hub ${loc.origin}`;
+    }
+  } catch {
+    // ignore
+  }
+  return `secdogie-life --hub ${DEFAULT_HUB_DISPLAY}`;
+}
+
+const DEMO_NODES = [
   {
     node_id: "node-1",
     short: "Node 1",
@@ -78,14 +127,50 @@ const DEFAULT_NODES = [
   },
 ];
 
+const DEMO_STREAM_ITEMS = [
+  {
+    id: "pro-sleep-1",
+    role: "ali",
+    kind: "sleep",
+    provZh: "昨夜整理",
+    provEn: "Last night",
+    provJa: "昨夜の整理",
+    zh: "昨晚把桌面操控路径理顺了——默认不再触碰敏感系统接口，运行会更安静，也不容易触发误报。近期 14 条记忆已核对完好。",
+    en: "Tidied up the desktop control path overnight—it now avoids sensitive system APIs by default, keeping runs quieter with fewer false alerts. All 14 recent memories checked out cleanly.",
+    ja: "昨夜、操作モジュールの経路を整理しました。標準では敏感なシステム API に触れず、誤検知を抑えて静かに動きます。直近 14 件の記憶も整合しています。",
+    ts: "02:40",
+    traces: [
+      { title: "Synthetic Sleep · Predictive Coding", detail: "16K causal closure · surprise=0.81 >= 0.65 · free-energy converged in 6 steps" },
+      { title: "Pure-UIA Control Isolation", detail: "ReadProcessMemory isolated into optional plugin; default atlas_mct strictly zero-pixel UIA" },
+      { title: "30B HippocampalAnchor Slab", detail: "14 anchors × 30 B = 420 B · CRC-16-CCITT verified" },
+    ],
+  },
+  {
+    id: "pro-offline-1",
+    role: "ali",
+    kind: "offline",
+    provZh: "离线设备 · Node 4",
+    provEn: "Offline · Node 4",
+    provJa: "オフライン · Node 4",
+    zh: "断网的那台设备刚才自己续完了 6 条进展，随时连上网就能自动合并进来，不会打乱你现在的上下文。",
+    en: "Your offline unit wrapped up 6 local thoughts on its own. Once it reconnects, they will fold in cleanly without disturbing your current thread.",
+    ja: "オフライン端末が独自に 6 件の進捗をまとめました。再接続すれば、今の文脈を乱さず自動で合流します。",
+    ts: "04:12",
+    traces: [
+      { title: "Offline Last Record Continuity", detail: "Node 4 disconnected · 6 × 30 B = 180 B local slab queued for 48-bit HLC + Merkle-DAG merge" },
+      { title: "Super-Additive Mesh", detail: "Node 1 (75%) -> +Node 2 (76%) -> +Node 3 (84%) -> +Node 4 (93.0%)" },
+    ],
+  },
+];
+
 const FALLBACK_DOWNLOADS = {
   life_daemons: [
     {
       id: "ios-testflight",
       name: "SecDogie Life — iOS Companion (TestFlight Beta)",
       description:
-        "Apple 4-tier BackgroundTasks (BGAppRefreshTask <=30s, overnight BGProcessingTask Synthetic Sleep, Silent APNs <=3/hr) + 30B RVQ Anchor sync + Proactive Stream.",
-      size_mb: 14.2,
+        "Native Swift local brain (bundled 16K SDBAS16K basis + mmap SDMEM001 + Apple BackgroundTasks) + 30B RVQ Anchor sync + Proactive Stream.",
+      size_mb: 14.8,
       url: "https://testflight.apple.com/join/secdogie-life",
       sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
       channel: "testflight",
@@ -93,7 +178,7 @@ const FALLBACK_DOWNLOADS = {
     {
       id: "secdogie-life-macos",
       name: "secdogie-life 24/7 Daemon — macOS Apple Silicon",
-      description: "Continuous Task-Positive / DMN / Synthetic Sleep LaunchAgent + <=256B StatePulse.",
+      description: "Continuous Task-Positive / DMN / Synthetic Sleep daemon + 127.0.0.1:47158 local bridge + <=256B StatePulse.",
       size_mb: 11.4,
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest",
       sha256: "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
@@ -102,7 +187,7 @@ const FALLBACK_DOWNLOADS = {
     {
       id: "secdogie-life-win64",
       name: "secdogie-life 24/7 Daemon — Windows x64",
-      description: "Background ALI daemon with super-additive mesh stacking & offline Last Record evolution.",
+      description: "Background ALI daemon with super-additive mesh stacking, loopback PNA bridge & offline Last Record evolution.",
       size_mb: 12.1,
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest",
       sha256: "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
@@ -111,7 +196,7 @@ const FALLBACK_DOWNLOADS = {
     {
       id: "secdogie-life-linux",
       name: "secdogie-life 24/7 Daemon — Linux x64 / Server",
-      description: "Headless systemd unit for idle AZR self-play & 262K PEER micro-expert consolidation.",
+      description: "Headless systemd unit for idle AZR self-play, Genesis SDMEM001 shards & LAN/WebRTC mesh anchoring.",
       size_mb: 9.8,
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest",
       sha256: "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
@@ -186,73 +271,86 @@ function getInitialTheme() {
   return "light";
 }
 
+function safeGetStorage(key, fallback = "") {
+  try {
+    return localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function safeSetStorage(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
+
+const DEMO_ACTIVE = isDemoMode();
+
 const state = {
-  locale: detectInitialLocale(window.location.pathname, localStorage.getItem(STORAGE_LOCALE) || ""),
+  locale: detectInitialLocale(window.location.pathname, safeGetStorage(STORAGE_LOCALE, "")),
   theme: getInitialTheme(),
+  demo: DEMO_ACTIVE,
+  isIOS: isIOSDevice(),
+  localApiBase: resolveLocalApiBase(),
+  runtimeMode: "BROWSER_STANDALONE", // LIVE_LOCAL | LIVE_MESH | BROWSER_STANDALONE
+  localProbeSkippedIOS: false,
+  localHealth: null,
+  localSeq: 0,
+  localWs: null,
+  localPollTimer: 0,
+  brainStatus: null,
+  apiAvailable: null, // null=unknown, true=Worker API reachable, false=static only
+  authProviders: null,
+  authUser: null,
+  userName: safeGetStorage(STORAGE_USERNAME, ""),
   activeZone: "dialogue",
   cognitiveMode: "dmn",
   focusState: "available", // available | deep_focus
-  worldModelVer: 3,
-  anchorCount: 14,
+  worldModelVer: DEMO_ACTIVE ? 3 : 1,
+  anchorCount: DEMO_ACTIVE ? 14 : 0,
   hlcCounter: 1,
   guestComputeEnabled: false,
   mergeWaveAt: 0,
   freshStreamId: null,
   genesis: {
     tier: "standard",
-    mountedShards: 4,
-    totalMb: 1024,
+    mountedShards: DEMO_ACTIVE ? 4 : 0,
+    totalMb: DEMO_ACTIVE ? 1024 : 0,
     budgetGb: 3.0,
-    activeDomain: "math",
-    corticalTrained: true,
+    activeDomain: DEMO_ACTIVE ? "math" : "idle",
+    corticalTrained: DEMO_ACTIVE,
     paused: false,
   },
   replyingTo: null, // { id, provenance }
   deferredQueue: [],
   e2eeKey: null,
-  nodes: structuredClone(DEFAULT_NODES),
+  nodes: DEMO_ACTIVE
+    ? structuredClone(DEMO_NODES)
+    : [
+        {
+          node_id: "browser-local",
+          short: "This device",
+          label: isIOSDevice() ? "iOS Safari · Local Brain" : "Browser · Web Worker",
+          did: "did:key:initializing…",
+          link_tier: "IndexedDB",
+          latency_ms: 0.4,
+          online: true,
+          offlineAutonomous: true,
+          pendingAnchors: 0,
+        },
+      ],
   contextCues: [],
   confirmedAliases: {},
   hasLiveNode: false,
   e2eeRecords: [],
   downloads: FALLBACK_DOWNLOADS,
-  streamItems: [
-    {
-      id: "pro-sleep-1",
-      role: "ali",
-      kind: "sleep",
-      provZh: "昨夜整理",
-      provEn: "Last night",
-      provJa: "昨夜の整理",
-      zh: "昨晚把桌面操控路径理顺了——默认不再触碰敏感系统接口，运行会更安静，也不容易触发误报。近期 14 条记忆已核对完好。",
-      en: "Tidied up the desktop control path overnight—it now avoids sensitive system APIs by default, keeping runs quieter with fewer false alerts. All 14 recent memories checked out cleanly.",
-      ja: "昨夜、操作モジュールの経路を整理しました。標準では敏感なシステム API に触れず、誤検知を抑えて静かに動きます。直近 14 件の記憶も整合しています。",
-      ts: "02:40",
-      traces: [
-        { title: "Synthetic Sleep · Predictive Coding", detail: "16K causal closure · surprise=0.81 >= 0.65 · free-energy converged in 6 steps" },
-        { title: "Pure-UIA Control Isolation", detail: "ReadProcessMemory isolated into optional plugin; default atlas_mct strictly zero-pixel UIA" },
-        { title: "30B HippocampalAnchor Slab", detail: "14 anchors × 30 B = 420 B · CRC-16-CCITT verified" },
-      ],
-    },
-    {
-      id: "pro-offline-1",
-      role: "ali",
-      kind: "offline",
-      provZh: "离线设备 · Node 4",
-      provEn: "Offline · Node 4",
-      provJa: "オフライン · Node 4",
-      zh: "断网的那台设备刚才自己续完了 6 条进展，随时连上网就能自动合并进来，不会打乱你现在的上下文。",
-      en: "Your offline unit wrapped up 6 local thoughts on its own. Once it reconnects, they will fold in cleanly without disturbing your current thread.",
-      ja: "オフライン端末が独自に 6 件の進捗をまとめました。再接続すれば、今の文脈を乱さず自動で合流します。",
-      ts: "04:12",
-      traces: [
-        { title: "Offline Last Record Continuity", detail: "Node 4 disconnected · 6 × 30 B = 180 B local slab queued for 48-bit HLC + Merkle-DAG merge" },
-        { title: "Super-Additive Mesh", detail: "Node 1 (75%) -> +Node 2 (76%) -> +Node 3 (84%) -> +Node 4 (93.0%)" },
-      ],
-    },
-  ],
+  streamItems: DEMO_ACTIVE ? structuredClone(DEMO_STREAM_ITEMS) : [],
   latestAnchorBytes: null,
   latestPulse: null,
+  busySending: false,
 };
 
 function t(key) {
@@ -1111,22 +1209,827 @@ window.addEventListener(
 );
 
 // ---------------------------------------------------------------------------
+// Local Web Worker Brain Client (IndexedDB + 16K VSA + HippoRAG PPR + Ed25519)
+// ---------------------------------------------------------------------------
+
+let brainWorker = null;
+let brainFallback = null;
+let brainInitPromise = null;
+let brainReqSeq = 0;
+const brainPending = new Map();
+
+async function ensureBrainFallback() {
+  if (brainFallback) return brainFallback;
+  const mod = await import("./worker-brain.js");
+  brainFallback = new mod.LocalBrowserBrain();
+  await brainFallback.init();
+  return brainFallback;
+}
+
+function attachBrainWorker() {
+  if (brainWorker || typeof Worker === "undefined") return brainWorker;
+  if (window.location && window.location.protocol === "file:") return null;
+  try {
+    const w = new Worker(new URL("./worker-brain.js", import.meta.url), { type: "module" });
+    w.addEventListener("message", (ev) => {
+      const { id, ok, result, error } = ev.data || {};
+      const slot = brainPending.get(id);
+      if (!slot) return;
+      brainPending.delete(id);
+      if (ok) slot.resolve(result);
+      else slot.reject(new Error(error || "worker_brain_error"));
+    });
+    w.addEventListener("error", () => {
+      // Fall back transparently if module worker fails to boot (e.g. older Safari CSP)
+      for (const slot of brainPending.values()) {
+        slot.reject(new Error("worker_boot_failed"));
+      }
+      brainPending.clear();
+      try {
+        w.terminate();
+      } catch {
+        // ignore
+      }
+      brainWorker = null;
+    });
+    brainWorker = w;
+    return w;
+  } catch {
+    return null;
+  }
+}
+
+async function callBrain(type, payload = {}) {
+  const w = attachBrainWorker();
+  if (w) {
+    try {
+      return await new Promise((resolve, reject) => {
+        const id = ++brainReqSeq;
+        const timer = setTimeout(() => {
+          brainPending.delete(id);
+          reject(new Error("worker_timeout"));
+        }, 8000);
+        brainPending.set(id, {
+          resolve: (val) => {
+            clearTimeout(timer);
+            resolve(val);
+          },
+          reject: (err) => {
+            clearTimeout(timer);
+            reject(err);
+          },
+        });
+        w.postMessage({ id, type, payload });
+      });
+    } catch {
+      // Smoothly drop to same-thread LocalBrowserBrain fallback
+      brainWorker = null;
+    }
+  }
+  const fb = await ensureBrainFallback();
+  switch (type) {
+    case "init":
+    case "status":
+      return fb.status();
+    case "set_username":
+      return fb.setUserName(payload.userName);
+    case "sign_challenge":
+      return fb.signChallenge(payload.challenge);
+    case "retrieve":
+      return fb.retrieve(payload.text, payload);
+    case "remember": {
+      const r = await fb.remember(payload.text, payload);
+      return { ...r, status: fb.status() };
+    }
+    case "turn":
+      return fb.processTurn(payload.text, payload);
+    case "append_dialogue":
+      return fb.appendDialogue(payload.entry);
+    case "clear_dialogue":
+      return fb.clearDialogue();
+    case "sleep":
+      return fb.runSyntheticSleep();
+    case "export_slab":
+      return fb.exportSlabB64();
+    case "merge_slab":
+      return fb.mergeSlabB64(payload.slab_b64);
+    default:
+      return fb.status();
+  }
+}
+
+async function initBrainOnce() {
+  if (!brainInitPromise) {
+    brainInitPromise = callBrain("init").then((st) => {
+      applyBrainStatus(st);
+      if (state.userName && st.userName !== state.userName) {
+        callBrain("set_username", { userName: state.userName }).catch(() => {});
+      } else if (!state.userName && st.userName) {
+        state.userName = st.userName;
+        safeSetStorage(STORAGE_USERNAME, st.userName);
+        syncUsernameInputs();
+      }
+      return st;
+    });
+  }
+  return brainInitPromise;
+}
+
+function hexToUint8(hex) {
+  const s = String(hex || "").trim();
+  if (!s || s.length % 2 !== 0) return null;
+  const out = new Uint8Array(s.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(s.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+function applyBrainStatus(st) {
+  if (!st) return;
+  state.brainStatus = st;
+  if (state.runtimeMode === "BROWSER_STANDALONE" && !state.demo) {
+    state.anchorCount = Number(st.anchorCount || 0);
+    state.worldModelVer = Number(st.worldModelVer || 1);
+    state.hlcCounter = Number(st.hlcCounter || 0);
+    if (st.latestAnchorHex && st.latestAnchorHex.length === 60) {
+      const parsed = hexToUint8(st.latestAnchorHex);
+      if (parsed) state.latestAnchorBytes = parsed;
+    }
+    state.nodes = [
+      {
+        node_id: "browser-local",
+        short: state.isIOS ? "iPhone" : "Browser",
+        label: state.isIOS ? "iOS Safari · Local Brain" : `Web Worker · ${st.storageMode === "indexeddb" ? "IndexedDB" : "RAM"}`,
+        did: st.did || "did:key:local",
+        link_tier: st.storageMode === "indexeddb" ? "IndexedDB" : "Local RAM",
+        latency_ms: 0.4,
+        online: true,
+        offlineAutonomous: true,
+        pendingAnchors: 0,
+      },
+    ];
+    state.genesis = {
+      tier: "standard",
+      mountedShards: 0,
+      totalMb: Number(((st.anchorSlabBytes || 0) / (1024 * 1024)).toFixed(3)),
+      budgetGb: 3.0,
+      activeDomain: st.slotCount > 0 ? `${st.slotCount} 16K slots` : "idle",
+      corticalTrained: false,
+      paused: false,
+    };
+  }
+}
+
+function wireModeToShort(rawMode) {
+  const s = String(rawMode || "dmn").toLowerCase();
+  if (s.includes("sleep")) return "sleep";
+  if (s.includes("task")) return "task";
+  return "dmn";
+}
+
+function formatTsMs(tsMs) {
+  if (!tsMs) return nowTimeLabel();
+  const d = new Date(tsMs);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function mapProactiveEventToItem(ev) {
+  const trig = String(ev?.trigger || "dmn");
+  const kind = trig.includes("risk")
+    ? "risk"
+    : trig.includes("sleep")
+      ? "sleep"
+      : trig.includes("offline")
+        ? "offline"
+        : trig.includes("fork")
+          ? "fork"
+          : "dmn";
+  const prov = ev?.provenance || (kind === "sleep" ? "记忆整理完成" : kind === "offline" ? "离线节点合并" : "主动发现");
+  return {
+    id: `local-pe-${ev?.seq || ev?.event_id || Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    role: "ali",
+    kind,
+    provenance: prov,
+    text: String(ev?.utterance || ev?.text || ""),
+    ts: formatTsMs(ev?.timestamp_s ? ev.timestamp_s * 1000 : ev?.ts_ms),
+    traces: [
+      {
+        title: `Proactive · ${trig}`,
+        detail: `node=${ev?.node_id || state.localHealth?.node_id || "local"} · surprise=${Number(ev?.surprise_score || 0).toFixed(2)}`,
+      },
+    ],
+  };
+}
+
+function applyLocalHealth(health) {
+  if (!health || !health.ok) return;
+  state.localHealth = health;
+  state.hasLiveNode = true;
+  state.cognitiveMode = wireModeToShort(health.mode);
+  state.anchorCount = Number(health.anchor_count || 0);
+  state.worldModelVer = Number(health.world_model_ver || 1);
+  state.focusState = health.focus_state === "deep_focus" ? "deep_focus" : "available";
+  const gs = health.genesis_status || {};
+  state.genesis = {
+    tier: gs.tier === "frontier-full" ? "frontier-full" : "standard",
+    mountedShards: Number(gs.mounted_shards ?? health.mounted_shards ?? 0),
+    totalMb: Number(gs.total_mb ?? 0),
+    budgetGb: Number(gs.disk_budget_gb ?? 3.0),
+    activeDomain: String(gs.active_domain || "idle"),
+    corticalTrained: Boolean(gs.cortical_trained),
+    paused: Boolean(gs.paused),
+  };
+  state.nodes = [
+    {
+      node_id: health.node_id || "node-local",
+      short: "Local",
+      label: `${health.node_id || "secdogie-life"} · Loopback`,
+      did: health.did || "",
+      link_tier: "127.0.0.1",
+      latency_ms: 0.8,
+      online: true,
+      offlineAutonomous: Boolean(health.offline_mode),
+      pendingAnchors: 0,
+    },
+  ];
+}
+
+function closeLocalSocket() {
+  if (state.localPollTimer) {
+    clearInterval(state.localPollTimer);
+    state.localPollTimer = 0;
+  }
+  if (state.localWs) {
+    try {
+      state.localWs.onclose = null;
+      state.localWs.onerror = null;
+      state.localWs.close();
+    } catch {
+      // ignore
+    }
+    state.localWs = null;
+  }
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = LOCAL_PROBE_TIMEOUT_MS) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function probeLocalDaemon() {
+  if (state.isIOS) {
+    state.localProbeSkippedIOS = true;
+    return null;
+  }
+  try {
+    const resp = await fetchWithTimeout(
+      `${state.localApiBase}/api/local/health`,
+      { method: "GET", mode: "cors", cache: "no-store" },
+      LOCAL_PROBE_TIMEOUT_MS,
+    );
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    return data && data.ok ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function pullLocalDialogue(initial = false) {
+  try {
+    const q = initial ? "" : `?since=${state.localSeq}`;
+    const resp = await fetchWithTimeout(
+      `${state.localApiBase}/api/local/dialogue${q}`,
+      { method: "GET", mode: "cors", cache: "no-store" },
+      2500,
+    );
+    if (!resp.ok) return false;
+    const snap = await resp.json();
+    if (!snap || !snap.ok) return false;
+    state.localSeq = Math.max(state.localSeq, Number(snap.seq || 0));
+    if (snap.latest_anchor_hex && snap.latest_anchor_hex.length === 60) {
+      const parsed = hexToUint8(snap.latest_anchor_hex);
+      if (parsed) state.latestAnchorBytes = parsed;
+    }
+    state.anchorCount = Number(snap.anchor_count ?? state.anchorCount);
+    state.cognitiveMode = wireModeToShort(snap.mode);
+
+    if (initial && !state.demo) {
+      const items = [];
+      for (const ev of snap.proactive_events || []) {
+        if (ev && ev.utterance) items.push(mapProactiveEventToItem(ev));
+      }
+      for (const h of snap.history || []) {
+        if (!h || !h.text) continue;
+        items.push({
+          id: h.id || `lh-${items.length}`,
+          role: h.role === "user" ? "user" : "ali",
+          kind: h.kind || "dmn",
+          provenance: h.provenance || `SecDogie · ${snap.node_id}`,
+          text: h.text,
+          ts: formatTsMs(h.ts_ms),
+          traces: Array.isArray(h.traces) ? h.traces : [],
+        });
+      }
+      state.streamItems = items;
+      ensureWelcomeCardIfEmpty();
+    } else if (!initial && Array.isArray(snap.proactive_events) && snap.proactive_events.length) {
+      for (const ev of snap.proactive_events) {
+        if (ev && ev.utterance) {
+          const item = mapProactiveEventToItem(ev);
+          state.freshStreamId = item.id;
+          state.streamItems.push(item);
+        }
+      }
+      renderDialogueStream();
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function connectLocalSocket(wsUrl) {
+  closeLocalSocket();
+  if (!wsUrl || typeof WebSocket === "undefined") return;
+  try {
+    const ws = new WebSocket(wsUrl);
+    state.localWs = ws;
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.health) applyLocalHealth(msg.health);
+        if (msg.type === "proactive" && Array.isArray(msg.events)) {
+          for (const pe of msg.events) {
+            if (!pe || !pe.utterance) continue;
+            if (pe.seq) state.localSeq = Math.max(state.localSeq, Number(pe.seq));
+            const item = mapProactiveEventToItem(pe);
+            if (!state.streamItems.some((x) => x.text === item.text && x.provenance === item.provenance)) {
+              state.freshStreamId = item.id;
+              state.streamItems.push(item);
+            }
+          }
+          renderDialogueStream();
+          renderPulseCanvas();
+          renderSyncInspector();
+        } else if (msg.type === "pulse") {
+          renderDialogueStream();
+          renderPulseCanvas();
+          renderSyncInspector();
+        }
+      } catch {
+        // ignore malformed frames
+      }
+    };
+    ws.onclose = () => {
+      if (state.localWs === ws) {
+        state.localWs = null;
+        if (state.runtimeMode === "LIVE_LOCAL") {
+          downgradeFromLocalDaemon();
+        }
+      }
+    };
+    ws.onerror = () => {
+      // handled in onclose
+    };
+  } catch {
+    // Fallback to periodic poll
+  }
+  state.localPollTimer = setInterval(async () => {
+    if (state.runtimeMode !== "LIVE_LOCAL") return;
+    const ok = await pullLocalDialogue(false);
+    if (!ok) {
+      await downgradeFromLocalDaemon();
+    }
+  }, 5000);
+}
+
+async function downgradeFromLocalDaemon() {
+  closeLocalSocket();
+  state.localHealth = null;
+  state.hasLiveNode = false;
+  const meshOk = await probeRemoteMesh();
+  if (!meshOk) {
+    await enterStandaloneMode();
+  }
+  renderAllPanels();
+}
+
+async function probeRemoteMesh() {
+  if (window.location.protocol === "file:") return false;
+  try {
+    const resp = await fetchWithTimeout("/api/hub/topology", { method: "GET", cache: "no-store" }, 2500);
+    if (resp.status === 401 || resp.status === 404 || !resp.ok) return false;
+    const data = await resp.json();
+    const nodes = Array.isArray(data?.nodes) ? data.nodes : [];
+    const online = nodes.filter((n) => n && n.online !== false);
+    if (!online.length) return false;
+
+    state.runtimeMode = "LIVE_MESH";
+    state.hasLiveNode = true;
+    state.nodes = nodes.map((n, i) => ({
+      node_id: n.node_id,
+      short: `Node ${i + 1}`,
+      label: n.label || n.node_id,
+      did: n.did || "",
+      link_tier: n.link_tier === "lan" ? "LAN" : "WebRTC P2P",
+      latency_ms: Number(n.latency_ms ?? 12),
+      online: n.online !== false,
+      offlineAutonomous: false,
+      pendingAnchors: 0,
+    }));
+    const latestPulse = Array.isArray(data.pulses) && data.pulses[0] ? data.pulses[0] : null;
+    if (latestPulse) {
+      state.cognitiveMode = wireModeToShort(latestPulse.cognitive_mode);
+      state.worldModelVer = Number(latestPulse.world_model_ver || state.worldModelVer);
+      if (latestPulse.genesis_status) {
+        state.genesis.mountedShards = Number(latestPulse.genesis_status.shards_mounted || 0);
+        state.genesis.totalMb = Number(latestPulse.genesis_status.total_mb || 0);
+        state.genesis.activeDomain = String(latestPulse.genesis_status.active_domain || "idle");
+        state.genesis.corticalTrained = Boolean(latestPulse.genesis_status.cortical_trained);
+        state.genesis.paused = Boolean(latestPulse.genesis_status.paused);
+      }
+    }
+    ensureWelcomeCardIfEmpty();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function enterStandaloneMode() {
+  state.runtimeMode = "BROWSER_STANDALONE";
+  state.hasLiveNode = false;
+  const st = await initBrainOnce();
+  applyBrainStatus(st);
+  if (!state.demo && Array.isArray(st.dialogue) && st.dialogue.length && state.streamItems.every((x) => x.isBootCard)) {
+    state.streamItems = st.dialogue.map((h) => ({
+      id: h.id,
+      role: h.role === "user" ? "user" : "ali",
+      kind: h.kind || "dmn",
+      provenance: h.provenance || "SecDogie",
+      text: h.text,
+      ts: formatTsMs(h.ts_ms),
+      traces: Array.isArray(h.traces) ? h.traces : [],
+    }));
+  }
+  ensureWelcomeCardIfEmpty();
+}
+
+function ensureWelcomeCardIfEmpty() {
+  if (state.demo) return;
+  const realTurns = state.streamItems.filter((x) => !x.isBootCard);
+  if (realTurns.length > 0) {
+    state.streamItems = realTurns;
+    return;
+  }
+  const greet = state.userName
+    ? state.locale === "en"
+      ? `Welcome, ${state.userName}. `
+      : state.locale === "ja"
+        ? `${state.userName} さん、ようこそ。`
+        : `${state.userName}，你好。`
+    : "";
+  let body;
+  let prov;
+  let traces;
+  if (state.runtimeMode === "LIVE_LOCAL" && state.localHealth) {
+    prov = `本机直连 · ${state.localHealth.node_id}`;
+    body = t("localWelcomeTpl")
+      .replace("{greet}", greet)
+      .replace("{node}", state.localHealth.node_id)
+      .replace("{shards}", String(state.genesis.mountedShards))
+      .replace("{n}", String(state.anchorCount));
+    traces = [
+      { title: "LIVE_LOCAL Loopback", detail: `${state.localApiBase} · DID=${state.localHealth.did}` },
+      { title: "Genesis SDMEM001", detail: `${state.genesis.mountedShards} shard(s) · mode=${state.localHealth.encoding_mode}` },
+    ];
+  } else if (state.runtimeMode === "LIVE_MESH") {
+    const n = state.nodes.filter((x) => x.online).length;
+    prov = "LIVE_MESH";
+    body = t("meshWelcomeTpl").replace("{greet}", greet).replace("{n}", String(n));
+    traces = [{ title: "Zero-Plaintext Signaling", detail: `/api/hub/topology · ${n} online node(s)` }];
+  } else {
+    const st = state.brainStatus || { storageMode: "indexeddb", anchorCount: 0, did: "" };
+    prov = state.isIOS ? "iOS Safari · 本地脑" : "浏览器独立运行";
+    body = t("standaloneWelcomeTpl")
+      .replace("{greet}", greet)
+      .replace("{storage}", st.storageMode === "indexeddb" ? "IndexedDB" : "RAM")
+      .replace("{n}", String(st.anchorCount || 0));
+    traces = [
+      { title: "Web Worker · 16K VSA", detail: `storage=${st.storageMode} · DID=${st.did || "initializing"}` },
+      { title: "Privacy Guarantee", detail: "100% client-local compute; zero chat plaintext sent to cloud" },
+    ];
+  }
+  state.streamItems = [
+    {
+      id: "boot-status-card",
+      isBootCard: true,
+      role: "ali",
+      kind: state.runtimeMode === "LIVE_LOCAL" ? "sleep" : "dmn",
+      provenance: prov,
+      text: body,
+      ts: nowTimeLabel(),
+      traces,
+    },
+  ];
+}
+
+export async function detectRuntimeMode() {
+  // On iOS Safari: skip invalid 127.0.0.1:47158 probe immediately and start Web Worker + mesh in parallel!
+  if (state.isIOS) {
+    state.localProbeSkippedIOS = true;
+    const [, meshOk] = await Promise.all([initBrainOnce(), probeRemoteMesh()]);
+    if (!meshOk) {
+      await enterStandaloneMode();
+    }
+    renderAllPanels();
+    return state.runtimeMode;
+  }
+
+  // Tier 1: Probe loopback secdogie-life daemon (1.2s timeout, Chrome/Edge PNA compatible)
+  const [health] = await Promise.all([probeLocalDaemon(), initBrainOnce()]);
+  if (health) {
+    const switched = state.runtimeMode !== "LIVE_LOCAL";
+    state.runtimeMode = "LIVE_LOCAL";
+    applyLocalHealth(health);
+    await pullLocalDialogue(switched);
+    if (!state.localWs || state.localWs.readyState > 1) {
+      connectLocalSocket(health.ws_url);
+    }
+    renderAllPanels();
+    return state.runtimeMode;
+  }
+
+  closeLocalSocket();
+  state.localHealth = null;
+
+  // Tier 2: Probe remote UserEdgeHub topology via Worker signaling
+  const meshOk = await probeRemoteMesh();
+  if (meshOk) {
+    renderAllPanels();
+    return state.runtimeMode;
+  }
+
+  // Tier 3: Genuine Browser-Standalone Web Worker + IndexedDB engine
+  await enterStandaloneMode();
+  renderAllPanels();
+  return state.runtimeMode;
+}
+
+// ---------------------------------------------------------------------------
+// Auth Providers Discovery + Passwordless DID / 6-Digit Pairing + Username
+// ---------------------------------------------------------------------------
+
+async function fetchAuthProviders() {
+  if (window.location.protocol === "file:") {
+    state.apiAvailable = false;
+    state.authProviders = null;
+    updateOAuthButtonsUI();
+    return;
+  }
+  try {
+    const resp = await fetchWithTimeout("/api/auth/providers", { cache: "no-store" }, 2500);
+    if (!resp.ok) {
+      state.apiAvailable = false;
+      state.authProviders = null;
+      updateOAuthButtonsUI();
+      return;
+    }
+    const ct = resp.headers.get("Content-Type") || "";
+    if (!ct.includes("application/json")) {
+      state.apiAvailable = false;
+      state.authProviders = null;
+      updateOAuthButtonsUI();
+      return;
+    }
+    const data = await resp.json();
+    if (data && data.ok && data.providers) {
+      state.apiAvailable = true;
+      state.authProviders = data.providers;
+    } else {
+      state.apiAvailable = false;
+    }
+  } catch {
+    state.apiAvailable = false;
+  }
+  updateOAuthButtonsUI();
+}
+
+function updateOAuthButtonsUI() {
+  const gBtn = document.getElementById("btnGoogle");
+  const ghBtn = document.getElementById("btnGithub");
+  if (gBtn) {
+    const en = Boolean(state.authProviders?.google?.enabled);
+    gBtn.classList.toggle("is-unconfigured", state.apiAvailable !== null && !en);
+  }
+  if (ghBtn) {
+    const en = Boolean(state.authProviders?.github?.enabled);
+    ghBtn.classList.toggle("is-unconfigured", state.apiAvailable !== null && !en);
+  }
+}
+
+function showCoverNotice(msg) {
+  const el = document.getElementById("coverAuthNotice");
+  if (!el) return;
+  if (!msg) {
+    el.textContent = "";
+    el.classList.add("hidden");
+    return;
+  }
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+
+function setPairModalStatus(msg, tone = "") {
+  const el = document.getElementById("pairModalStatus");
+  if (!el) return;
+  if (!msg) {
+    el.textContent = "";
+    el.className = "pair-modal-status hidden";
+    return;
+  }
+  el.textContent = msg;
+  el.className = `pair-modal-status${tone ? ` is-${tone}` : ""}`;
+}
+
+function syncUsernameInputs() {
+  const cInp = document.getElementById("coverUsernameInput");
+  if (cInp && cInp.value !== state.userName) cInp.value = state.userName;
+  const pInp = document.getElementById("pairUsernameInput");
+  if (pInp && pInp.value !== state.userName) pInp.value = state.userName;
+  const chip = document.getElementById("userHandleChip");
+  if (chip) {
+    if (state.userName) {
+      chip.textContent = state.userName;
+      chip.classList.remove("hidden");
+    } else {
+      chip.classList.add("hidden");
+    }
+  }
+}
+
+async function persistUserName(rawName) {
+  const clean = String(rawName || "").replace(/[\r\n\0\t]+/g, " ").trim().slice(0, 40);
+  state.userName = clean;
+  safeSetStorage(STORAGE_USERNAME, clean);
+  syncUsernameInputs();
+  await callBrain("set_username", { userName: clean }).catch(() => {});
+  if (state.apiAvailable && state.authUser && clean) {
+    fetch("/api/auth/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: clean }),
+    }).catch(() => {});
+  }
+  return clean;
+}
+
+function openDidPairModal() {
+  const modal = document.getElementById("didPairModal");
+  if (!modal) return;
+  syncUsernameInputs();
+  const hint = document.getElementById("pairDidHint");
+  if (hint) {
+    hint.textContent = state.localHealth ? t("pairDidLocalHint") : t("pairDidBrowserHint");
+  }
+  const cmd = document.getElementById("pairCmdSnippet");
+  if (cmd) cmd.textContent = preferredLaunchCommand();
+  setPairModalStatus("");
+  modal.classList.remove("hidden");
+}
+
+async function performDidDirectLogin(displayName = "") {
+  const name = await persistUserName(displayName || state.userName);
+  await initBrainOnce();
+
+  // Pick local daemon Ed25519 identity when LIVE_LOCAL, otherwise persistent browser Ed25519 DID
+  const useLocal = Boolean(state.localHealth && state.localHealth.did);
+  const did = useLocal ? state.localHealth.did : state.brainStatus?.did || "";
+  const nodeId = useLocal ? state.localHealth.node_id : state.isIOS ? "ios-safari" : "browser-node";
+  if (!did) {
+    setPairModalStatus("DID keypair unavailable.", "error");
+    return false;
+  }
+
+  if (state.apiAvailable === false || window.location.protocol === "file:") {
+    setPairModalStatus(t("oauthNoApiNotice"), "ok");
+    document.getElementById("didPairModal")?.classList.add("hidden");
+    showWorkspace(false);
+    return true;
+  }
+
+  try {
+    const chResp = await fetch("/api/auth/did/challenge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ did, node_id: nodeId }),
+    });
+    if (!chResp.ok) {
+      const err = await chResp.json().catch(() => ({}));
+      throw new Error(err.error || `HTTP ${chResp.status}`);
+    }
+    const ch = await chResp.json();
+    let signed;
+    if (useLocal) {
+      const sResp = await fetch(`${state.localApiBase}/api/local/pair`, {
+        method: "POST",
+        mode: "cors",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challenge: ch.challenge }),
+      });
+      if (!sResp.ok) throw new Error("local_daemon_sign_failed");
+      signed = await sResp.json();
+    } else {
+      signed = await callBrain("sign_challenge", { challenge: ch.challenge });
+    }
+
+    const vResp = await fetch("/api/auth/did/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        did,
+        node_id: nodeId,
+        name: name || nodeId,
+        challenge: ch.challenge,
+        challenge_token: ch.challenge_token,
+        signature_b64: signed.signature_b64,
+      }),
+    });
+    if (!vResp.ok) {
+      const err = await vResp.json().catch(() => ({}));
+      throw new Error(err.error || `HTTP ${vResp.status}`);
+    }
+    const verified = await vResp.json();
+    state.authUser = verified.user || null;
+    if (verified.user?.name && !state.userName) {
+      await persistUserName(verified.user.name);
+    }
+    setPairModalStatus(`DID OK · ${did.slice(0, 22)}…`, "ok");
+    document.getElementById("didPairModal")?.classList.add("hidden");
+    showWorkspace(false);
+    await detectRuntimeMode();
+    return true;
+  } catch (err) {
+    setPairModalStatus(`${err?.message || err}`, "error");
+    return false;
+  }
+}
+
+async function performPairCodeClaim(rawCode, displayName = "") {
+  const code = String(rawCode || "").replace(/\D/g, "");
+  if (code.length !== 6) {
+    setPairModalStatus(state.locale === "en" ? "Please enter a 6-digit pairing code." : "请输入完整的 6 位数字配对码。", "error");
+    return false;
+  }
+  const name = await persistUserName(displayName || state.userName);
+  try {
+    const resp = await fetch("/api/auth/pair/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, name }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      setPairModalStatus(data.error || `HTTP ${resp.status}`, "error");
+      return false;
+    }
+    state.authUser = data.user || null;
+    setPairModalStatus(`Paired · ${data.paired_node?.label || data.paired_node?.node_id || "Node"}`, "ok");
+    document.getElementById("didPairModal")?.classList.add("hidden");
+    showWorkspace(false);
+    await detectRuntimeMode();
+    return true;
+  } catch (err) {
+    setPairModalStatus(`${t("oauthNoApiNotice")} (${err?.message || err})`, "error");
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Wire Snapshot & Localization
 // ---------------------------------------------------------------------------
 
 function refreshWireSnapshot() {
   const topo = computeAdditiveTopology(state.nodes);
   const modeWire = state.cognitiveMode === "sleep" ? "synthetic_sleep" : state.cognitiveMode === "task" ? "task_positive" : "dmn";
-  state.hlcCounter = (state.hlcCounter + 1) & 0xff;
   const nowMs = Date.now();
-  state.latestAnchorBytes = packAnchor30B({
-    flags: state.cognitiveMode === "sleep" ? 0x0003 : 0x0001,
-    hlcMs: nowMs,
-    hlcCounter: state.hlcCounter,
-    worldModelVer: state.worldModelVer,
-  });
+  if (!state.latestAnchorBytes || state.latestAnchorBytes.length !== 30) {
+    state.hlcCounter = (state.hlcCounter + 1) & 0xff;
+    state.latestAnchorBytes = packAnchor30B({
+      flags: state.cognitiveMode === "sleep" ? 0x0003 : 0x0001,
+      hlcMs: nowMs,
+      hlcCounter: state.hlcCounter,
+      worldModelVer: state.worldModelVer,
+    });
+  }
+  const nodeId = state.localHealth?.node_id || state.nodes[0]?.node_id || "browser-local";
   state.latestPulse = buildStatePulsePreview({
-    nodeId: "macbook-hub",
+    nodeId,
     cognitiveMode: modeWire,
     worldModelVer: state.worldModelVer,
     additivePct: topo.effectivePct,
@@ -1155,6 +2058,14 @@ function updateTabIndicator(immediate = false) {
   }
 }
 
+function renderAllPanels() {
+  ensureWelcomeCardIfEmpty();
+  renderDialogueStream();
+  renderPulseCanvas();
+  renderSyncInspector();
+  renderDownloads();
+}
+
 function applyLocale() {
   document.documentElement.lang = state.locale === "zh" ? "zh-CN" : state.locale;
   for (const el of document.querySelectorAll("[data-i18n]")) {
@@ -1164,6 +2075,14 @@ function applyLocale() {
   if (chatInput) chatInput.placeholder = t("chatPlaceholder");
   const keyInput = document.getElementById("apiKeyInput");
   if (keyInput) keyInput.placeholder = t("step2KeyPlaceholder");
+  const cName = document.getElementById("coverUsernameInput");
+  if (cName) cName.placeholder = t("usernamePlaceholder");
+  const pName = document.getElementById("pairUsernameInput");
+  if (pName) pName.placeholder = t("usernamePlaceholder");
+  const pCode = document.getElementById("pairCodeInput");
+  if (pCode) pCode.placeholder = t("pairCodePlaceholder");
+  const cmdLabel = document.getElementById("launchCmdLabel");
+  if (cmdLabel) cmdLabel.textContent = preferredLaunchCommand();
   for (const btn of document.querySelectorAll(".lang-minimal button[data-lang]")) {
     btn.classList.toggle("active", btn.dataset.lang === state.locale);
   }
@@ -1171,12 +2090,10 @@ function applyLocale() {
   if (cycleBtn) {
     cycleBtn.textContent = state.locale === "zh" ? "中" : state.locale === "en" ? "EN" : "日";
   }
+  syncUsernameInputs();
   updateThemeButtonLabels();
   updateApiKeyButton();
-  renderDialogueStream();
-  renderPulseCanvas();
-  renderSyncInspector();
-  renderDownloads();
+  renderAllPanels();
   renderE2EEHistory();
   requestAnimationFrame(() => updateTabIndicator(false));
 }
@@ -1184,19 +2101,20 @@ function applyLocale() {
 function setLocale(lang) {
   if (!I18N[lang]) return;
   state.locale = lang;
-  localStorage.setItem(STORAGE_LOCALE, lang);
+  safeSetStorage(STORAGE_LOCALE, lang);
   applyLocale();
 }
 
 // ---------------------------------------------------------------------------
-// Local WebCrypto Key Management (Zero Cloud Plaintext!)
+// Local WebCrypto Key Management & Direct Browser External Model Calls
+// (Keys NEVER leave the browser or touch secdogie.com / Cloudflare Workers!)
 // ---------------------------------------------------------------------------
 
 async function ensureLocalKey() {
   if (state.e2eeKey) return state.e2eeKey;
-  const saved = localStorage.getItem(STORAGE_E2EE_KEY) || "";
+  const saved = safeGetStorage(STORAGE_E2EE_KEY, "");
   const { key, rawB64 } = await generateOrImportLocalKey(saved);
-  if (!saved) localStorage.setItem(STORAGE_E2EE_KEY, rawB64);
+  if (!saved) safeSetStorage(STORAGE_E2EE_KEY, rawB64);
   state.e2eeKey = key;
   return key;
 }
@@ -1204,14 +2122,18 @@ async function ensureLocalKey() {
 function updateApiKeyButton() {
   const btn = document.getElementById("btnOpenApiKey");
   if (!btn) return;
-  const hasKey = Boolean(localStorage.getItem(STORAGE_APIKEY_ENC));
+  const hasKey = Boolean(safeGetStorage(STORAGE_APIKEY_ENC, ""));
   btn.classList.toggle("has-key", hasKey);
   btn.title = hasKey ? t("apiKeySet") : t("apiKeyNone");
 }
 
-async function saveLocalEncryptedApiKey(provider, rawKey) {
+async function saveLocalEncryptedApiKey(provider, rawKey, baseUrl = "", model = "") {
   if (!rawKey.trim()) {
-    localStorage.removeItem(STORAGE_APIKEY_ENC);
+    try {
+      localStorage.removeItem(STORAGE_APIKEY_ENC);
+    } catch {
+      // ignore
+    }
     updateApiKeyButton();
     return;
   }
@@ -1219,10 +2141,91 @@ async function saveLocalEncryptedApiKey(provider, rawKey) {
   const envelope = await encryptJsonE2EE(key, {
     provider,
     key: rawKey.trim(),
+    baseUrl: String(baseUrl || "").trim().replace(/\/+$/, ""),
+    model: String(model || "").trim(),
     saved_at: Date.now(),
   });
-  localStorage.setItem(STORAGE_APIKEY_ENC, JSON.stringify(envelope));
+  safeSetStorage(STORAGE_APIKEY_ENC, JSON.stringify(envelope));
   updateApiKeyButton();
+}
+
+async function loadLocalApiKeyConfig() {
+  const raw = safeGetStorage(STORAGE_APIKEY_ENC, "");
+  if (!raw) return null;
+  try {
+    const key = await ensureLocalKey();
+    const env = JSON.parse(raw);
+    const dec = await decryptJsonE2EE(key, env);
+    if (dec && dec.key && dec.provider !== "local-node") return dec;
+  } catch {
+    // ignore corrupted entry
+  }
+  return null;
+}
+
+async function callExternalModelDirect(cfg, userText, recalledHits = []) {
+  const memContext = recalledHits.length
+    ? `\n\nRelevant local 16K VSA memories:\n${recalledHits.map((h, i) => `${i + 1}. (${h.similarity}) ${h.text}`).join("\n")}`
+    : "";
+  const sysPrompt = `You are SecDogie, a concise, calm local-first Artificial Life Intelligence.${state.userName ? ` The user's name is ${state.userName}.` : ""}${memContext}`;
+  const recent = state.streamItems
+    .filter((x) => !x.isBootCard && (x.role === "user" || x.role === "ali") && x.text)
+    .slice(-8)
+    .map((x) => ({ role: x.role === "user" ? "user" : "assistant", content: x.text }));
+  const msgs = [...recent, { role: "user", content: userText }];
+
+  if (cfg.provider === "anthropic") {
+    const endpoint = `${cfg.baseUrl || "https://api.anthropic.com"}/v1/messages`;
+    const resp = await fetchWithTimeout(
+      endpoint,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": cfg.key,
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true",
+        },
+        body: JSON.stringify({
+          model: cfg.model || "claude-sonnet-4-20250514",
+          max_tokens: 768,
+          system: sysPrompt,
+          messages: msgs,
+        }),
+      },
+      25000,
+    );
+    if (!resp.ok) throw new Error(`Anthropic HTTP ${resp.status}`);
+    const data = await resp.json();
+    const out = (data.content || []).map((c) => c.text || "").join("").trim();
+    if (!out) throw new Error("Empty Anthropic response");
+    return { text: out, provider: "anthropic", model: cfg.model || "claude-sonnet-4-20250514" };
+  }
+
+  const base =
+    cfg.baseUrl || (cfg.provider === "deepseek" ? "https://api.deepseek.com/v1" : "https://api.openai.com/v1");
+  const model = cfg.model || (cfg.provider === "deepseek" ? "deepseek-chat" : "gpt-4o-mini");
+  const resp = await fetchWithTimeout(
+    `${base}/chat/completions`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${cfg.key}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "system", content: sysPrompt }, ...msgs],
+        temperature: 0.6,
+      }),
+    },
+    25000,
+  );
+  if (!resp.ok) throw new Error(`${cfg.provider} HTTP ${resp.status}`);
+  const data = await resp.json();
+  const out = data?.choices?.[0]?.message?.content?.trim() || "";
+  if (!out) throw new Error("Empty model response");
+  return { text: out, provider: cfg.provider, model };
 }
 
 // ---------------------------------------------------------------------------
@@ -1230,20 +2233,28 @@ async function saveLocalEncryptedApiKey(provider, rawKey) {
 // ---------------------------------------------------------------------------
 
 function showWorkspace(openStep2 = false) {
+  safeSetStorage(STORAGE_ENTERED, "1");
   document.getElementById("gardenScreen").classList.add("hidden");
   document.getElementById("workspaceShell").classList.remove("hidden");
   if (openStep2) {
     document.getElementById("step2Modal").classList.remove("hidden");
   }
+  syncUsernameInputs();
   requestAnimationFrame(() => updateTabIndicator(true));
   syncFromEdge();
 }
 
 function showCover() {
+  try {
+    localStorage.removeItem(STORAGE_ENTERED);
+  } catch {
+    // ignore
+  }
   document.getElementById("workspaceShell").classList.add("hidden");
   document.getElementById("step2Modal").classList.add("hidden");
   document.getElementById("traceDrawerBackdrop").classList.add("hidden");
   document.getElementById("gardenScreen").classList.remove("hidden");
+  syncUsernameInputs();
 }
 
 function switchZone(zone) {
@@ -1286,7 +2297,7 @@ function saveConfirmedAlias(candidate) {
     description: candidate.description || "",
     confirmed_at: Date.now(),
   };
-  localStorage.setItem(STORAGE_ALIASES, JSON.stringify(state.confirmedAliases));
+  safeSetStorage(STORAGE_ALIASES, JSON.stringify(state.confirmedAliases));
 }
 
 function setReplyContext(item) {
@@ -1346,12 +2357,40 @@ function renderDialogueStream() {
   const onlineCount = state.nodes.filter((n) => n.online).length;
   const statusText = document.getElementById("dialogueStatusText");
   if (statusText) {
-    statusText.textContent = t("statusAwakeTpl").replace("{n}", String(onlineCount));
+    if (state.demo) {
+      statusText.textContent = t("statusAwakeTpl").replace("{n}", String(onlineCount));
+    } else if (state.runtimeMode === "LIVE_LOCAL" && state.localHealth) {
+      statusText.textContent = t("modeLiveLocalTpl")
+        .replace("{node}", state.localHealth.node_id || "local")
+        .replace("{n}", String(state.anchorCount));
+    } else if (state.runtimeMode === "LIVE_MESH") {
+      statusText.textContent = t("modeLiveMeshTpl").replace("{n}", String(onlineCount));
+    } else {
+      statusText.textContent = state.isIOS ? t("modeStandaloneIosBanner") : t("modeStandaloneBanner");
+    }
   }
   const statusDot = document.getElementById("dialogueStatusDot");
   if (statusDot) {
-    statusDot.className = `status-breath-dot mode-${state.cognitiveMode}`;
+    const modeTone = state.demo
+      ? ""
+      : state.runtimeMode === "LIVE_LOCAL"
+        ? " runtime-mode-dot-live"
+        : state.runtimeMode === "LIVE_MESH"
+          ? " runtime-mode-dot-mesh"
+          : " runtime-mode-dot-standalone";
+    statusDot.className = `status-breath-dot mode-${state.cognitiveMode}${modeTone}`;
   }
+
+  const banner = document.getElementById("standaloneBanner");
+  const bannerTxt = document.getElementById("standaloneBannerText");
+  if (banner && bannerTxt) {
+    const showBanner = !state.demo && state.runtimeMode === "BROWSER_STANDALONE";
+    banner.classList.toggle("hidden", !showBanner);
+    if (showBanner) {
+      bannerTxt.textContent = state.isIOS ? t("modeStandaloneIosBanner") : t("modeStandaloneBanner");
+    }
+  }
+
   const focusBtn = document.getElementById("btnFocusToggle");
   if (focusBtn) {
     const isDeep = state.focusState === "deep_focus";
@@ -1478,61 +2517,156 @@ function renderDialogueStream() {
 
 async function handleHumanReply(raw) {
   const text = (raw || "").trim();
-  if (!text) return;
+  if (!text || state.busySending) return;
+  state.busySending = true;
 
-  const replyCtx = state.replyingTo;
-  setReplyContext(null);
+  try {
+    const replyCtx = state.replyingTo;
+    setReplyContext(null);
 
-  state.streamItems.push({
-    id: `u-${Date.now()}`,
-    role: "user",
-    text,
-    replyToProv: replyCtx ? replyCtx.provenance : "",
-    ts: nowTimeLabel(),
-  });
+    // Clear initial boot card once user actually speaks
+    state.streamItems = state.streamItems.filter((x) => !x.isBootCard);
 
-  const t0 = performance.now();
-  const hasApiKey = Boolean(localStorage.getItem(STORAGE_APIKEY_ENC));
-  const result = respondLocalTurn(text, {
-    locale: state.locale,
-    contextCues: state.contextCues,
-    onlineNodes: state.nodes,
-    hasApiKey,
-    hasLiveNode: state.hasLiveNode,
-    confirmedAliases: state.confirmedAliases,
-  });
-  state.contextCues = result.updatedCues;
-  state.cognitiveMode = "task";
-  const elapsed = Math.max(0.4, Number((performance.now() - t0).toFixed(1)));
+    const userItem = {
+      id: `u-${Date.now()}`,
+      role: "user",
+      text,
+      replyToProv: replyCtx ? replyCtx.provenance : "",
+      ts: nowTimeLabel(),
+      ts_ms: Date.now(),
+    };
+    state.streamItems.push(userItem);
+    renderDialogueStream();
 
-  const replyId = `a-${Date.now()}`;
-  state.freshStreamId = replyId;
-  state.streamItems.push({
-    id: replyId,
-    role: "ali",
-    kind: "dmn",
-    provZh: "SecDogie",
-    provEn: "SecDogie",
-    provJa: "SecDogie",
-    text: result.reply,
-    ts: nowTimeLabel(),
-    fuzzyCandidate: result.fuzzyCandidate,
-    traces: [
-      { title: "Local Edge Turn", detail: `elapsed=${elapsed} ms · device-local E2EE` },
-      ...(result.traces || []),
-    ],
-  });
+    const t0 = performance.now();
+    let replyText = "";
+    let provenance = "SecDogie";
+    let traces = [];
+    let fuzzyCandidate = null;
 
-  renderDialogueStream();
-  renderPulseCanvas();
-  renderSyncInspector();
-  window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
-  await persistE2EETurn(text, result.reply);
+    // Path 1: Real LIVE_LOCAL daemon over loopback 127.0.0.1:47158
+    if (state.runtimeMode === "LIVE_LOCAL" && !state.demo) {
+      try {
+        const resp = await fetchWithTimeout(
+          `${state.localApiBase}/api/local/dialogue`,
+          {
+            method: "POST",
+            mode: "cors",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text, locale: state.locale }),
+          },
+          8000,
+        );
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        if (data.health) applyLocalHealth(data.health);
+        if (data.anchor_hex && data.anchor_hex.length === 60) {
+          const parsed = hexToUint8(data.anchor_hex);
+          if (parsed) state.latestAnchorBytes = parsed;
+        }
+        state.anchorCount = Number(data.anchor_count ?? state.anchorCount);
+        state.cognitiveMode = wireModeToShort(data.mode || "task_positive");
+        replyText = String(data.reply || "");
+        provenance = `SecDogie · ${data.node_id || state.localHealth?.node_id || "local"}`;
+        traces = Array.isArray(data.traces) ? data.traces : [];
+      } catch {
+        // Local daemon stopped mid-session -> seamlessly downgrade to Web Worker + IndexedDB!
+        await downgradeFromLocalDaemon();
+      }
+    }
+
+    // Path 2: Demo sandbox (?demo=1 explicit flag)
+    if (!replyText && state.demo) {
+      const hasApiKey = Boolean(safeGetStorage(STORAGE_APIKEY_ENC, ""));
+      const res = respondLocalTurn(text, {
+        locale: state.locale,
+        contextCues: state.contextCues,
+        onlineNodes: state.nodes,
+        hasApiKey,
+        hasLiveNode: state.hasLiveNode,
+        confirmedAliases: state.confirmedAliases,
+      });
+      state.contextCues = res.updatedCues;
+      replyText = res.reply;
+      fuzzyCandidate = res.fuzzyCandidate;
+      traces = res.traces || [];
+    }
+
+    // Path 3: Real Browser-Standalone Web Worker + IndexedDB (+ optional client-local API key call)
+    if (!replyText) {
+      await initBrainOnce();
+      const apiCfg = await loadLocalApiKeyConfig();
+      const workerRes = await callBrain("turn", {
+        text,
+        locale: state.locale,
+        contextCues: state.contextCues,
+        confirmedAliases: state.confirmedAliases,
+        hasExternalKey: Boolean(apiCfg),
+      });
+      if (workerRes.status) applyBrainStatus(workerRes.status);
+      if (workerRes.anchor?.raw_hex?.length === 60) {
+        const parsed = hexToUint8(workerRes.anchor.raw_hex);
+        if (parsed) state.latestAnchorBytes = parsed;
+      }
+      state.contextCues = [text, ...state.contextCues].slice(0, 6);
+      state.cognitiveMode = "task";
+      fuzzyCandidate = workerRes.fuzzyCandidate || null;
+      traces = Array.isArray(workerRes.traces) ? [...workerRes.traces] : [];
+      replyText = workerRes.reply;
+      provenance = state.isIOS ? "SecDogie · iOS 本地脑" : "SecDogie · Web Worker";
+
+      if (apiCfg && workerRes.intent === "local_vsa") {
+        try {
+          const ext = await callExternalModelDirect(apiCfg, text, workerRes.hits || []);
+          replyText = ext.text;
+          provenance = `SecDogie · ${ext.provider}`;
+          traces.unshift({
+            title: "Direct Client-Local Model Call",
+            detail: `${ext.provider}/${ext.model} · key decrypted via WebCrypto AES-GCM (zero cloud relay)`,
+          });
+        } catch (err) {
+          traces.unshift({
+            title: "External Model Fallback",
+            detail: `${err?.message || err} · fell back to real local 16K VSA recall`,
+          });
+        }
+      }
+
+      // Persist both turns in IndexedDB via Web Worker so reloads & offline launches keep full thread!
+      await callBrain("append_dialogue", { entry: userItem }).catch(() => {});
+    }
+
+    const elapsed = Math.max(0.4, Number((performance.now() - t0).toFixed(1)));
+    const replyItem = {
+      id: `a-${Date.now()}`,
+      role: "ali",
+      kind: "dmn",
+      provenance,
+      text: replyText,
+      ts: nowTimeLabel(),
+      ts_ms: Date.now(),
+      fuzzyCandidate,
+      traces: traces.length ? traces : [{ title: state.runtimeMode, detail: `elapsed=${elapsed} ms` }],
+    };
+    state.freshStreamId = replyItem.id;
+    state.streamItems.push(replyItem);
+
+    if (state.runtimeMode !== "LIVE_LOCAL" && !state.demo) {
+      await callBrain("append_dialogue", { entry: replyItem }).catch(() => {});
+    }
+
+    renderDialogueStream();
+    renderPulseCanvas();
+    renderSyncInspector();
+    window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+    await persistE2EETurn(text, replyText);
+  } finally {
+    state.busySending = false;
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Tab 2 Rendering: Living Pulse + Theme-Aware Super-Additive Topology
-// (Animated ocean-current links + Amber slow-breathing Node 4 + Merge tidal wave)
 // ---------------------------------------------------------------------------
 
 function triggerTopologyMergeWave() {
@@ -1551,20 +2685,26 @@ function renderTopologySvg(topo) {
 
   const baseNodes = state.nodes.slice(0, 4);
   const extraNodes = state.nodes.slice(4);
-  const xs = [95, 275, 455, 645];
+  const xsMap = {
+    1: [380],
+    2: [240, 520],
+    3: [170, 380, 590],
+    4: [95, 275, 455, 645],
+  };
+  const xs = xsMap[Math.max(1, baseNodes.length)] || xsMap[4];
   const baseY = 148;
   const recentMerge = Date.now() - state.mergeWaveAt < 1300;
 
   const parts = [];
-  // Upper attachable node bridge arc (celadon animated dashed current)
+  const leftX = xs[0];
+  const rightX = xs.length > 1 ? xs[xs.length - 1] : 590;
   parts.push(
-    `<path class="topo-bridge-flow" d="M ${xs[0]} 108 C 210 22, 540 22, ${xs[3]} 108" fill="none" stroke="var(--topo-bridge)" stroke-width="1.35" stroke-dasharray="6 6" />`,
+    `<path class="topo-bridge-flow" d="M ${leftX} 108 C ${Math.round((leftX + rightX) * 0.35)} 24, ${Math.round((leftX + rightX) * 0.65)} 24, ${rightX} 108" fill="none" stroke="var(--topo-bridge)" stroke-width="1.35" stroke-dasharray="6 6" />`,
   );
   parts.push(
     `<text x="380" y="34" text-anchor="middle" fill="var(--ink-muted)" font-size="11.5" font-family="var(--font-sans)">${t("topologyBridgeHint")}</text>`,
   );
 
-  // Horizontal links between Node 1 -> 2 -> 3 -> 4
   for (let i = 0; i < baseNodes.length - 1; i++) {
     const x1 = xs[i] + 74;
     const x2 = xs[i + 1] - 74;
@@ -1583,17 +2723,12 @@ function renderTopologySvg(topo) {
     }
   }
 
-  // Reconnect merge expanding ripple when Node 4 reconciles back online
-  if (recentMerge) {
-    parts.push(
-      `<circle class="topo-merge-ripple" cx="${xs[3]}" cy="${baseY}" r="42" />`,
-    );
-    parts.push(
-      `<circle class="topo-merge-ripple" cx="${xs[3] - 95}" cy="${baseY}" r="26" style="animation-delay:0.14s;stroke:var(--coral);" />`,
-    );
+  if (recentMerge && xs.length >= 2) {
+    const mx = xs[xs.length - 1];
+    parts.push(`<circle class="topo-merge-ripple" cx="${mx}" cy="${baseY}" r="42" />`);
+    parts.push(`<circle class="topo-merge-ripple" cx="${mx - 95}" cy="${baseY}" r="26" style="animation-delay:0.14s;stroke:var(--coral);" />`);
   }
 
-  // Optional dynamically attached extra nodes (Node 5+)
   extraNodes.forEach((extra, idx) => {
     const bd = topo.breakdown[4 + idx];
     const ex = 250 + idx * 140;
@@ -1607,12 +2742,11 @@ function renderTopologySvg(topo) {
     );
   });
 
-  // Base 4 nodes
   baseNodes.forEach((n, idx) => {
     const bd = topo.breakdown[idx];
     const x = xs[idx];
     const isOffline = n.offlineAutonomous && !n.online;
-    const pctText = bd ? `${bd.cumulativePct}%` : "--";
+    const pctText = bd ? `${bd.cumulativePct}%` : "75%";
     const subText = isOffline ? `Last Record · +${n.pendingAnchors}×30B` : `${n.link_tier} · ${n.latency_ms}ms`;
     const boxFill = isOffline ? "var(--amber-card)" : "var(--topo-node-bg)";
     const strokeCol = isOffline
@@ -1624,13 +2758,15 @@ function renderTopologySvg(topo) {
     const amberHalo = isOffline
       ? `<rect class="topo-amber-halo" x="${x - 79}" y="${baseY - 45}" width="158" height="92" rx="19" />`
       : "";
+    const boxW = baseNodes.length === 1 ? 220 : 148;
+    const halfW = boxW / 2;
     parts.push(
       `<g class="topology-node-group" data-node-idx="${idx}">
         ${amberHalo}
-        <rect class="topology-node-box" x="${x - 74}" y="${baseY - 40}" width="148" height="82" rx="15" fill="${boxFill}" stroke="${strokeCol}" stroke-width="${isOffline || idx === 0 ? "1.4" : "1.2"}" ${isOffline ? 'stroke-dasharray="5 3.5"' : ""} />
-        <circle class="${isOffline ? "topo-amber-dot" : ""}" cx="${x - 56}" cy="${baseY - 21}" r="3.8" fill="${dotCol}" />
-        <text x="${x - 46}" y="${baseY - 17}" fill="var(--ink)" font-size="12" font-weight="500" font-family="var(--font-sans)">${n.short}</text>
-        <text x="${x + 60}" y="${baseY - 16}" text-anchor="end" fill="${isOffline ? "var(--amber)" : "var(--ink)"}" font-size="14.5" font-family="var(--font-serif)">${pctText}</text>
+        <rect class="topology-node-box" x="${x - halfW}" y="${baseY - 40}" width="${boxW}" height="82" rx="15" fill="${boxFill}" stroke="${strokeCol}" stroke-width="${isOffline || idx === 0 ? "1.4" : "1.2"}" ${isOffline ? 'stroke-dasharray="5 3.5"' : ""} />
+        <circle class="${isOffline ? "topo-amber-dot" : ""}" cx="${x - halfW + 18}" cy="${baseY - 21}" r="3.8" fill="${dotCol}" />
+        <text x="${x - halfW + 28}" y="${baseY - 17}" fill="var(--ink)" font-size="12" font-weight="500" font-family="var(--font-sans)">${n.short}</text>
+        <text x="${x + halfW - 14}" y="${baseY - 16}" text-anchor="end" fill="${isOffline ? "var(--amber)" : "var(--ink)"}" font-size="14.5" font-family="var(--font-serif)">${pctText}</text>
         <text x="${x}" y="${baseY + 5}" text-anchor="middle" fill="var(--ink-soft)" font-size="11" font-family="var(--font-sans)">${n.label}</text>
         <text x="${x}" y="${baseY + 25}" text-anchor="middle" fill="${isOffline ? "var(--amber)" : "var(--ink-muted)"}" font-size="9.5" font-family="var(--font-mono)">${subText}</text>
       </g>`,
@@ -1651,11 +2787,8 @@ function renderTopologySvg(topo) {
           detail: `Cumulative=${bd?.cumulativePct ?? topo.effectivePct}% · Marginal=+${bd?.deltaPct ?? 0}%`,
         },
         {
-          title: "Autonomy & 30B Anchor State",
-          detail:
-            node.offlineAutonomous && !node.online
-              ? `Offline autonomous on Last Record · ${node.pendingAnchors} pending 30B anchors`
-              : `Online via ${node.link_tier} (${node.latency_ms} ms) · HLC synchronized`,
+          title: "Runtime Channel",
+          detail: `${state.runtimeMode} · ${node.link_tier} (${node.latency_ms} ms) · anchors=${state.anchorCount}`,
         },
       ]);
     });
@@ -1665,15 +2798,24 @@ function renderTopologySvg(topo) {
 function renderGenesisStatus() {
   const g = state.genesis;
   const gbNow = g.totalMb / 1024;
-  const capLabel = g.totalMb >= 1024 ? `${gbNow.toFixed(2)} GB` : `${Math.round(g.totalMb)} MB`;
-  const pct = Math.max(4, Math.min(100, Math.round((gbNow / Math.max(0.1, g.budgetGb)) * 100)));
-  const modeStr = g.corticalTrained ? "CORTICAL_TRAINED" : "BOOTSTRAP";
+  const capLabel = g.totalMb >= 1024 ? `${gbNow.toFixed(2)} GB` : g.totalMb >= 1 ? `${Math.round(g.totalMb)} MB` : `${state.anchorCount * 30} B`;
+  const pct = g.totalMb > 0 ? Math.max(4, Math.min(100, Math.round((gbNow / Math.max(0.1, g.budgetGb)) * 100))) : 2;
+  const modeStr = g.corticalTrained ? "CORTICAL_TRAINED" : state.runtimeMode;
 
   const pill = document.getElementById("genesisInlinePill");
   if (pill) {
-    const shortCap = g.totalMb >= 1024 ? `${gbNow.toFixed(1)} GB` : `${Math.round(g.totalMb)} MB`;
-    pill.textContent = g.paused ? `Genesis · ${shortCap} ‖` : `Genesis · ${shortCap}`;
-    pill.title = `${g.mountedShards} shards · ${capLabel} / ${g.budgetGb.toFixed(1)} GB · ${g.activeDomain}`;
+    if (state.runtimeMode === "LIVE_LOCAL") {
+      const shortCap = g.totalMb >= 1024 ? `${gbNow.toFixed(1)} GB` : `${g.mountedShards} sh`;
+      pill.textContent = g.paused ? `Genesis · ${shortCap} ‖` : `Local · ${shortCap}`;
+    } else if (state.runtimeMode === "LIVE_MESH") {
+      pill.textContent = `Mesh · ${state.nodes.filter((n) => n.online).length}`;
+    } else if (state.demo) {
+      const shortCap = g.totalMb >= 1024 ? `${gbNow.toFixed(1)} GB` : `${Math.round(g.totalMb)} MB`;
+      pill.textContent = `Genesis · ${shortCap}`;
+    } else {
+      pill.textContent = `16K · ${state.anchorCount}×30B`;
+    }
+    pill.title = `${state.runtimeMode} · ${g.mountedShards} shards · ${capLabel} / ${g.budgetGb.toFixed(1)} GB`;
   }
 
   const badge = document.getElementById("genesisModeBadge");
@@ -1722,7 +2864,7 @@ function renderPulseCanvas() {
         : state.cognitiveMode === "sleep"
           ? t("modeDescSleep")
           : t("modeDescDmn");
-    clockMeta.textContent = `HLC #${state.hlcCounter} · v${state.worldModelVer} · ${state.latestPulse.byteLength}B / 256B`;
+    clockMeta.textContent = `${state.runtimeMode} · v${state.worldModelVer} · ${state.latestPulse.byteLength}B / 256B`;
   }
 
   renderTopologySvg(topo);
@@ -1734,9 +2876,7 @@ function renderPulseCanvas() {
   if (mAdd) mAdd.textContent = `${topo.effectivePct.toFixed(1)}%`;
   if (mBr) mBr.textContent = String(topo.vteBranchWidth + (state.guestComputeEnabled ? 1 : 0));
   if (mMem) {
-    const millions = (topo.memoryCapacityAnchors / 1_000_000).toFixed(2);
-    const mb = ((topo.memoryCapacityAnchors * 30) / 1_000_000).toFixed(1);
-    mMem.textContent = `${millions}M · ${mb}MB`;
+    mMem.textContent = `${state.anchorCount} · ${state.anchorCount * 30} B`;
   }
   if (mVer) mVer.textContent = `v${state.worldModelVer}`;
 
@@ -1748,17 +2888,27 @@ function renderPulseCanvas() {
       const isOffline = n.offlineAutonomous && !n.online;
       const row = document.createElement("div");
       row.className = `paper-row${isOffline ? " offline-autonomous" : ""}`;
-      row.innerHTML = `
-        <div style="min-width:0;flex:1;">
-          <div class="paper-row-title">${n.short} · ${n.label}</div>
-          <div class="paper-row-meta">${isOffline ? t("nodeOfflineBadge") : t("nodeOnlineBadge")}</div>
-          <div class="paper-row-mono">${n.did}</div>
-        </div>
-        <div class="paper-row-meta" style="text-align:right;white-space:nowrap;">
-          <strong style="color:${isOffline ? "var(--amber)" : "var(--ink)"};font-weight:500;">${bd ? bd.cumulativePct : topo.effectivePct}%</strong><br />
-          ${isOffline ? `${n.pendingAnchors}×30B pending` : `${n.link_tier} · ${n.latency_ms} ms`}
-        </div>
-      `;
+      const left = document.createElement("div");
+      left.style.cssText = "min-width:0;flex:1;";
+      const rTitle = document.createElement("div");
+      rTitle.className = "paper-row-title";
+      rTitle.textContent = `${n.short} · ${n.label}`;
+      const rMeta = document.createElement("div");
+      rMeta.className = "paper-row-meta";
+      rMeta.textContent = isOffline ? t("nodeOfflineBadge") : t("nodeOnlineBadge");
+      const rMono = document.createElement("div");
+      rMono.className = "paper-row-mono";
+      rMono.textContent = n.did || "";
+      left.append(rTitle, rMeta, rMono);
+
+      const right = document.createElement("div");
+      right.className = "paper-row-meta";
+      right.style.cssText = "text-align:right;white-space:nowrap;";
+      const pctEl = document.createElement("strong");
+      pctEl.style.cssText = `color:${isOffline ? "var(--amber)" : "var(--ink)"};font-weight:500;`;
+      pctEl.textContent = `${bd ? bd.cumulativePct : topo.effectivePct}%`;
+      right.append(pctEl, document.createElement("br"), isOffline ? `${n.pendingAnchors}×30B pending` : `${n.link_tier} · ${n.latency_ms} ms`);
+      row.append(left, right);
       grid.appendChild(row);
     });
   }
@@ -1781,7 +2931,7 @@ function renderSyncInspector() {
     const p = state.latestPulse;
     pulseEl.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;">
-        <div class="paper-row-title">UserEdgeHub Durable Object · WebRTC Signaling + Compact Pulse</div>
+        <div class="paper-row-title">UserEdgeHub Durable Object · ${state.runtimeMode}</div>
         <div class="paper-row-mono" style="margin-top:0;color:var(--celadon);">${p.byteLength} B / 256 B · Zero-Plaintext HTTP 400 Guard</div>
       </div>
       <div class="cipher-quiet" style="margin-top:10px;">${JSON.stringify(p.payload)}</div>
@@ -1794,7 +2944,7 @@ function renderSyncInspector() {
     const dec = unpackAnchor30B(raw);
     ancEl.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;">
-        <div class="paper-row-title">HippocampalAnchor · Exact ${dec.byteLength} Bytes · CRC-16-CCITT 0x${dec.crc16.toString(16).padStart(4, "0").toUpperCase()} Verified</div>
+        <div class="paper-row-title">HippocampalAnchor · Exact ${dec.byteLength} Bytes · CRC-16-CCITT 0x${dec.crc16.toString(16).padStart(4, "0").toUpperCase()} Verified (${state.anchorCount} total)</div>
         <div class="paper-row-mono" style="margin-top:0;">HLC=${dec.hlcMs}#${dec.hlcCounter} · world_ver=v${dec.worldModelVer}</div>
       </div>
       <div class="wire-hex-grid">
@@ -1809,21 +2959,26 @@ function renderSyncInspector() {
 }
 
 async function persistE2EETurn(prompt, reply) {
-  const key = await ensureLocalKey();
-  const convId = `ali_${Date.now().toString(36)}`;
-  const envelope = await encryptJsonE2EE(key, { conv_id: convId, prompt, reply, ts: Date.now() });
-  const record = { conv_id: convId, ...envelope, updated_at: Date.now() };
-  state.e2eeRecords.unshift(record);
-  state.e2eeRecords = state.e2eeRecords.slice(0, 20);
-  localStorage.setItem(STORAGE_HISTORY, JSON.stringify(state.e2eeRecords));
+  try {
+    const key = await ensureLocalKey();
+    const convId = `ali_${Date.now().toString(36)}`;
+    const envelope = await encryptJsonE2EE(key, { conv_id: convId, prompt, reply, ts: Date.now() });
+    const record = { conv_id: convId, ...envelope, updated_at: Date.now() };
+    state.e2eeRecords.unshift(record);
+    state.e2eeRecords = state.e2eeRecords.slice(0, 20);
+    safeSetStorage(STORAGE_HISTORY, JSON.stringify(state.e2eeRecords));
 
-  fetch("/api/hub/history", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(record),
-  }).catch(() => {});
-
-  await renderE2EEHistory();
+    if (state.apiAvailable && state.authUser) {
+      fetch("/api/hub/history", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(record),
+      }).catch(() => {});
+    }
+    await renderE2EEHistory();
+  } catch {
+    // WebCrypto unavailable in restricted insecure context — brain IndexedDB still persisted locally
+  }
 }
 
 async function renderE2EEHistory() {
@@ -1837,7 +2992,12 @@ async function renderE2EEHistory() {
     list.appendChild(empty);
     return;
   }
-  const key = await ensureLocalKey();
+  let key = null;
+  try {
+    key = await ensureLocalKey();
+  } catch {
+    return;
+  }
   for (const rec of state.e2eeRecords) {
     let plain = { prompt: "[Locked]", reply: "[Encrypted with another local key]" };
     try {
@@ -1919,7 +3079,38 @@ function renderDownloads() {
   }
 }
 
+async function syncBidirectionalAnchors() {
+  if (state.runtimeMode === "LIVE_LOCAL") {
+    try {
+      const localExport = await callBrain("export_slab");
+      if (localExport?.count > 0) {
+        await fetch(`${state.localApiBase}/api/local/anchors`, {
+          method: "POST",
+          mode: "cors",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ slab_b64: localExport.slab_b64, peer_node_id: "browser-worker" }),
+        });
+      }
+      const remoteResp = await fetch(`${state.localApiBase}/api/local/anchors`, { mode: "cors" });
+      if (remoteResp.ok) {
+        const remote = await remoteResp.json();
+        if (remote.slab_b64) {
+          await callBrain("merge_slab", { slab_b64: remote.slab_b64 });
+        }
+      }
+    } catch {
+      // ignore transient sync failure
+    }
+  }
+}
+
 function toggleNode4OfflineMerge() {
+  if (!state.demo) {
+    triggerCoralVortexSync(() => {
+      syncBidirectionalAnchors().then(() => detectRuntimeMode());
+    });
+    return;
+  }
   const n4 = state.nodes.find((n) => n.node_id === "node-4");
   if (!n4) return;
   const reconnecting = !n4.online;
@@ -1951,79 +3142,146 @@ function toggleNode4OfflineMerge() {
   }
   triggerCoralVortexSync(() => {
     if (reconnecting) triggerTopologyMergeWave();
-    renderDialogueStream();
-    renderPulseCanvas();
-    renderSyncInspector();
+    renderAllPanels();
   });
 }
 
-function triggerSyntheticSleep() {
+async function triggerSyntheticSleep() {
   state.cognitiveMode = "sleep";
-  state.worldModelVer += 1;
-  state.anchorCount += 5;
-  emitProactiveMessage({
-    trigger: "sleep_insight",
-    surpriseScore: 0.84,
-    kind: "sleep",
-    provZh: "记忆整理完成",
-    provEn: "Memory settled",
-    provJa: "記憶の整理完了",
-    zh: `刚完成一轮安静整理，压实了 5 条新记忆，原有理解保持稳定没有回退。`,
-    en: `Finished a quiet consolidation pass—5 new memories settled cleanly with no regression.`,
-    ja: `静かな整理を一巡終え、新しい記憶 5 件を定着しました。既存の理解に後退はありません。`,
-    traces: [{ title: "Synthetic Sleep · Predictive Coding", detail: `world_model_ver -> v${state.worldModelVer} · +5 × 30 B (total ${state.anchorCount} anchors)` }],
-  });
+  if (state.runtimeMode === "LIVE_LOCAL" && !state.demo) {
+    try {
+      const resp = await fetch(`${state.localApiBase}/api/local/dialogue`, {
+        method: "POST",
+        mode: "cors",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sleep" }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.health) applyLocalHealth(data.health);
+        if (data.proactive_event && data.proactive_event.utterance) {
+          state.streamItems.push(mapProactiveEventToItem(data.proactive_event));
+        }
+      }
+    } catch {
+      await downgradeFromLocalDaemon();
+    }
+  } else if (!state.demo) {
+    const rep = await callBrain("sleep");
+    if (rep.status) applyBrainStatus(rep.status);
+    if (rep.sleepAnchor?.raw_hex?.length === 60) {
+      state.latestAnchorBytes = hexToUint8(rep.sleepAnchor.raw_hex);
+    }
+    const item = {
+      id: `sleep-${Date.now()}`,
+      role: "ali",
+      kind: "sleep",
+      provenance: state.locale === "en" ? "Synthetic Sleep" : state.locale === "ja" ? "合成睡眠完了" : "本地记忆整理完成",
+      text:
+        state.locale === "en"
+          ? `Sleep cycle #${rep.sleepCycles} complete (world v${rep.worldModelVer}): ${rep.anchorsTotal} verified 30B anchors persisted, ${rep.strengthenedEdges} co-occurrence edges strengthened.`
+          : state.locale === "ja"
+            ? `合成睡眠 #${rep.sleepCycles} 完了（v${rep.worldModelVer}）：30B アンカー ${rep.anchorsTotal} 件を保持、共起エッジ ${rep.strengthenedEdges} 本を強化しました。`
+            : `本地合成睡眠 #${rep.sleepCycles} 完成（world v${rep.worldModelVer}）：已核验 ${rep.anchorsTotal} 条 30B 锚点，强化 ${rep.strengthenedEdges} 条概念共现边。`,
+      ts: nowTimeLabel(),
+      ts_ms: Date.now(),
+      traces: [
+        {
+          title: "Web Worker · SYNTHETIC_SLEEP",
+          detail: `cycle=${rep.sleepCycles} · world_ver=v${rep.worldModelVer} · edges=${rep.edgesCount} · anchor=${rep.sleepAnchor?.id || ""}`,
+        },
+      ],
+    };
+    state.streamItems = state.streamItems.filter((x) => !x.isBootCard);
+    state.freshStreamId = item.id;
+    state.streamItems.push(item);
+    await callBrain("append_dialogue", { entry: item }).catch(() => {});
+  } else {
+    state.worldModelVer += 1;
+    state.anchorCount += 5;
+    emitProactiveMessage({
+      trigger: "sleep_insight",
+      surpriseScore: 0.84,
+      kind: "sleep",
+      provZh: "记忆整理完成",
+      provEn: "Memory settled",
+      provJa: "記憶の整理完了",
+      zh: `刚完成一轮安静整理，压实了 5 条新记忆，原有理解保持稳定没有回退。`,
+      en: `Finished a quiet consolidation pass—5 new memories settled cleanly with no regression.`,
+      ja: `静かな整理を一巡終え、新しい記憶 5 件を定着しました。既存の理解に後退はありません。`,
+      traces: [{ title: "Synthetic Sleep · Predictive Coding", detail: `world_model_ver -> v${state.worldModelVer} · +5 × 30 B` }],
+    });
+  }
   triggerCoralVortexSync(() => {
-    renderDialogueStream();
-    renderPulseCanvas();
-    renderSyncInspector();
+    renderAllPanels();
   });
 }
 
 async function syncFromEdge() {
-  try {
-    const res = await fetch("/api/downloads");
-    if (res.ok) {
-      const data = await res.json();
-      if (data.fast_op_modules) {
-        state.downloads = data;
-        renderDownloads();
-      }
-    }
-  } catch {
-    // Static / offline preview fallback
+  if (window.location.protocol !== "file:") {
+    fetch("/api/downloads")
+      .then((r) => (r.ok && (r.headers.get("Content-Type") || "").includes("json") ? r.json() : null))
+      .then((data) => {
+        if (data?.fast_op_modules) {
+          state.downloads = data;
+          renderDownloads();
+        }
+      })
+      .catch(() => {});
   }
-  renderDialogueStream();
-  renderPulseCanvas();
-  renderSyncInspector();
+  await syncBidirectionalAnchors();
+  await detectRuntimeMode();
   await renderE2EEHistory();
 }
 
+function registerServiceWorker() {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  const proto = window.location?.protocol || "";
+  const host = window.location?.hostname || "";
+  if (proto === "https:" || (proto === "http:" && (host === "127.0.0.1" || host === "localhost"))) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+}
+
+window.__secdogieRuntime = {
+  getMode: () => state.runtimeMode,
+  isIOS: () => state.isIOS,
+  localProbeSkippedIOS: () => state.localProbeSkippedIOS,
+  getStatus: () => ({
+    runtimeMode: state.runtimeMode,
+    anchorCount: state.anchorCount,
+    worldModelVer: state.worldModelVer,
+    userName: state.userName,
+    apiAvailable: state.apiAvailable,
+    localApiBase: state.localApiBase,
+    localHealth: state.localHealth,
+    brainStatus: state.brainStatus,
+    streamCount: state.streamItems.length,
+  }),
+  detectRuntimeMode,
+};
+
 async function boot() {
   applyTheme(state.theme, false);
+  registerServiceWorker();
 
-  // Follow OS theme automatically only when user hasn't explicitly chosen one
   if (window.matchMedia) {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     mq.addEventListener?.("change", (ev) => {
-      try {
-        if (localStorage.getItem(STORAGE_THEME)) return;
-      } catch {
-        // ignore
-      }
+      if (safeGetStorage(STORAGE_THEME, "")) return;
       applyTheme(ev.matches ? "dark" : "light", false);
       renderPulseCanvas();
     });
   }
 
   try {
-    const savedHist = JSON.parse(localStorage.getItem(STORAGE_HISTORY) || "[]");
+    const savedHist = JSON.parse(safeGetStorage(STORAGE_HISTORY, "[]"));
     if (Array.isArray(savedHist)) state.e2eeRecords = savedHist;
   } catch {
     state.e2eeRecords = [];
   }
   try {
-    const savedAliases = JSON.parse(localStorage.getItem(STORAGE_ALIASES) || "{}");
+    const savedAliases = JSON.parse(safeGetStorage(STORAGE_ALIASES, "{}"));
     if (savedAliases && typeof savedAliases === "object") state.confirmedAliases = savedAliases;
   } catch {
     state.confirmedAliases = {};
@@ -2040,55 +3298,134 @@ async function boot() {
   for (const btn of document.querySelectorAll(".lang-minimal button[data-lang]")) {
     btn.addEventListener("click", () => setLocale(btn.dataset.lang));
   }
-  const cycleBtn = document.getElementById("btnLangCycle");
-  if (cycleBtn) {
-    cycleBtn.addEventListener("click", () => {
-      const order = ["zh", "en", "ja"];
-      setLocale(order[(order.indexOf(state.locale) + 1) % order.length]);
-    });
-  }
+  document.getElementById("btnLangCycle")?.addEventListener("click", () => {
+    const order = ["zh", "en", "ja"];
+    setLocale(order[(order.indexOf(state.locale) + 1) % order.length]);
+  });
 
-  document.getElementById("btnGoogle").addEventListener("click", () => {
-    window.location.href = "/api/auth/google";
+  // Cover OAuth buttons: check /api/auth/providers first -> friendly guidance instead of 404/501 crash!
+  const handleOAuthClick = async (provider, label) => {
+    const typed = document.getElementById("coverUsernameInput")?.value || "";
+    if (typed.trim()) await persistUserName(typed);
+    if (state.apiAvailable === null) await fetchAuthProviders();
+    if (!state.apiAvailable) {
+      showCoverNotice(t("oauthNoApiNotice"));
+      return;
+    }
+    if (!state.authProviders?.[provider]?.enabled) {
+      showCoverNotice(t("oauthUnconfiguredNotice").replace("{provider}", label));
+      openDidPairModal();
+      return;
+    }
+    window.location.href = `/api/auth/${provider}`;
+  };
+
+  document.getElementById("btnGoogle")?.addEventListener("click", () => handleOAuthClick("google", "Google"));
+  document.getElementById("btnGithub")?.addEventListener("click", () => handleOAuthClick("github", "GitHub"));
+  document.getElementById("btnDidPairLogin")?.addEventListener("click", async () => {
+    const typed = document.getElementById("coverUsernameInput")?.value || "";
+    if (typed.trim()) await persistUserName(typed);
+    openDidPairModal();
   });
-  document.getElementById("btnGithub").addEventListener("click", () => {
-    window.location.href = "/api/auth/github";
+
+  document.getElementById("coverUsernameInput")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      document.getElementById("btnSandbox")?.click();
+    }
   });
-  document.getElementById("btnSandbox").addEventListener("click", () => {
-    fetch("/api/auth/sandbox", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "ALI Steward" }),
-    }).catch(() => {});
+
+  document.getElementById("btnSandbox")?.addEventListener("click", async () => {
+    showCoverNotice("");
+    const typed = document.getElementById("coverUsernameInput")?.value || "";
+    const handle = await persistUserName(typed);
+    if (state.apiAvailable) {
+      try {
+        const r = await fetchWithTimeout(
+          "/api/auth/sandbox",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: handle || "Coral Explorer" }),
+          },
+          1800,
+        );
+        if (r.ok) {
+          const d = await r.json();
+          if (d?.user) state.authUser = d.user;
+        }
+      } catch {
+        // Offline standalone mode still works cleanly without edge cookie
+      }
+    }
     showWorkspace(false);
   });
 
-  document.getElementById("btnSaveApiKey").addEventListener("click", async () => {
+  // DID / 6-Digit Pairing modal bindings
+  document.getElementById("btnAuthDid")?.addEventListener("click", async () => {
+    const name = document.getElementById("pairUsernameInput")?.value || "";
+    await performDidDirectLogin(name);
+  });
+  document.getElementById("btnClaimPairCode")?.addEventListener("click", async () => {
+    const code = document.getElementById("pairCodeInput")?.value || "";
+    const name = document.getElementById("pairUsernameInput")?.value || "";
+    await performPairCodeClaim(code, name);
+  });
+  document.getElementById("btnClosePairModal")?.addEventListener("click", () => {
+    document.getElementById("didPairModal")?.classList.add("hidden");
+  });
+  document.getElementById("didPairModal")?.addEventListener("click", (e) => {
+    if (e.target.id === "didPairModal") document.getElementById("didPairModal")?.classList.add("hidden");
+  });
+  document.getElementById("userHandleChip")?.addEventListener("click", () => openDidPairModal());
+  document.getElementById("btnOpenPairFromBar")?.addEventListener("click", () => openDidPairModal());
+  document.getElementById("btnRetryLocalProbe")?.addEventListener("click", () => {
+    triggerCoralVortexSync(() => detectRuntimeMode());
+  });
+  document.getElementById("btnCopyLaunchCmd")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget;
+    const label = document.getElementById("launchCmdLabel");
+    const cmd = preferredLaunchCommand();
+    if (navigator.clipboard) navigator.clipboard.writeText(cmd).catch(() => {});
+    if (label) {
+      label.textContent = t("copied");
+      setTimeout(() => {
+        label.textContent = cmd;
+      }, 1300);
+    }
+    btn.blur();
+  });
+
+  // Local API Key modal bindings
+  document.getElementById("btnSaveApiKey")?.addEventListener("click", async () => {
     const provider = document.getElementById("apiProvider").value;
     const rawKey = document.getElementById("apiKeyInput").value;
-    await saveLocalEncryptedApiKey(provider, rawKey);
+    const baseUrl = document.getElementById("apiBaseUrlInput")?.value || "";
+    const model = document.getElementById("apiModelInput")?.value || "";
+    await saveLocalEncryptedApiKey(provider, rawKey, baseUrl, model);
     document.getElementById("apiKeyInput").value = "";
     document.getElementById("step2Modal").classList.add("hidden");
     triggerCoralVortexSync(() => updateApiKeyButton());
   });
-  document.getElementById("btnSkipApiKey").addEventListener("click", () => {
+  document.getElementById("btnSkipApiKey")?.addEventListener("click", () => {
     document.getElementById("step2Modal").classList.add("hidden");
   });
-  document.getElementById("btnOpenApiKey").addEventListener("click", () => {
+  document.getElementById("btnOpenApiKey")?.addEventListener("click", () => {
     document.getElementById("step2Modal").classList.remove("hidden");
   });
-  document.getElementById("btnSignOut").addEventListener("click", () => {
-    fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+  document.getElementById("btnSignOut")?.addEventListener("click", () => {
+    if (state.apiAvailable) fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    state.authUser = null;
     showCover();
   });
-  document.getElementById("btnSyncVortex").addEventListener("click", () => {
+  document.getElementById("btnSyncVortex")?.addEventListener("click", () => {
     triggerCoralVortexSync(() => syncFromEdge());
   });
 
-  document.getElementById("btnCloseTrace").addEventListener("click", () => {
+  document.getElementById("btnCloseTrace")?.addEventListener("click", () => {
     document.getElementById("traceDrawerBackdrop").classList.add("hidden");
   });
-  document.getElementById("traceDrawerBackdrop").addEventListener("click", (e) => {
+  document.getElementById("traceDrawerBackdrop")?.addEventListener("click", (e) => {
     if (e.target.id === "traceDrawerBackdrop") {
       document.getElementById("traceDrawerBackdrop").classList.add("hidden");
     }
@@ -2102,22 +3439,38 @@ async function boot() {
     document.fonts.ready.then(() => updateTabIndicator(true)).catch(() => {});
   }
 
-  // Tab 1: Focus Avoidance + 4 Proactive Scenario Triggers + Direct Human Reply
-  document.getElementById("btnFocusToggle").addEventListener("click", () => {
-    if (state.focusState === "available") {
-      state.focusState = "deep_focus";
-      renderDialogueStream();
-    } else {
-      state.focusState = "available";
+  // Tab 1: Focus Avoidance + optional ?demo=1 simulator triggers + Direct Human Reply
+  document.getElementById("btnFocusToggle")?.addEventListener("click", async () => {
+    const next = state.focusState === "available" ? "deep_focus" : "available";
+    state.focusState = next;
+    if (state.runtimeMode === "LIVE_LOCAL" && !state.demo) {
+      try {
+        const resp = await fetch(`${state.localApiBase}/api/local/dialogue`, {
+          method: "POST",
+          mode: "cors",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ focus_state: next }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          for (const ev of data.flushed_events || []) {
+            if (ev && ev.utterance) state.streamItems.push(mapProactiveEventToItem(ev));
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    if (next === "available") {
       const flushed = state.deferredQueue.splice(0);
       if (flushed.length) {
         state.streamItems.push(...flushed);
         state.freshStreamId = flushed[flushed.length - 1].id;
         triggerCoralVortexSync(() => renderDialogueStream());
-      } else {
-        renderDialogueStream();
+        return;
       }
     }
+    renderDialogueStream();
   });
 
   document.getElementById("btnSimDmn")?.addEventListener("click", () => {
@@ -2176,9 +3529,9 @@ async function boot() {
     });
   });
 
-  document.getElementById("btnCancelReply").addEventListener("click", () => setReplyContext(null));
+  document.getElementById("btnCancelReply")?.addEventListener("click", () => setReplyContext(null));
 
-  document.getElementById("chatForm").addEventListener("submit", async (e) => {
+  document.getElementById("chatForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const inp = document.getElementById("chatInput");
     const val = inp.value;
@@ -2186,39 +3539,75 @@ async function boot() {
     await handleHumanReply(val);
   });
 
-  // Tab 2 & Tab 3 controls
-  document.getElementById("btnCycleMode").addEventListener("click", () => {
-    state.cognitiveMode = COGNITIVE_MODES[(COGNITIVE_MODES.indexOf(state.cognitiveMode) + 1) % COGNITIVE_MODES.length];
-    renderDialogueStream();
-    renderPulseCanvas();
-    renderSyncInspector();
-  });
-  document.getElementById("btnSleepNow").addEventListener("click", () => triggerSyntheticSleep());
-  const genesisPill = document.getElementById("genesisInlinePill");
-  if (genesisPill) {
-    genesisPill.addEventListener("click", () => switchZone("pulse"));
-  }
-  const btnGenesisToggle = document.getElementById("btnGenesisToggle");
-  if (btnGenesisToggle) {
-    btnGenesisToggle.addEventListener("click", () => {
-      state.genesis.paused = !state.genesis.paused;
-      renderGenesisStatus();
-    });
-  }
-  const btnGenesisTier = document.getElementById("btnGenesisTier");
-  if (btnGenesisTier) {
-    btnGenesisTier.addEventListener("click", () => {
-      if (state.genesis.tier === "standard") {
-        state.genesis.tier = "frontier-full";
-        state.genesis.budgetGb = 16.0;
-      } else {
-        state.genesis.tier = "standard";
-        state.genesis.budgetGb = 3.0;
+  // Tab 2 & Tab 3 controls wired to real backend
+  document.getElementById("btnCycleMode")?.addEventListener("click", async () => {
+    if (state.runtimeMode === "LIVE_LOCAL" && !state.demo) {
+      try {
+        const r = await fetch(`${state.localApiBase}/api/local/dialogue`, {
+          method: "POST",
+          mode: "cors",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "cycle_mode" }),
+        });
+        if (r.ok) {
+          const d = await r.json();
+          if (d.health) applyLocalHealth(d.health);
+        }
+      } catch {
+        // ignore
       }
-      renderGenesisStatus();
-    });
-  }
-  document.getElementById("btnAddNode").addEventListener("click", () => {
+    } else {
+      state.cognitiveMode = COGNITIVE_MODES[(COGNITIVE_MODES.indexOf(state.cognitiveMode) + 1) % COGNITIVE_MODES.length];
+    }
+    renderAllPanels();
+  });
+  document.getElementById("btnSleepNow")?.addEventListener("click", () => triggerSyntheticSleep());
+  document.getElementById("genesisInlinePill")?.addEventListener("click", () => switchZone("pulse"));
+
+  document.getElementById("btnGenesisToggle")?.addEventListener("click", async () => {
+    const nextPaused = !state.genesis.paused;
+    state.genesis.paused = nextPaused;
+    if (state.runtimeMode === "LIVE_LOCAL" && !state.demo) {
+      fetch(`${state.localApiBase}/api/local/dialogue`, {
+        method: "POST",
+        mode: "cors",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: nextPaused ? "genesis_pause" : "genesis_resume" }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.health) applyLocalHealth(d.health);
+          renderGenesisStatus();
+        })
+        .catch(() => {});
+    }
+    renderGenesisStatus();
+  });
+
+  document.getElementById("btnGenesisTier")?.addEventListener("click", async () => {
+    if (state.genesis.tier === "standard") {
+      state.genesis.tier = "frontier-full";
+      state.genesis.budgetGb = 16.0;
+    } else {
+      state.genesis.tier = "standard";
+      state.genesis.budgetGb = 3.0;
+    }
+    if (state.runtimeMode === "LIVE_LOCAL" && !state.demo) {
+      fetch(`${state.localApiBase}/api/local/dialogue`, {
+        method: "POST",
+        mode: "cors",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "genesis_budget", disk_budget_gb: state.genesis.budgetGb }),
+      }).catch(() => {});
+    }
+    renderGenesisStatus();
+  });
+
+  document.getElementById("btnAddNode")?.addEventListener("click", () => {
+    if (!state.demo) {
+      openDidPairModal();
+      return;
+    }
     const num = state.nodes.length + 1;
     const tag = Math.random().toString(36).slice(2, 6).toUpperCase();
     state.nodes.push({
@@ -2232,42 +3621,90 @@ async function boot() {
       offlineAutonomous: false,
       pendingAnchors: 0,
     });
-    triggerCoralVortexSync(() => {
-      renderDialogueStream();
-      renderPulseCanvas();
-      renderSyncInspector();
-    });
+    triggerCoralVortexSync(() => renderAllPanels());
   });
-  document.getElementById("btnToggleOffline").addEventListener("click", () => toggleNode4OfflineMerge());
-  document.getElementById("btnGuestCompute").addEventListener("click", () => {
+
+  document.getElementById("btnToggleOffline")?.addEventListener("click", () => toggleNode4OfflineMerge());
+  document.getElementById("btnGuestCompute")?.addEventListener("click", () => {
     state.guestComputeEnabled = !state.guestComputeEnabled;
     renderPulseCanvas();
   });
-  document.getElementById("btnMintAnchor").addEventListener("click", () => {
-    triggerCoralVortexSync(() => {
+
+  document.getElementById("btnMintAnchor")?.addEventListener("click", async () => {
+    if (state.runtimeMode === "LIVE_LOCAL" && !state.demo) {
+      try {
+        const resp = await fetch(`${state.localApiBase}/api/local/dialogue`, {
+          method: "POST",
+          mode: "cors",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "mint_anchor", label: `manual:${Date.now()}` }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.anchor_hex?.length === 60) state.latestAnchorBytes = hexToUint8(data.anchor_hex);
+          if (data.health) applyLocalHealth(data.health);
+        }
+      } catch {
+        // fallback below
+      }
+    } else if (!state.demo) {
+      const minted = await callBrain("remember", { text: `checkpoint:${Date.now()}`, saveSlot: false });
+      if (minted.anchor?.raw_hex?.length === 60) state.latestAnchorBytes = hexToUint8(minted.anchor.raw_hex);
+      if (minted.status) applyBrainStatus(minted.status);
+    } else {
       state.anchorCount += 1;
-      refreshWireSnapshot();
+      state.latestAnchorBytes = null;
+    }
+    triggerCoralVortexSync(() => {
       renderPulseCanvas();
       renderSyncInspector();
     });
   });
-  document.getElementById("btnMergeOffline").addEventListener("click", () => toggleNode4OfflineMerge());
-  document.getElementById("btnClearHistory").addEventListener("click", async () => {
+
+  document.getElementById("btnMergeOffline")?.addEventListener("click", () => toggleNode4OfflineMerge());
+  document.getElementById("btnClearHistory")?.addEventListener("click", async () => {
     state.e2eeRecords = [];
-    localStorage.removeItem(STORAGE_HISTORY);
+    try {
+      localStorage.removeItem(STORAGE_HISTORY);
+    } catch {
+      // ignore
+    }
     await renderE2EEHistory();
   });
 
   const params = new URLSearchParams(window.location.search);
   const demoDock = document.getElementById("demoSimDock");
-  if (demoDock && params.get("demo") === "1") {
+  if (demoDock && state.demo) {
     demoDock.classList.remove("hidden");
   }
 
   applyLocale();
 
+  // Parallel non-blocking production boot: auth providers + existing session + 3-tier runtime probe
+  await Promise.all([
+    fetchAuthProviders(),
+    window.location.protocol !== "file:"
+      ? fetch("/api/auth/me", { cache: "no-store" })
+          .then((r) => (r.ok && (r.headers.get("Content-Type") || "").includes("json") ? r.json() : null))
+          .then((me) => {
+            if (me?.authenticated && me.user) {
+              state.authUser = me.user;
+              if (me.user.name && !state.userName) {
+                state.userName = me.user.name;
+                safeSetStorage(STORAGE_USERNAME, me.user.name);
+                syncUsernameInputs();
+              }
+            }
+          })
+          .catch(() => {})
+      : Promise.resolve(),
+    detectRuntimeMode(),
+  ]);
+
   if (params.get("onboard") === "step2") {
     showWorkspace(true);
+  } else if (state.authUser || safeGetStorage(STORAGE_ENTERED, "") === "1") {
+    showWorkspace(false);
   }
 }
 

@@ -185,7 +185,8 @@ def _run(args, parser) -> int:
                                rendezvous_records=rendezvous, mesh=args.mesh, masters=masters,
                                roles=tuple(args.role) or ("forward",), thinker_path=args.thinker,
                                cortex_path=args.cortex,
-                               policy_signers=tuple(args.policy_signer)))
+                               policy_signers=tuple(args.policy_signer),
+                               local_companion_fallback=bool(args.life_dir)))
     except (OSError, ValueError) as e:
         parser.error(str(e))
     if self_policy is not None:
@@ -302,17 +303,28 @@ def _maybe_start_life_daemon(
         auto_genesis = genesis != "off"
 
     try:
+        import os as _os
+
+        enable_local_api = _os.environ.get("SECDOGIE_NO_LOCAL_API", "").strip().lower() not in ("1", "true", "yes")
         daemon = LifeDaemon(
             LifeConfig(
                 node_id=f"node-{node_did[-8:]}" if len(node_did) >= 8 else "node-local",
                 state_dir=state_root,
                 auto_genesis=auto_genesis,
                 genesis_config=gcfg,
+                enable_local_api=enable_local_api,
+                local_api_strict_port=False,
             )
         )
         node.attach_life_daemon(daemon)
         daemon.tick()
-        log.info("LifeDaemon attached (state=%s, genesis=%s, basis=%s)", state_root, genesis, bool(basis_src))
+        log.info(
+            "LifeDaemon attached (state=%s, genesis=%s, basis=%s, local_api=%s)",
+            state_root,
+            genesis,
+            bool(basis_src),
+            daemon.local_api_url or "off",
+        )
         return daemon
     except Exception as exc:  # noqa: BLE001
         log.warning("LifeDaemon init failed (continuing without it): %s", exc)

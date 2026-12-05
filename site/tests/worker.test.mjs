@@ -485,3 +485,227 @@ test("Tidal Coral UI purity: zero water-drop remnants, Ocean Wave & Coral Vortex
     assert.ok(I18N[loc].themeToLight, `Missing themeToLight in ${loc}`);
   }
 });
+
+test("Pure-JS RFC 8032 Ed25519 matches test vectors and did:key multicodec round-trip", async () => {
+  const {
+    didKeyFromPubkey,
+    getPublicKeySync,
+    hexToBytes,
+    bytesToHex,
+    pubkeyFromDid,
+    signEd25519Sync,
+    verifyEd25519Sync,
+  } = await import("../ed25519.js");
+
+  // RFC 8032 Section 7.1 TEST 1 (empty message)
+  const sk1 = hexToBytes("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+  const pk1 = getPublicKeySync(sk1);
+  assert.equal(bytesToHex(pk1), "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+  const sig1 = signEd25519Sync(new Uint8Array(0), sk1);
+  assert.equal(
+    bytesToHex(sig1),
+    "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+  );
+  assert.equal(verifyEd25519Sync(sig1, new Uint8Array(0), pk1), true);
+  const badSig = new Uint8Array(sig1);
+  badSig[0] ^= 0x01;
+  assert.equal(verifyEd25519Sync(badSig, new Uint8Array(0), pk1), false);
+
+  // did:key round-trip
+  const did = didKeyFromPubkey(pk1);
+  assert.ok(did.startsWith("did:key:z"));
+  assert.equal(bytesToHex(pubkeyFromDid(did)), bytesToHex(pk1));
+});
+
+test("Auth providers, passwordless Ed25519 DID login, profile rename, 6-digit single-use pair code, and topology", async () => {
+  const { bytesToBase64, generateEd25519Identity, signEd25519Sync } = await import("../ed25519.js");
+  const hubs = new Map();
+  const env = {
+    SESSION_SECRET: "unit-test-hmac-secret-32bytes!",
+    PUBLIC_ORIGIN: "https://ai.am000.dpdns.org",
+    ALLOWED_ORIGINS: "https://secdogie.com,https://ai.am000.dpdns.org",
+    // Intentionally omit GOOGLE_CLIENT_ID / GITHUB_CLIENT_ID to verify graceful unconfigured reporting
+    USER_EDGE_HUB: {
+      idFromName(name) {
+        return name;
+      },
+      get(name) {
+        if (!hubs.has(name)) hubs.set(name, makeMockHub());
+        return hubs.get(name);
+      },
+    },
+  };
+
+  // 1. /api/auth/providers explicitly reports unconfigured OAuth + available passwordless methods
+  const provResp = await worker.fetch(new Request("https://ai.am000.dpdns.org/api/auth/providers"), env);
+  assert.equal(provResp.status, 200);
+  const prov = await provResp.json();
+  assert.equal(prov.providers.google.enabled, false);
+  assert.equal(prov.providers.github.enabled, false);
+  assert.equal(prov.providers.did.enabled, true);
+  assert.equal(prov.providers.pair_code.enabled, true);
+
+  // 2. Ed25519 DID challenge -> verify -> session cookie
+  const id = generateEd25519Identity();
+  const chResp = await worker.fetch(
+    new Request("https://ai.am000.dpdns.org/api/auth/did/challenge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ did: id.did, node_id: "mac-studio" }),
+    }),
+    env,
+  );
+  assert.equal(chResp.status, 200);
+  const ch = await chResp.json();
+  assert.ok(ch.challenge && ch.challenge_token);
+
+  const sig = signEd25519Sync(new TextEncoder().encode(ch.challenge), id.seed);
+  const badVer = await worker.fetch(
+    new Request("https://ai.am000.dpdns.org/api/auth/did/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        did: id.did,
+        challenge: ch.challenge,
+        challenge_token: ch.challenge_token,
+        signature_b64: bytesToBase64(new Uint8Array(64)),
+      }),
+    }),
+    env,
+  );
+  assert.equal(badVer.status, 401);
+
+  const okVer = await worker.fetch(
+    new Request("https://ai.am000.dpdns.org/api/auth/did/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        did: id.did,
+        node_id: "mac-studio",
+        name: "Larry",
+        challenge: ch.challenge,
+        challenge_token: ch.challenge_token,
+        signature_b64: bytesToBase64(sig),
+      }),
+    }),
+    env,
+  );
+  assert.equal(okVer.status, 200);
+  const cookie = (okVer.headers.get("Set-Cookie") || "").split(";")[0];
+  assert.ok(cookie.startsWith("sd_session="));
+  const okBody = await okVer.json();
+  assert.equal(okBody.authenticated, true);
+  assert.equal(okBody.user.name, "Larry");
+
+  // 3. Profile display name update via /api/auth/profile
+  const renResp = await worker.fetch(
+    new Request("https://ai.am000.dpdns.org/api/auth/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ name: "小王" }),
+    }),
+    env,
+  );
+  assert.equal(renResp.status, 200);
+  const renBody = await renResp.json();
+  assert.equal(renBody.user.name, "小王");
+
+  // 4. R6 fail-closed HTTP 400 on forbidden plaintext/api_key
+  const r6Resp = await worker.fetch(
+    new Request("https://ai.am000.dpdns.org/api/auth/pair/issue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ node_id: "mac-studio", plaintext: "secret" }),
+    }),
+    env,
+  );
+  assert.equal(r6Resp.status, 400);
+
+  // 5. Single-use 6-digit pairing code issue -> claim -> replay rejected
+  const issResp = await worker.fetch(
+    new Request("https://ai.am000.dpdns.org/api/auth/pair/issue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ node_id: "mac-studio", label: "Mac Studio" }),
+    }),
+    env,
+  );
+  assert.equal(issResp.status, 201);
+  const iss = await issResp.json();
+  assert.match(String(iss.code), /^\d{6}$/);
+
+  const claimResp = await worker.fetch(
+    new Request("https://ai.am000.dpdns.org/api/auth/pair/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: iss.code, name: "iPhone" }),
+    }),
+    env,
+  );
+  assert.equal(claimResp.status, 200);
+  const claimed = await claimResp.json();
+  assert.equal(claimed.authenticated, true);
+  assert.equal(claimed.paired_node.node_id, "mac-studio");
+
+  // Replay MUST be rejected
+  const replay = await worker.fetch(
+    new Request("https://ai.am000.dpdns.org/api/auth/pair/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: iss.code }),
+    }),
+    env,
+  );
+  assert.ok(replay.status >= 400 && replay.status < 500);
+
+  // 6. Heartbeat + /api/hub/topology
+  await worker.fetch(
+    new Request("https://ai.am000.dpdns.org/api/hub/nodes/heartbeat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ node_id: "mac-studio", did: id.did, link_tier: "lan", latency_ms: 1.2 }),
+    }),
+    env,
+  );
+  const topoResp = await worker.fetch(
+    new Request("https://ai.am000.dpdns.org/api/hub/topology", { headers: { Cookie: cookie } }),
+    env,
+  );
+  assert.equal(topoResp.status, 200);
+  const topo = await topoResp.json();
+  assert.equal(topo.online_count, 1);
+  assert.equal(topo.nodes[0].node_id, "mac-studio");
+});
+
+test("LocalBrowserBrain runs 16K sparse VSA, HippoRAG PPR, 30B CRC-16 anchor persistence, and sleep consolidation", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { LocalBrowserBrain, VSA_ACTIVE_K, VSA_DIM, projectTextVSA16K } = await import("../worker-brain.js");
+
+  const proj = projectTextVSA16K("tidal coral hippocampal memory anchor");
+  assert.ok(proj.activeIndices.length > 0 && proj.activeIndices.length <= VSA_ACTIVE_K);
+  assert.ok(Array.from(proj.activeIndices).every((i) => i >= 0 && i < VSA_DIM));
+
+  const brain = new LocalBrowserBrain();
+  await brain.init();
+  await brain.processTurn("coral reef ecosystem stability", { locale: "en" });
+  await brain.processTurn("reef tide rhythm lunar cycle", { locale: "en" });
+  const slab1 = brain.exportSlabB64();
+  assert.ok(slab1.count >= 2);
+  assert.equal(slab1.bytes, slab1.count * 30);
+
+  const sleep = await brain.runSyntheticSleep();
+  assert.equal(sleep.ok, true);
+  assert.ok(sleep.worldModelVer >= 2);
+  assert.ok(sleep.anchorsTotal >= 3);
+
+  // Workers Static Assets & PWA files exist and protect server code
+  const wrangler = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+  assert.ok(wrangler.includes("run_worker_first"));
+  assert.ok(wrangler.includes("/api/*"));
+  const ignore = readFileSync(new URL("../.assetsignore", import.meta.url), "utf8");
+  assert.ok(ignore.includes("worker.js"));
+  assert.ok(ignore.includes("wrangler.toml"));
+  const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
+  assert.equal(manifest.display, "standalone");
+});
+

@@ -175,6 +175,7 @@ class NodeConfig:
     cortex: object = None  # a Cortex to use instead (tests)
     web_search: bool = True  # zero-key lightweight web search for non-task questions when no external model answers
     web_fetcher: Callable | None = None  # optional fetcher(url, timeout) -> (status, body) for tests
+    local_companion_fallback: bool = False  # handle unexecutable tasks locally instead of queuing doomed agent_run_task
 
 
 class _AppLink:
@@ -528,14 +529,25 @@ class Node:
         """Consult hot-mounted ``SDMEM001`` v2 memory shards when ``LifeDaemon`` is attached."""
         with self._lock:
             daemon = self.life_daemon
-        genesis = getattr(daemon, "genesis", None) if daemon is not None else None
-        pool = getattr(genesis, "pool", None) if genesis is not None else None
-        if pool is None or not hasattr(pool, "lookup_text"):
+        if daemon is None:
+            return None
+        pool = getattr(daemon, "memory_pool", None)
+        if pool is None:
+            genesis = getattr(daemon, "genesis", None)
+            pool = getattr(genesis, "pool", None) if genesis is not None else None
+        if pool is None:
             return None
         try:
-            if getattr(pool, "shard_count", 0) <= 0:
+            count = len(pool) if hasattr(pool, "__len__") else int(getattr(pool, "shard_count", 0) or 0)
+            if count <= 0:
                 return None
-            hits = pool.lookup_text(query, top_k=1)
+            if hasattr(pool, "query_text"):
+                res = pool.query_text(query, top_k=1)
+                hits = getattr(res, "hits", res)
+            elif hasattr(pool, "lookup_text"):
+                hits = pool.lookup_text(query, top_k=1)
+            else:
+                return None
         except Exception:  # noqa: BLE001
             return None
         if not hits:
@@ -551,6 +563,108 @@ class Node:
             return None
         label = f"SDMEM:{concept}" if concept else "SDMEM"
         return snippet[:320], label
+
+    def _agent_executor_ready(self) -> tuple[bool, str]:
+        """Non-destructively verify whether the configured goal runner can actually execute."""
+        if self.supervisor.run_task is not agent_run_task:
+            return True, "custom"
+        try:
+            from secdogie_agent import cli_common
+            from secdogie_agent import config as agent_config
+        except ImportError:
+            return False, "no_agent"
+        if getattr(cli_common.resolve_provider, "__module__", "") != "secdogie_agent.cli_common":
+            return True, "patched"
+        try:
+            resolved = agent_config.resolve()
+        except Exception:  # noqa: BLE001
+            return False, "no_api_key"
+        if not getattr(resolved, "api_key", None):
+            return False, "no_api_key"
+        if not self.supervisor.unrestricted and not self.supervisor.node_scopes():
+            return False, "no_grants"
+        return True, "ready"
+
+    def _handle_local_task(self, goal_id: str, title: str, d, *, user_lang: str, reason: str) -> str:
+        """Handle a task locally when no desktop actuator/key is wired, instead of emitting
+        a misleading ``begin`` immediately followed by ``exit 1``."""
+        anchor_note = ""
+        recalled_text = ""
+        with self._lock:
+            daemon = self.life_daemon
+        if daemon is not None and hasattr(daemon, "respond_dialogue"):
+            try:
+                loc = "en" if user_lang == "en" else "zh"
+                lres = daemon.respond_dialogue(title, locale=loc)
+                acount = int(lres.get("anchor_count") or 0)
+                if acount > 0:
+                    anchor_note = (
+                        f" ({acount} local 30B anchors)"
+                        if user_lang == "en"
+                        else f"（本地已累计 {acount} 条 30B 记忆锚点）"
+                    )
+                ahits = lres.get("anchor_hits") or []
+                if ahits and isinstance(ahits[0], dict):
+                    recalled_text = str(ahits[0].get("text") or "").strip()[:120]
+            except Exception:  # noqa: BLE001
+                log.debug("local life_daemon anchor skipped for goal %s", goal_id)
+
+        if d.says and d.source == "teacher":
+            says = d.says
+            reply_source = "teacher"
+        else:
+            mem_hit = self._query_life_memory(title)
+            if mem_hit is not None:
+                mem_summary, mem_src = mem_hit
+                says = self._planner.compose_answer(
+                    title, mem_summary, source_label=mem_src, lang=user_lang,
+                )
+                reply_source = "sdmem"
+            else:
+                recall_hint = ""
+                if recalled_text:
+                    recall_hint = (
+                        f" Related memory: “{recalled_text}”."
+                        if user_lang == "en"
+                        else f" 我联想到你之前提过「{recalled_text}」。"
+                    )
+                if reason == "no_api_key":
+                    says = (
+                        f"I've saved “{title}” locally{anchor_note}.{recall_hint} "
+                        "Automated desktop execution needs an external model API key (none is configured yet), "
+                        "so I didn't launch a run that would immediately fail. "
+                        "Add a key in Settings, or share details here and we can work through it together."
+                        if user_lang == "en"
+                        else f"我已把「{title}」记在本地{anchor_note}。{recall_hint}"
+                        "自动执行需要模型 API Key（当前尚未配置），所以先没有盲目开始；"
+                        "你可以在右上角钥匙图标中填入 API Key，或把具体内容发给我一起拆解。"
+                    )
+                elif reason == "no_grants":
+                    says = (
+                        f"I've saved “{title}” locally{anchor_note}.{recall_hint} "
+                        "This node has no operator-signed capability grants yet (zero-trust default), "
+                        "so I didn't touch the OS automatically. Ask if you'd like steps or planning help."
+                        if user_lang == "en"
+                        else f"我已把「{title}」记在本地{anchor_note}。{recall_hint}"
+                        "本机节点尚未获得操作员签发的能力授权（零信任默认拒绝修改本机），所以没有自动操作；"
+                        "如果需要我先给出步骤或方案，直接告诉我即可。"
+                    )
+                else:
+                    says = (
+                        f"I've saved “{title}” locally{anchor_note}.{recall_hint} "
+                        "This desktop build runs in zero-pixel local companion mode without a bundled desktop actuator, "
+                        "so I didn't falsely start an automated run. "
+                        "Share the details to break it down together, or add an API key via the key icon for deeper help."
+                        if user_lang == "en"
+                        else f"我已把「{title}」记在本地{anchor_note}。{recall_hint}"
+                        "当前桌面版处于零像素本地伴侣模式（未内置外部桌面执行器），所以没有盲目启动自动操作；"
+                        "你可以把具体内容发给我一起拆解，或在右上角钥匙图标中填入 API Key 获得更深入的协助。"
+                    )
+                reply_source = "local-companion"
+
+        self._read(title, d, source_override=reply_source)
+        self._say(says)
+        return f"answered: goal {goal_id}: local_companion"
 
     def _settle(self, goal_id: str, title: str, d, involvement) -> str | None:
         """Act on a verdict that needs no question: a hold, an answer in words, or the task begins."""
@@ -597,8 +711,8 @@ class Node:
             if says:
                 self._say(says)
             return f"answered: goal {goal_id}: {d.category or 'talk'}"
-        self._read(title, d)
         if involvement.disposition == HOLD:
+            self._read(title, d)
             if d.says:
                 self._letter(d.says)
             else:
@@ -610,8 +724,13 @@ class Node:
                 self._letter(fallback_hold)
             return f"refused: goal {goal_id}: {d.category or 'held'}"
         if involvement.disposition != ASK:
+            ready, reason = self._agent_executor_ready()
+            if not ready and (self.cfg.local_companion_fallback or self.life_daemon is not None or reason == "no_agent"):
+                return self._handle_local_task(goal_id, title, d, user_lang=user_lang, reason=reason)
+            self._read(title, d)
             self._queue(goal_id, title, d.says)
             return f"accepted: goal {goal_id} queued"
+        self._read(title, d)
         return None
 
     def _novelty_of(self, text: str) -> float:
