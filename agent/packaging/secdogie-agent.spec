@@ -1,55 +1,82 @@
-# PyInstaller spec: builds a single-file `secdogie-agent` executable that
-# bundles Python + all dependencies, so end users don't need Python installed.
-#
-# Build (from the agent/ directory):
-#   pyinstaller packaging/secdogie-agent.spec
-# Output:
-#   dist/secdogie-agent           (Linux/macOS)
-#   dist/secdogie-agent.exe       (Windows)
-#
-# The executable is OS- and architecture-specific: build it once per target
-# platform (Linux x86_64, macOS arm64, Windows x86_64, ...). See
-# the build scripts beside this file.
+# PyInstaller spec: SecDogie Zero-Pixel V2 Agent (`secdogie-agent`).
+# Bundles ONLY zero-pixel structural modules (`DesktopHarness`, pure-UIA Atlas IPC bridge,
+# `secdogie_identity`, `secdogie_citadel`, `secdogie_life`, frozen 16K canonical basis).
+# Strictly EXCLUDES legacy V1 screen-capture / vision-LLM deps (`mss`, `pyautogui`, `anthropic`, `cv2`).
 
 import os
-import sys
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
-# Windows: build a windowed (GUI-subsystem) exe so a double-click shows the
-# frosted-glass menu with NO black console box behind it. The windowed build's
-# safety nets (crash dialog, secdogie.log, reattach-to-parent-console for
-# terminal/--help use) live in secdogie_agent/frozen_runtime.py. On Linux/macOS
-# the flag has no black-box downside (they run from a terminal via run.sh /
-# open.command), so keep a console there for live logs and simplest behavior.
-WINDOWED = sys.platform.startswith("win")
-
-# Directory containing the agent/ package source (this spec lives in
-# agent/packaging/, so the package root is one level up). Putting it on
-# pathex lets PyInstaller find the secdogie_agent source directly, without
-# relying on how it happens to be installed in the build environment.
 PACKAGE_ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
+REPO = os.path.dirname(PACKAGE_ROOT)
+SOURCES = [
+    os.path.join(REPO, d)
+    for d in ("agent", "identity", "citadel", "life")
+]
 
-# anthropic and pyautogui both do dynamic/lazy imports that PyInstaller's
-# static analysis can miss; pull their whole package trees in explicitly.
+datas = collect_data_files(
+    "secdogie_citadel",
+    includes=["cortex/lessons/*.tsv", "cortex/exam/*.jsonl", "cortex/born/*", "cortex/born/*/*"],
+)
+BORN_DIR = os.path.join(REPO, "born")
+for fname in ("canonical_basis_16k.bin", "weight_manifest.json"):
+    fpath = os.path.join(BORN_DIR, fname)
+    if os.path.isfile(fpath):
+        datas.append((fpath, "born"))
+
+try:
+    datas += collect_data_files("certifi")
+except Exception:
+    pass
+
+# Explicit zero-pixel agent submodules only (skip legacy V1 screen.py / mac_capture.py / hud.py).
 hidden = (
-    collect_submodules("secdogie_agent")
-    + collect_submodules("anthropic")
-    + collect_submodules("pyautogui")
-    + collect_submodules("mss")
-    + collect_submodules("pyperclip")
+    [
+        "secdogie_agent",
+        "secdogie_agent.atlas",
+        "secdogie_agent.atlas_bridge",
+        "secdogie_agent.desktop_harness",
+        "secdogie_agent.frozen_runtime",
+        "secdogie_agent.safety",
+        "certifi",
+        "_cffi_backend",
+    ]
+    + collect_submodules("secdogie_identity")
+    + collect_submodules("secdogie_citadel")
+    + collect_submodules("secdogie_life")
+    + collect_submodules("nacl")
 )
 
 a = Analysis(
     ["entry.py"],
-    pathex=[PACKAGE_ROOT],
+    pathex=SOURCES,
     binaries=[],
-    datas=[],
+    datas=datas,
     hiddenimports=hidden,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # Hard Red Line R3 boundary: never ship pixel capture or vision-LLM wrappers in release binary.
+    excludes=[
+        "mss",
+        "pyautogui",
+        "pyscreeze",
+        "pymsgbox",
+        "pytweening",
+        "mouseinfo",
+        "anthropic",
+        "openai",
+        "cv2",
+        "PIL",
+        "tkinter",
+        "torch",
+        "transformers",
+        "PySide6",
+        "secdogie_agent.screen",
+        "secdogie_agent.mac_capture",
+        "secdogie_agent.launcher_menu",
+        "secdogie_agent.hud",
+    ],
     noarchive=False,
 )
 
@@ -65,13 +92,10 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    # UPX is off on purpose: packed binaries are a common antivirus false
-    # positive and can get silently killed on first launch (looks like a
-    # flash-exit with no log and no dialog). Size cost is acceptable.
     upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
-    console=not WINDOWED,
+    console=True,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

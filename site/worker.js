@@ -732,6 +732,12 @@ export default {
     // 6. Multilingual SPA entry routes (/zh, /en, /ja)
     const seg = path.replace(/^\/+|\/+$/g, "");
     if (SUPPORTED_LOCALES.has(seg)) {
+      if (path.endsWith("/")) {
+        return new Response(null, {
+          status: 308,
+          headers: { Location: `/${seg}${url.search}` },
+        });
+      }
       if (env.ASSETS) {
         const assetResp = await env.ASSETS.fetch(new Request(new URL("/index.html", url), request));
         const headers = new Headers(assetResp.headers);
