@@ -201,20 +201,24 @@ def test_phase5_tray_mode_default_onboarding_api_key_and_alpine_theme(tmp_path):
     assert "P.saveAndTestThinker(" in onboarding_qml
     assert "P.finishOnboarding()" in onboarding_qml
 
-    # Theme.qml, Soft.qml, MistBackdrop.qml, PaintedPanel.qml, and Tkinter desktop app adopt alpine theme
+    # Theme.qml & MistBackdrop.qml adopt the Tidal Coral dual-theme language (default light Morning Tide)
     theme_qml = (QML_ROOT / "Theme.qml").read_text(encoding="utf-8")
     assert "property bool dark: false" in theme_qml
-    assert "#256DA8" in theme_qml  # alpine sky blue
-    assert "#2B6644" in theme_qml  # garden moss green
-    assert "Qt.rgba(" in theme_qml  # frosted glass translucency
+    assert "#C15647" in theme_qml  # tidal coral cinnabar
+    assert "#2D6A73" in theme_qml  # sea celadon
+    assert "#FAF7F2" in theme_qml  # warm sea-sand paper
+    assert "#0C131C" in theme_qml  # deep night tide
+    assert "Qt.rgba(" in theme_qml
 
     backdrop_qml = (QML_ROOT / "aesper" / "MistBackdrop.qml").read_text(encoding="utf-8")
-    assert "peak" in backdrop_qml and "rgba(96,158,116" in backdrop_qml
+    assert "#FAF7F2" in backdrop_qml and "#0C131C" in backdrop_qml
+    assert "snow-capped mountain" not in backdrop_qml
 
-    desktop_src = DESKTOP_APP.read_text(encoding="utf-8")
-    assert "#EAF3FA" in desktop_src
-    assert "#1F66A3" in desktop_src
-    assert "#2B6644" in desktop_src
+    home_qml = (QML_ROOT / "Home.qml").read_text(encoding="utf-8")
+    assert 'objectName: "trayMinBtn"' in home_qml
+    assert "P.minimizeToTray()" in home_qml
+    assert 'objectName: "streamPage"' in home_qml
+    assert 'objectName: "pulsePage"' in home_qml
 
 
 def _png_size(path: Path) -> tuple[int, int]:
@@ -236,3 +240,25 @@ def test_phase5_squircle_icons_exist_with_valid_headers_and_dimensions():
     ico_data = ico.read_bytes()
     reserved, typ, count = struct.unpack("<HHH", ico_data[:6])
     assert reserved == 0 and typ == 1 and count >= 4
+    # Bundled QML copy guarantees QSystemTrayIcon finds a non-null icon in frozen PyInstaller builds
+    assert _png_size(QML_ROOT / "coral-icon.png") == (256, 256)
+
+
+def test_v2_minimize_to_tray_notifies_and_exposes_life_genesis(tmp_path):
+    ctrl = _FakeController(tmp_path)
+    ctrl._snap.genesis_status = {
+        "tier": "standard", "mounted_shards": 2, "total_mb": 512.0,
+        "disk_budget_gb": 4.0, "cortical_trained": True,
+    }
+    ctrl._snap.life_status = {"mode": "dmn", "cycle": 12, "anchors": 44, "active": True}
+    presence = Presence(ctrl, idle=lambda: 5.0, clock=lambda: 200.0)
+    notified = []
+    presence._on_minimized_to_tray = lambda: notified.append(True)
+    snap = presence.tick()
+    assert snap["life"]["mode"] == "dmn" and snap["life"]["cycle"] == 12
+    assert snap["genesis"]["shards"] == 2 and snap["genesis"]["corticalTrained"] is True
+
+    presence.minimize_to_tray()
+    assert presence.home_open is False
+    assert notified == [True]
+

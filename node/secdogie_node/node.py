@@ -105,11 +105,16 @@ from secdogie_citadel.thinker import Thinker, load_config
 from secdogie_citadel.usage import read_usage
 from secdogie_dialogue.agent_bridge import OperatorBridge
 from secdogie_dialogue.dialogue import system_status
-from secdogie_dialogue.microplanner import MicroPlanner, resolve_clarify_choice
+from secdogie_dialogue.microplanner import MicroPlanner, is_common_short_word, resolve_clarify_choice
 from secdogie_dialogue.protocol import ControlOp, MemoryCandidatePacket
 from secdogie_dialogue.publisher import SnapshotPublisher
 from secdogie_dialogue.session import DialogueSession, SessionRouter
-from secdogie_dialogue.web_answer import answer_without_key, lookup_shorthand_meaning, verify_fuzzy_candidates
+from secdogie_dialogue.web_answer import (
+    answer_without_key,
+    lookup_shorthand_meaning,
+    search_web_summary,
+    verify_fuzzy_candidates,
+)
 from secdogie_identity import Allowlist, require_trust
 from secdogie_transport import (
     ChannelMux,
@@ -211,6 +216,17 @@ class Node:
             self.aliases = LearnedAliasStore.load(Path(cfg.cortex_path) / "learned_aliases.json")
         else:
             self.aliases = LearnedAliasStore()
+        # Self-heal legacy profiles where common greetings/short words (e.g. "hi" -> "Higgsfield") were polluted
+        alias_map = getattr(self.aliases, "_entries", None)
+        if isinstance(alias_map, dict):
+            stale_keys = [k for k in list(alias_map) if is_common_short_word(k)]
+            for k in stale_keys:
+                alias_map.pop(k, None)
+            if stale_keys and cfg.cortex_path:
+                try:
+                    self.aliases.save(Path(cfg.cortex_path) / "learned_aliases.json")
+                except OSError:
+                    pass
         self.goal_stack = GoalStack(alias_store=self.aliases)
         self.working_memory = WorkingMemory()
         self.fuzzy_recall = default_fuzzy_recall()
@@ -238,7 +254,8 @@ class Node:
                                                    active=Endpoint("local", *self.channel.address)))
             self.router = SessionRouter(self.mux, accept=self._accept)
             self.policy.attach(self.mux, may_send=self.apps.contains)
-            admin.serve(self.mux, {"status": self.status}, may_send=self.apps.contains)
+            admin.serve(self.mux, {"status": self.status, "genesis_status": self.genesis_status},
+                        may_send=self.apps.contains)
         except Exception:
             self.channel.close()
             raise
@@ -507,22 +524,75 @@ class Node:
         log.warning("external model failed for %r (%s): %s", title, err.get("code", "error"), err.get("reason_en", ""))
         self._send(system_status("thinker_err: " + json.dumps(err, ensure_ascii=False)))
 
+    def _query_life_memory(self, query: str) -> tuple[str, str] | None:
+        """Consult hot-mounted ``SDMEM001`` v2 memory shards when ``LifeDaemon`` is attached."""
+        with self._lock:
+            daemon = self.life_daemon
+        genesis = getattr(daemon, "genesis", None) if daemon is not None else None
+        pool = getattr(genesis, "pool", None) if genesis is not None else None
+        if pool is None or not hasattr(pool, "lookup_text"):
+            return None
+        try:
+            if getattr(pool, "shard_count", 0) <= 0:
+                return None
+            hits = pool.lookup_text(query, top_k=1)
+        except Exception:  # noqa: BLE001
+            return None
+        if not hits:
+            return None
+        top = hits[0]
+        sim = float(getattr(top, "similarity", 0.0) or 0.0)
+        if sim < 0.42:
+            return None
+        meta = getattr(top, "metadata", None) or {}
+        snippet = str(meta.get("summary") or meta.get("text") or meta.get("value") or "").strip()
+        concept = str(getattr(top, "concept_id", "") or "").strip()
+        if not snippet:
+            return None
+        label = f"SDMEM:{concept}" if concept else "SDMEM"
+        return snippet[:320], label
+
     def _settle(self, goal_id: str, title: str, d, involvement) -> str | None:
         """Act on a verdict that needs no question: a hold, an answer in words, or the task begins."""
         self._emit_thinker_error(title, getattr(d, "teacher_error", None))
+        user_lang = language(title)
         if involvement.disposition == SAY:
             says = d.says
             reply_source = d.source
+            # Guard against shipped Gen-1 hippocampus echoing a mismatched-language or wrong-intent greeting lesson
+            # (e.g. English "hi", or "thanks" / "bye" / "晚安" / "谢谢", echoing Chinese "你好！今天想做点什么？"),
+            # while preserving genuine same-language learned lessons (e.g. "hi" -> "Hi! I'm here.").
+            if says and reply_source == "lesson":
+                wrong_lang = language(says) != user_lang
+                generic_greet_echo = says.strip() in ("你好！今天想做点什么？", "你好!今天想做点什么?")
+                norm_title = title.strip(" \t\r\n?？!！。.,，~～").lower()
+                is_zh_hello = norm_title in ("你好", "你好呀", "你好啊", "您好", "嗨", "哈喽", "哈罗")
+                if wrong_lang or (generic_greet_echo and not is_zh_hello):
+                    tailored = self._planner.classify_talk_reply(title, lang=user_lang)
+                    if tailored is not None:
+                        says = tailored
+                        reply_source = "local-microplanner"
+                    elif wrong_lang:
+                        says = ""
             if not says:
                 kind_ans = (d.answers.get("kind") or ("ask",))[0] if d.answers else "ask"
-                says, reply_source = answer_without_key(
-                    title,
-                    kind=kind_ans,
-                    lang=language(title),
-                    enable_web=self.cfg.web_search,
-                    fetcher=self.cfg.web_fetcher,
-                    planner=self._planner,
-                )
+                if kind_ans == "ask":
+                    mem_hit = self._query_life_memory(title)
+                    if mem_hit is not None:
+                        mem_summary, mem_src = mem_hit
+                        says = self._planner.compose_answer(
+                            title, mem_summary, source_label=mem_src, lang=user_lang,
+                        )
+                        reply_source = "sdmem"
+                if not says:
+                    says, reply_source = answer_without_key(
+                        title,
+                        kind=kind_ans,
+                        lang=user_lang,
+                        enable_web=self.cfg.web_search,
+                        fetcher=self.cfg.web_fetcher,
+                        planner=self._planner,
+                    )
             self._read(title, d, source_override=reply_source)
             if says:
                 self._say(says)
@@ -531,6 +601,13 @@ class Node:
         if involvement.disposition == HOLD:
             if d.says:
                 self._letter(d.says)
+            else:
+                fallback_hold = (
+                    "I held this request locally because its action scope or safety risk isn't safe to proceed automatically."
+                    if user_lang == "en"
+                    else "这项请求已被本地门控暂缓——它的操作影响或风险还不适合直接自动执行。"
+                )
+                self._letter(fallback_hold)
             return f"refused: goal {goal_id}: {d.category or 'held'}"
         if involvement.disposition != ASK:
             self._queue(goal_id, title, d.says)
@@ -613,6 +690,26 @@ class Node:
                 )
                 return f"answered: goal {goal_id}: alias_learned", title
 
+        # 0b. Bare connectivity pings ("test" / "ping" / "测试") return real node/Genesis status instead of silent hold
+        clean_low = raw.strip(" \t\r\n?？!！。.,，~～").lower()
+        if clean_low in ("test", "testing", "ping", "测试", "测试一下", "测一下"):
+            ul = language(raw)
+            gs = self.genesis_status()
+            shards = int(gs.get("mounted_shards") or 0)
+            mb = float(gs.get("total_mb") or 0.0)
+            mode = str(getattr(getattr(self.life_daemon, "mode", None), "value", "") or "ready")
+            if ul == "en":
+                self._say(
+                    f"Online locally · mode={mode} · Genesis shards={shards} ({mb:.1f} MB). "
+                    "Ask a question or give me a task."
+                )
+            else:
+                self._say(
+                    f"本地节点在线 · 状态 {mode} · 已挂载记忆分片 {shards}（{mb:.1f} MB）。"
+                    "直接发问题或任务即可。"
+                )
+            return f"answered: goal {goal_id}: talk", title
+
         # 1. Layer 1 cold-start & already-learned pure slang discourse intents (WDYM/WTH/IDK/LGTM/OK/KK/NVM)
         intent = detect_discourse_intent(raw, alias_store=self.aliases)
         if intent:
@@ -626,22 +723,27 @@ class Node:
             return f"answered: goal {goal_id}: {intent}", title
 
         # 2. Already-learned non-discourse alias hit (instant local O(1) lookup, zero web calls)
-        known_alias = self.aliases.lookup(raw)
-        if known_alias is not None:
-            if any(r == ROLE_ACT for r, _ in known_alias.sememes):
-                return None, known_alias.expansion
-            reply_lang = language(known_alias.expansion) if known_alias.expansion else language(raw)
-            self._say(
-                f"明白，你说的「{raw}」（{known_alias.expansion}）我记着呢。"
-                if reply_lang != "en"
-                else f"Got it — I remember “{raw}” means “{known_alias.expansion}”."
-            )
-            return f"answered: goal {goal_id}: talk", title
+        if not is_common_short_word(raw):
+            known_alias = self.aliases.lookup(raw)
+            if known_alias is not None:
+                if any(r == ROLE_ACT for r, _ in known_alias.sememes):
+                    return None, known_alias.expansion
+                reply_lang = language(known_alias.expansion) if known_alias.expansion else language(raw)
+                self._say(
+                    f"明白，你说的「{raw}」（{known_alias.expansion}）我记着呢。"
+                    if reply_lang != "en"
+                    else f"Got it — I remember “{raw}” means “{known_alias.expansion}”."
+                )
+                return f"answered: goal {goal_id}: talk", title
+
+        # 2b. Never treat everyday greetings / short words ("hi", "yo", "bye", "thanks") as unknown OOV shorthand
+        if is_common_short_word(raw):
+            return None, title
 
         # 3. Layer 2 dynamic one-shot acquisition (with 3-channel Fuzzy Associative Recall for typos/prefixes)
         nov = self._novelty_of(raw)
         oov_tok = detect_unknown_shorthand(raw, alias_store=self.aliases, novelty=nov)
-        if oov_tok:
+        if oov_tok and not is_common_short_word(oov_tok):
             display_tok = raw.strip(" \t\r\n?？!！。.,，、~～…\"'“”‘’()（）[]【】") or oov_tok
             reply_lang = language(self._last_user_text) if self._last_user_text else "zh"
 
@@ -656,6 +758,29 @@ class Node:
                 min_score=0.55,
                 min_margin=0.10,
             )
+            # If the user already typed the exact canonical name (e.g. "Higgsfield"), describe it directly
+            # instead of asking "Did you mean Higgsfield?".
+            if fuzzy_hits and fuzzy_hits[0].canonical.strip().lower() == display_tok.lower():
+                exact = fuzzy_hits[0]
+                snippet = (
+                    search_web_summary(exact.canonical, lang=reply_lang, fetcher=self.cfg.web_fetcher)
+                    if self.cfg.web_search
+                    else None
+                )
+                if snippet is not None and snippet.summary:
+                    self._say(
+                        self._planner.compose_answer(
+                            exact.canonical, snippet.summary, source_label=snippet.source, lang=reply_lang,
+                        )
+                    )
+                elif reply_lang == "en":
+                    desc = f" — {exact.description}." if exact.description else "."
+                    self._say(f"{exact.canonical}{desc} What would you like to know or do with it?")
+                else:
+                    desc = f"（{exact.description}）" if exact.description else ""
+                    self._say(f"「{exact.canonical}」{desc}。你想查它的哪方面，还是围绕它做什么？")
+                return f"answered: goal {goal_id}: talk", title
+
             if fuzzy_hits and (has_partial_hint or fuzzy_hits[0].score >= 0.72):
                 top = fuzzy_hits[0]
                 gap = (top.score - fuzzy_hits[1].score) if len(fuzzy_hits) > 1 else top.score

@@ -253,6 +253,13 @@ def line_from(entry, titles: dict[str, str], lang: str = "zh") -> dict | None:
     None for what the conversation does not show (replies to requests)."""
     if entry.who == "you":
         return line("you", entry.text)
+    if entry.text.startswith("proactive["):
+        head, sep, body = entry.text.partition("]: ")
+        if sep and body.strip():
+            prov = head[len("proactive["):].strip()
+            item = line("proactive", body.strip(), "coral")
+            item["provenance"] = prov
+            return item
     if entry.text.startswith("thinker_err: "):
         try:
             err = json.loads(entry.text[len("thinker_err: "):])

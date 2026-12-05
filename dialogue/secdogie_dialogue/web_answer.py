@@ -15,6 +15,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,8 +26,22 @@ from .microplanner import MicroPlanner
 
 Fetcher = Callable[[str, float], tuple[int, str]]
 
-_USER_AGENT = "SecDogie/1.2 (local-companion; +https://github.com/Larrydev-cpp/secdogie)"
+_USER_AGENT = "SecDogie/2.0 (local-companion; +https://secdogie.com)"
 _MAX_BODY_BYTES = 262_144
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """Build a verified HTTPS context, preferring bundled ``certifi`` CA store in frozen binaries."""
+    try:
+        import certifi  # type: ignore[import-not-found]
+
+        ca = certifi.where()
+        if ca:
+            return ssl.create_default_context(cafile=ca)
+    except Exception:  # noqa: BLE001
+        pass
+    return ssl.create_default_context()
+
 
 _WEATHER_MARKERS = (
     "天气", "气温", "温度", "下雨", "下雪", "台风", "空气质量", "冷不冷", "热不热",
@@ -78,11 +93,11 @@ def _default_fetch(url: str, timeout: float = 3.5) -> tuple[int, str]:
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed HTTPS public search endpoints
+        with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:  # noqa: S310 - fixed HTTPS public endpoints
             status = int(getattr(resp, "status", 200) or 200)
             raw = resp.read(_MAX_BODY_BYTES)
             return status, raw.decode("utf-8", errors="replace")
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+    except (urllib.error.URLError, ssl.SSLError, TimeoutError, OSError, ValueError):
         return 0, ""
 
 
@@ -301,6 +316,107 @@ def _fetch_duckduckgo(query: str, lang: str, timeout: float, fetch: Fetcher) -> 
     return None
 
 
+def _fetch_open_meteo(city: str, lang: str, timeout: float, fetch: Fetcher) -> WebSnippet | None:
+    """Zero-API-key fallback weather via Open-Meteo geocoding + forecast APIs."""
+    if not city:
+        return None
+    geo_url = "https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode({
+        "name": city,
+        "count": "1",
+        "language": "en" if lang == "en" else "zh",
+        "format": "json",
+    })
+    st, body = fetch(geo_url, timeout)
+    if st != 200 or not body:
+        return None
+    try:
+        results = (json.loads(body).get("results")) or []
+        if not results:
+            return None
+        first = results[0]
+        lat, lon = first["latitude"], first["longitude"]
+        place = str(first.get("name") or city)
+    except (ValueError, KeyError, TypeError, IndexError):
+        return None
+    fc_url = "https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({
+        "latitude": f"{lat}",
+        "longitude": f"{lon}",
+        "current": "temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m",
+        "daily": "temperature_2m_min,temperature_2m_max",
+        "forecast_days": "1",
+        "timezone": "auto",
+    })
+    st2, body2 = fetch(fc_url, timeout)
+    if st2 != 200 or not body2:
+        return None
+    try:
+        d = json.loads(body2)
+        cur = d.get("current") or {}
+        temp = cur.get("temperature_2m")
+        if temp is None:
+            return None
+        feels = cur.get("apparent_temperature")
+        hum = cur.get("relative_humidity_2m")
+        wind = cur.get("wind_speed_10m")
+        daily = d.get("daily") or {}
+        lo = (daily.get("temperature_2m_min") or [None])[0]
+        hi = (daily.get("temperature_2m_max") or [None])[0]
+        if lang == "en":
+            parts = [f"{place}: {temp}°C"]
+            if feels is not None:
+                parts.append(f"feels like {feels}°C")
+            if lo is not None and hi is not None:
+                parts.append(f"today {lo}–{hi}°C")
+            if hum is not None:
+                parts.append(f"humidity {hum}%")
+            summary = ", ".join(parts) + "."
+        else:
+            parts = [f"{place}当前气温 {temp}°C"]
+            if feels is not None:
+                parts.append(f"体感 {feels}°C")
+            if lo is not None and hi is not None:
+                parts.append(f"今日 {lo}~{hi}°C")
+            if hum is not None:
+                parts.append(f"湿度 {hum}%")
+            if wind is not None:
+                parts.append(f"风速 {wind} km/h")
+            summary = "，".join(parts) + "。"
+        return WebSnippet(title=place, summary=summary, source="Open-Meteo", url=fc_url)
+    except (ValueError, KeyError, TypeError, IndexError):
+        return None
+
+
+def _fetch_baidu_baike(topic: str, timeout: float, fetch: Fetcher) -> WebSnippet | None:
+    """Zero-API-key Chinese encyclopedia fallback when Wikipedia is unreachable."""
+    if not topic:
+        return None
+    url = "https://baike.baidu.com/api/openapi/BaikeLemmaCardApi?" + urllib.parse.urlencode({
+        "scope": "103",
+        "format": "json",
+        "appid": "379020",
+        "bk_key": topic,
+        "bk_length": "400",
+    })
+    st, body = fetch(url, timeout)
+    if st != 200 or not body:
+        return None
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    abstract = str(data.get("abstract") or data.get("desc") or "").strip()
+    if len(abstract) < 12:
+        return None
+    return WebSnippet(
+        title=str(data.get("title") or topic),
+        summary=_trim_summary(abstract),
+        source="百度百科",
+        url=str(data.get("url") or url),
+    )
+
+
 def search_web_summary(
     text: str,
     *,
@@ -315,11 +431,19 @@ def search_web_summary(
         hit = _fetch_weather(city, lang, timeout, fetch)
         if hit is not None:
             return hit
+        if city:
+            hit = _fetch_open_meteo(city, lang, timeout, fetch)
+            if hit is not None:
+                return hit
         return _fetch_duckduckgo(query, lang, timeout, fetch)
 
     hit = _fetch_wikipedia(query, lang, timeout, fetch)
     if hit is not None:
         return hit
+    if lang != "en":
+        hit = _fetch_baidu_baike(query, timeout, fetch)
+        if hit is not None:
+            return hit
     return _fetch_duckduckgo(query, lang, timeout, fetch)
 
 

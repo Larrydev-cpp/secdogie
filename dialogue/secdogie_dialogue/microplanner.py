@@ -71,6 +71,55 @@ DEAD_END_PHRASES: tuple[str, ...] = (
     "okay, listening",
 )
 
+# Everyday short conversational phrases kept strictly inside dialogue/ (never in citadel/ decision path)
+_GREETING_WORDS: frozenset[str] = frozenset({
+    "hi", "hii", "hello", "hey", "heyy", "yo", "sup", "hola", "hi there", "hello there", "hey there",
+    "你好", "你好呀", "你好啊", "您好", "嗨", "哈喽", "哈罗", "在吗", "在不在", "在么", "有人吗",
+})
+_MORNING_WORDS: frozenset[str] = frozenset({
+    "gm", "good morning", "morning", "早", "早安", "早上好", "早上好呀", "上午好", "中午好", "下午好", "晚上好",
+})
+_NIGHT_WORDS: frozenset[str] = frozenset({
+    "gn", "good night", "goodnight", "nighty", "晚安", "晚安呀", "睡了", "去睡了",
+})
+_BYE_WORDS: frozenset[str] = frozenset({
+    "bye", "byebye", "goodbye", "see you", "see ya", "cya", "ttyl", "再见", "拜拜", "拜", "回见", "先走了",
+})
+_THANKS_WORDS: frozenset[str] = frozenset({
+    "thanks", "thank you", "thx", "ty", "tysm", "appreciated", "谢谢", "谢谢你", "多谢", "感谢", "辛苦了", "谢了",
+})
+_HOW_ARE_YOU: frozenset[str] = frozenset({
+    "how are you", "hows it going", "how are u", "你好吗", "最近怎么样", "还好吗", "怎么样",
+})
+_PING_WORDS: frozenset[str] = frozenset({
+    "test", "testing", "ping", "hello world", "测试", "测试一下", "测一下", "连通性测试",
+})
+_IDENTITY_WORDS: frozenset[str] = frozenset({
+    "你是谁", "你叫什么", "你叫什么名字", "你能做什么", "你能干嘛", "你会什么", "介绍一下你自己", "自我介绍",
+    "who are you", "what are you", "what can you do", "introduce yourself", "your name",
+})
+_IDENTITY_PHRASES: tuple[str, ...] = (
+    "who are you", "what can you do", "what are you", "你是谁", "你能做什么", "你能干嘛", "你会什么",
+)
+_PUSHBACK_MARKERS: tuple[str, ...] = (
+    "你有病", "有病吧", "有病吗", "笨蛋", "傻逼", "沙雕", "智障", "废物", "真蠢", "好蠢", "垃圾", "胡说八道", "答非所问", "闭嘴",
+    "are you stupid", "you stupid", "idiot", "moron", "dumb", "shut up", "useless", "nonsense", "you suck", "wtf is wrong",
+)
+
+COMMON_SHORT_WORDS: frozenset[str] = frozenset({
+    "hi", "hey", "hello", "hola", "yo", "sup", "gm", "gn", "ok", "kk", "yes", "yep", "yeah", "no", "nope", "nah",
+    "bye", "cya", "thx", "ty", "np", "gg", "lol", "haha", "hmm", "huh", "wow", "oops", "sorry", "please", "thanks",
+    "test", "ping", "help", "info", "status", "hi there", "测试", "你好", "在吗", "谢谢", "再见", "早安", "晚安",
+})
+
+
+def is_common_short_word(text: str) -> bool:
+    """Return True for common greetings/acks/pings that must never trigger OOV shorthand or alias pollution."""
+    raw = (text or "").strip(" \t\r\n?？!！。.,，、~～…\"'“”‘’()（）[]【】").lower()
+    if not raw:
+        return False
+    return raw in COMMON_SHORT_WORDS or _norm_text(raw) in COMMON_SHORT_WORDS
+
 # Relative decision importance when ranking uncertain dimensions by information gain
 _Q_WEIGHT: dict[str, float] = {
     "others": 1.35,
@@ -880,17 +929,133 @@ class MicroPlanner:
             "你可以换个更具体的关键词再问我、检查网络连接，或在「门」页接上外部 AI 模型。"
         )
 
+    def classify_talk_reply(self, text: str, *, lang: str = "zh") -> str | None:
+        """Return a natural, intent- and language-matched reply for everyday conversational turns.
+
+        Lives strictly inside the ``dialogue/`` expression layer (never on ``citadel/``'s decision path).
+        Returns ``None`` when the utterance does not match a clear conversational move.
+        """
+        raw = (text or "").strip()
+        if not raw:
+            return None
+        lang_key = "en" if lang == "en" else "zh"
+        norm = _norm_text(raw)
+        low = raw.lower().strip(" \t\r\n.,!?~…\"'“”‘’()（）")
+
+        if norm in _PING_WORDS or low in _PING_WORDS:
+            return (
+                "Link check passed — local node and cortex are responding normally."
+                if lang_key == "en"
+                else "链路正常，本地节点与前额叶响应正常。"
+            )
+        if any(m in norm or m in low for m in _PUSHBACK_MARKERS):
+            return self._pick_talk_skeleton(
+                "talk_pushback",
+                (
+                    ("pb_a", "Fair — if my last reply missed the mark, tell me what went wrong or what you actually wanted, and I'll skip the filler."),
+                    ("pb_b", "That reply wasn't helpful. Say the exact question or task you want handled and I'll address it directly."),
+                )
+                if lang_key == "en"
+                else (
+                    ("pb_a", "抱歉，刚才确实没接好。直接告诉我哪句不对，或者你真正想查、想办的事，我不说废话。"),
+                    ("pb_b", "刚才回得不对。你把具体问题或任务抛给我，我直接处理。"),
+                ),
+            )
+        if norm in _IDENTITY_WORDS or any(m in low for m in _IDENTITY_PHRASES):
+            return (
+                "I'm SecDogie, a local-first Artificial Life companion. I run continuously on your own devices with zero screenshots and zero cloud plaintext, guard risky actions locally, and answer via local memory shards or zero-key web lookup (you can also connect your own model key on the Gate tab)."
+                if lang_key == "en"
+                else "我是 SecDogie，运行在你自有设备上的本地人工生命体：后台持续演化记忆与多设备协同、本地拦截高风险操作（零截屏、零云端明文），支持本地记忆分片与无 Key 联网查询；需要深度长对话时，也可以在「门与心」接入你自己的外部模型 Key。"
+            )
+        if norm in _NIGHT_WORDS or low in _NIGHT_WORDS:
+            return (
+                "Good night. I'll stay quiet in the status bar and consolidate memory while idle."
+                if lang_key == "en"
+                else "晚安，我留在状态栏安静待命，空闲时整理今天的记忆。"
+            )
+        if norm in _MORNING_WORDS or low in _MORNING_WORDS:
+            return (
+                "Good morning. The local node is up — what would you like to tackle first?"
+                if lang_key == "en"
+                else "早安，本地节点在线。今天先处理哪件事？"
+            )
+        if norm in _BYE_WORDS or low in _BYE_WORDS:
+            return (
+                "See you later. I'll stay tucked in the status bar whenever you need me."
+                if lang_key == "en"
+                else "回见，我留在状态栏里，有事随时叫我。"
+            )
+        if norm in _THANKS_WORDS or low in _THANKS_WORDS:
+            return (
+                "You're welcome. Let me know if anything else comes up."
+                if lang_key == "en"
+                else "不客气，还有需要随时说。"
+            )
+        if norm in _HOW_ARE_YOU or low in _HOW_ARE_YOU:
+            return (
+                "Running steadily here. What are you working on?"
+                if lang_key == "en"
+                else "这边一切平稳，本地节点在线。你在忙什么？"
+            )
+        if norm in _GREETING_WORDS or low in _GREETING_WORDS:
+            return self._pick_talk_skeleton(
+                "talk_greet",
+                (
+                    ("gr_a", "Hi — local node is online. What would you like to look up or handle?"),
+                    ("gr_b", "Hey, I'm here locally. Ask a question or give me a task."),
+                )
+                if lang_key == "en"
+                else (
+                    ("gr_a", "你好，本地节点在线。想查点什么，还是直接交给我一件事？"),
+                    ("gr_b", "在的，直接说你的问题或想办的事就好。"),
+                ),
+            )
+        return None
+
+    def _pick_talk_skeleton(self, group: str, choices: Sequence[tuple[str, str]]) -> str:
+        """Select a phrasing candidate honoring the 3-turn skeleton cooldown."""
+        if not choices:
+            return ""
+        history = getattr(self, "_recent_skeletons", None)
+        for sid, text in choices:
+            full_id = f"{group}:{sid}"
+            if history is None or full_id not in history:
+                if history is not None:
+                    history.append(full_id)
+                return text
+        sid, text = choices[0]
+        if history is not None:
+            history.append(f"{group}:{sid}")
+        return text
+
     def compose_talk(self, text: str, *, kind: str = "chat", lang: str = "zh") -> str:
         """Compose a natural non-dead-end reply for chat / feelings / unclear remarks without an external model."""
         lang_key = "en" if lang == "en" else "zh"
+        matched = self.classify_talk_reply(text, lang=lang_key)
+        if matched is not None:
+            return matched
         if kind in ("feel", "vent"):
             if lang_key == "en":
                 return "That sounds draining. Want to talk it through for a minute, or hand me one small thing to take off your plate?"
             return "听起来挺累的。想先聊聊具体发生了什么，还是把一件烦心的小事直接交给我处理？"
         if kind == "chat":
-            if lang_key == "en":
-                return "I'm here. Ask me a question or tell me one concrete task you'd like me to take care of."
-            return "我在呢。你可以直接问我问题，或者告诉我一件具体想办的事。"
+            raw = (text or "").strip()
+            if raw.endswith(("?", "？")):
+                if lang_key == "en":
+                    return "I didn't match a verified local answer for that question. Try phrasing the topic directly for web lookup, or connect an external model key on the Gate tab."
+                return "这个问题本地还没有现成记录。你可以换个更明确的关键词让我联网查摘要，或在「门与心」接入外部模型 Key。"
+            return self._pick_talk_skeleton(
+                "talk_open",
+                (
+                    ("op_a", "Running locally without an external LLM key, so I keep replies grounded rather than guessing. Ask a concrete question to search or tell me a task to evaluate."),
+                    ("op_b", "Got it — give me a specific question to look up or an action you want reviewed, and I'll handle it locally."),
+                )
+                if lang_key == "en"
+                else (
+                    ("op_a", "当前在本地无 Key 模式，我不会硬编泛泛的回复。你可以直接发一个具体问题让我联网查，或者交代一件要处理的任务。"),
+                    ("op_b", "如果要我查资料、解释概念或把关某项操作，直接发具体内容就行；需要开放式长对话可在「门与心」接入外部模型 Key。"),
+                ),
+            )
         if lang_key == "en":
             return "I didn't quite catch what you need yet—would you like an explanation, or should I perform a specific action?"
         return "我还没完全听出你想要哪一步——是想让我查资料解答，还是直接帮你处理某件事？"

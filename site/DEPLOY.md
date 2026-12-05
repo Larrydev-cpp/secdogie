@@ -41,6 +41,11 @@ wrangler deploy
 
 Then attach custom domain `secdogie.com` (and `www.secdogie.com` redirect) in the Cloudflare Dashboard → Workers & Pages → `secdogie-edge` → Settings → Domains & Routes.
 
+> **Important (Cloudflare Pages vs. Workers Git integration):**
+> - Set **Root directory** to **`site`** when deploying with `npx wrangler deploy` (so Cloudflare loads `site/wrangler.toml`, `UserEdgeHub` Durable Object, and `/api/*` endpoints).
+> - If deploying purely as static **Cloudflare Pages**, set **Build output directory** to **`site`** (do **not** point it at legacy files; `docs/index.html` is kept synced as a static standalone fallback only, without `/api/*` signaling endpoints).
+> - When attaching a custom preview domain (e.g. `https://ai.am000.dpdns.org`), override `PUBLIC_ORIGIN` in Worker Variables so OAuth callbacks match your host.
+
 ## 5. Production Privacy Verification Checklist
 
 1. `GET https://secdogie.com/api/health` returns `200` with `{"ok": true, "locales": ["zh", "en", "ja"]}`.

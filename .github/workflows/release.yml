@@ -36,7 +36,9 @@ env:
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
-  # --- Python agent: one single-file executable per OS -----------------------
+  # --- Zero-pixel V2 Python agent: one single-file executable per OS ---------
+  # Installs agent with --no-deps so legacy V1 pixel-capture libraries (mss,
+  # pyautogui, anthropic) are never present in the release build environment.
   build-agent:
     strategy:
       fail-fast: false
@@ -63,14 +65,25 @@ jobs:
           python-version: "3.11"
           architecture: ${{ matrix.python_arch || 'x64' }}
 
-      - name: Build single-file executable
+      - name: Build zero-pixel V2 single-file executable
         shell: bash
-        working-directory: agent
         run: |
           python -m pip install --upgrade pip
-          pip install -e . pyinstaller
-          cd packaging
+          pip install ./identity ./citadel ./life certifi pyinstaller==6.22.3
+          pip install --no-deps ./agent
+          cd agent/packaging
           pyinstaller secdogie-agent.spec --distpath ./dist --workpath ./build --noconfirm
+
+      - name: Verify zero-pixel boundary & sub-10ms harness
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            agent/packaging/dist/secdogie-agent.exe --zero-pixel-check
+            agent/packaging/dist/secdogie-agent.exe --bench 20
+          else
+            agent/packaging/dist/secdogie-agent --zero-pixel-check
+            agent/packaging/dist/secdogie-agent --bench 20
+          fi
 
       - name: Stage artifact
         shell: bash
@@ -87,9 +100,68 @@ jobs:
           name: ${{ matrix.asset }}
           path: staging/*
 
-  # --- Studio: the desktop companion, one folder (an .app on macOS) per OS -----
-  # The same binary is the window, --self-test and the node child, so each build
-  # proves itself with --self-test (profile, node, link, stop) before it ships.
+  # --- Standalone 24/7 ALI Life Daemon + First-Boot Genesis CLI --------------
+  build-life:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: life-linux-x86_64
+          - os: windows-latest
+            asset: life-windows-x86_64
+          - os: macos-latest
+            asset: life-macos-arm64
+            python_arch: arm64
+          - os: macos-latest
+            asset: life-macos-x86_64
+            python_arch: x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: ${{ matrix.python_arch || 'x64' }}
+
+      - name: Build single-file executable
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          pip install ./identity ./citadel ./training ./life certifi pyinstaller==6.22.3
+          cd life/packaging
+          pyinstaller secdogie-life.spec --distpath ./dist --workpath ./build --noconfirm
+
+      - name: Smoke-test bundled 16K basis & Genesis dry-init
+        shell: bash
+        run: |
+          tmp_state="$(mktemp -d)"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            life/packaging/dist/secdogie-life.exe --state-dir "$tmp_state/life" --shards-dir "$tmp_state/born" --genesis standard --genesis-dry-init --ticks 1
+          else
+            life/packaging/dist/secdogie-life --state-dir "$tmp_state/life" --shards-dir "$tmp_state/born" --genesis standard --genesis-dry-init --ticks 1
+          fi
+          rm -rf "$tmp_state"
+
+      - name: Stage artifact
+        shell: bash
+        run: |
+          mkdir -p staging
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp life/packaging/dist/secdogie-life.exe "staging/${{ matrix.asset }}.exe"
+          else
+            cp life/packaging/dist/secdogie-life "staging/${{ matrix.asset }}"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: staging/*
+
+  # --- Studio: Tidal Coral native Qt Quick desktop companion -----------------
+  # The same binary is the window, --self-test and the node child (with LifeDaemon
+  # + First-Boot Genesis + bundled canonical_basis_16k.bin + OS status bar tray).
   build-studio:
     strategy:
       fail-fast: false
@@ -129,21 +201,27 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           # not editable: PyInstaller's analysis cannot see through editable installs
-          pip install ./identity "./transport[webrtc]" ./citadel ./policy ./dialogue ./node "./studio[gui]" \
-            pyinstaller==6.22.3 pillow  # pillow: PyInstaller turns the PNG icon into .icns on macOS
+          pip install ./identity "./transport[webrtc]" ./citadel ./policy ./dialogue ./node ./life ./training "./studio[gui]" \
+            certifi pyinstaller==6.22.3 pillow
           cd studio
           pyinstaller packaging/secdogie-studio.spec --distpath ./dist --workpath ./build --noconfirm
 
-      - name: Self-test the built app
+      - name: Verify V2 assets & self-test the built app
         shell: bash
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           if [ "${{ runner.os }}" = "macOS" ]; then
+            res_root="studio/dist/secdogie Studio.app/Contents/Frameworks"
+            [ -f "$res_root/born/canonical_basis_16k.bin" ] || [ -f "studio/dist/secdogie Studio.app/Contents/Resources/born/canonical_basis_16k.bin" ]
             "studio/dist/secdogie Studio.app/Contents/MacOS/secdogie-studio" --self-test
           elif [ "${{ runner.os }}" = "Windows" ]; then
+            test -f "studio/dist/secdogie-studio/_internal/born/canonical_basis_16k.bin"
+            test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/coral-icon.png"
             studio/dist/secdogie-studio/secdogie-studio.exe --self-test
           else
+            test -f "studio/dist/secdogie-studio/_internal/born/canonical_basis_16k.bin"
+            test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/coral-icon.png"
             studio/dist/secdogie-studio/secdogie-studio --self-test
           fi
 
@@ -343,7 +421,7 @@ jobs:
           path: staging/*
 
   publish:
-    needs: [build-agent, build-studio, build-tunnel, build-atlas, build-atlas-universal]
+    needs: [build-agent, build-life, build-studio, build-tunnel, build-atlas, build-atlas-universal]
     runs-on: ubuntu-latest
     # Publish even if one arch failed (Intel Python on ARM can flake). A
     # cancelled run still skips. A manual run publishes only when given a tag.
@@ -366,16 +444,8 @@ jobs:
           mkdir -p release pkg
 
           # package name binary inner [extra files...]
-          # Produces:
-          #  * a bare binary named secdogie-<component>-<platform>-<version>[.exe]
-          #    self-contained (built-in menu, config in the user dir, launchers are
-          #    optional), so nothing needs to sit beside it.
-          #  * a .zip with docs + the double-click launcher, for anyone who wants
-          #    the full bundle (a console window on Windows, the macOS Gatekeeper
-          #    right-click-open helper, etc.).
           package() {
             local name="$1"; local binary="$2"; local inner="$3"; shift 3
-            # Bare binary, keeping the extension so Windows still recognizes it.
             local ext=""; case "$inner" in *.exe) ext=".exe" ;; esac
             cp "$binary" "release/${name}${ext}"
             [ -x "$binary" ] && chmod +x "release/${name}${ext}" || true
@@ -384,15 +454,22 @@ jobs:
             cp "$binary" "$dir/${inner}"
             [ -f "$dir/${inner}" ] && [ -x "$binary" ] && chmod +x "$dir/${inner}" || true
             for d in "$@"; do cp "$d" "$dir/"; done
-            # keep shell launchers executable inside the zip
             chmod +x "$dir"/*.command "$dir"/*.sh 2>/dev/null || true
             (cd pkg && zip -r "../release/${name}.zip" "${name}")
           }
 
-          # Agent binaries (one per platform). Keep .exe on Windows so it runs;
-          # give it a clean inner name regardless of the artifact's own name.
-          # Bundle the matching double-click launcher so non-technical users can
-          # just run open.bat / open.command / run.sh.
+          # Standalone 24/7 ALI Life Daemon + First-Boot Genesis CLI (one per platform).
+          for f in downloaded/life-*/*; do
+            base="$(basename "$f")"
+            platform="${base#life-}"; platform="${platform%.exe}"
+            case "$base" in
+              *windows*) inner="secdogie-life.exe" ;;
+              *)         inner="secdogie-life" ;;
+            esac
+            package "secdogie-life-${platform}-${version}" "$f" "$inner" README.md LICENSE
+          done
+
+          # Zero-pixel V2 Agent binaries (one per platform).
           for f in downloaded/agent-*/*; do
             base="$(basename "$f")"                    # agent-linux-x86_64 | agent-windows-x86_64.exe | agent-macos-arm64
             platform="${base#agent-}"; platform="${platform%.exe}"

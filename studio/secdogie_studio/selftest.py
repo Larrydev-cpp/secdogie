@@ -32,7 +32,21 @@ def _emit(out, **fields) -> None:
 
 
 def run_self_test(*, out=None, timeout: float = 30.0) -> int:
+    import os
+
     out = out or sys.stdout
+    prev_no_gen = os.environ.get("SECDOGIE_NO_GENESIS")
+    os.environ["SECDOGIE_NO_GENESIS"] = "1"
+    try:
+        return _run_self_test_inner(out=out, timeout=timeout)
+    finally:
+        if prev_no_gen is None:
+            os.environ.pop("SECDOGIE_NO_GENESIS", None)
+        else:
+            os.environ["SECDOGIE_NO_GENESIS"] = prev_no_gen
+
+
+def _run_self_test_inner(*, out, timeout: float) -> int:
     with tempfile.TemporaryDirectory(prefix="secdogie-studio-selftest-") as tmp:
         profile = create_profile(Path(tmp) / "profile", secrets.token_hex(16).encode(), kdf="min")
         _emit(out, step="profile", ok=True, node=profile.node_did(), operator=profile.operator_did())

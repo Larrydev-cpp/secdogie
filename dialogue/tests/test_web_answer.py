@@ -196,3 +196,48 @@ def test_lookup_shorthand_meaning_and_microplanner_shorthand_replies():
     assert "确认" in mp.respond_discourse_intent("confirm", active_goal="整理桌面", lang="zh")
     assert "取消" in mp.respond_discourse_intent("cancel", active_goal="整理桌面", lang="zh")
 
+
+def test_open_meteo_and_baidu_baike_fallbacks():
+    def meteo_only(url: str, timeout: float) -> tuple[int, str]:
+        if "geocoding-api.open-meteo.com" in url:
+            return 200, json.dumps({"results": [{"name": "北京", "latitude": 39.9, "longitude": 116.4}]}, ensure_ascii=False)
+        if "api.open-meteo.com" in url:
+            return 200, json.dumps({
+                "current": {"temperature_2m": 15.2, "apparent_temperature": 14.0, "relative_humidity_2m": 38, "wind_speed_10m": 9.5},
+                "daily": {"temperature_2m_min": [7.0], "temperature_2m_max": [18.5]},
+            })
+        return 0, ""
+
+    reply, src = answer_without_key("北京今天天气怎么样", kind="ask", lang="zh", fetcher=meteo_only)
+    assert src == "web" and "北京" in reply and "15.2°C" in reply and "Open-Meteo" in reply
+
+    def baike_only(url: str, timeout: float) -> tuple[int, str]:
+        if "baike.baidu.com" in url:
+            return 200, json.dumps({
+                "title": "量子计算",
+                "abstract": "量子计算是一种遵循量子力学规律调控量子信息单元进行计算的新型计算模式。",
+            }, ensure_ascii=False)
+        return 0, ""
+
+    hit = search_web_summary("什么是量子计算", lang="zh", fetcher=baike_only)
+    assert hit is not None and hit.source == "百度百科" and "量子力学" in hit.summary
+
+
+def test_classify_talk_reply_and_common_short_words():
+    from secdogie_dialogue.microplanner import is_common_short_word
+
+    for tok in ("hi", "yo", "gm", "gn", "bye", "thanks", "test", "ping", "测试"):
+        assert is_common_short_word(tok) is True
+    assert is_common_short_word("XSWL") is False
+    assert is_common_short_word("Higgsfield") is False
+
+    mp = MicroPlanner()
+    assert "Hi" in mp.compose_talk("hi", kind="chat", lang="en")
+    assert "welcome" in mp.compose_talk("thanks", kind="chat", lang="en").lower()
+    assert "不客气" in mp.compose_talk("谢谢", kind="chat", lang="zh")
+    assert "晚安" in mp.compose_talk("晚安", kind="chat", lang="zh")
+    assert "早安" in mp.compose_talk("早安", kind="chat", lang="zh")
+    assert "SecDogie" in mp.compose_talk("你是谁", kind="chat", lang="zh")
+    pb = mp.compose_talk("你有病吗", kind="chat", lang="zh")
+    assert "抱歉" in pb or "不对" in pb
+    assert "我在呢" not in pb

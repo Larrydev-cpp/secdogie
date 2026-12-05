@@ -1,23 +1,20 @@
-// Aesper: the soft parts of Studio's pages. A misty backdrop, a sheet with a
-// torn painted half, a serif display line, the companion as a glowing figure,
-// a link with a pen and a hand-drawn wavy underline, and motion with a little
-// bounce. This singleton holds what they share: the mist's colours in both
-// worlds, the spacing scale, the display face and the springs.
+// Tidal Coral soft backdrop palette, spacing rhythm, and damped-spring tokens.
 pragma Singleton
 import QtQuick
 import ".."
 
 QtObject {
-    // ---- the alpine mist (Day: clear sky blue, alpine snow white, garden moss green; Night: glacial dusk & pine) ----
-    readonly property color mistGround: Theme.dark ? "#0F1A24" : "#EAF3FA"
-    readonly property var mist: Theme.dark ? ["#1D3C5C", "#193A32", "#284B6E", "#24473A", "#162C42"]
-                                           : ["#89C2EB", "#DCEEFB", "#88BD97", "#B8DCF2", "#A9D3B4"]
-    readonly property color sheet: Theme.dark ? Qt.rgba(0.086, 0.141, 0.184, 0.90)
-                                              : Qt.rgba(0.984, 0.996, 1.000, 0.88)
-    readonly property color ink: Theme.dark ? "#EDF5FA" : "#152630"          // crisp alpine slate ink
-    readonly property color caption: Theme.dark ? "#9BB6C8" : "#446273"      // >= 5.2:1 on frosted sheet
+    readonly property color mistGround: Theme.dark ? "#0C131C" : "#FAF7F2"
+    readonly property var mist: Theme.dark
+        ? ["#162738", "#1C2434", "#291E24", "#122B30", "#131B26"]
+        : ["#F3D9CE", "#E4ECEB", "#F3EDE3", "#E9D9D3", "#DAE6E7"]
+    readonly property color sheet: Theme.dark
+        ? Qt.rgba(0.075, 0.106, 0.149, 0.94)
+        : Qt.rgba(1.000, 0.992, 0.976, 0.94)
+    readonly property color ink: Theme.dark ? "#F2EEE6" : "#13252C"
+    readonly property color caption: Theme.dark ? "#8FA1AE" : "#53686F"
 
-    // ---- the spacing scale: an 8-point rhythm with two half steps ----
+    // ---- 8-point spacing rhythm ----
     readonly property int s1: 4
     readonly property int s2: 8
     readonly property int s3: 12
@@ -28,15 +25,15 @@ QtObject {
     readonly property int s8: 64
     readonly property int s9: 96
 
-    // ---- type: modern geometric sans-serif (Instagram-inspired editorial display) ----
+    // ---- Editorial display scale ----
     readonly property string display: Theme.sans
-    readonly property int hero: 56
-    readonly property int headline: 38
+    readonly property int hero: 52
+    readonly property int headline: 36
 
-    // ---- springs: subtle, crisp alpine elasticity ----
+    // ---- Damped-spring feel ----
     readonly property real spring: 4.2
-    readonly property real damping: 0.28
-    readonly property real overshoot: Theme.still ? 0 : 1.4
-    readonly property int arrive: Theme.still ? 120 : 520
-    readonly property int stagger: Theme.still ? 0 : 60
+    readonly property real damping: 0.30
+    readonly property real overshoot: Theme.still ? 0 : 1.25
+    readonly property int arrive: Theme.still ? 80 : 420
+    readonly property int stagger: Theme.still ? 0 : 50
 }

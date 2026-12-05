@@ -35,6 +35,8 @@ class Snapshot:
     link: str = ""                 # the node's reply to the last link check
     log: tuple[str, ...] = field(default_factory=tuple)
     genesis_status: dict[str, object] = field(default_factory=dict)
+    life_status: dict[str, object] = field(default_factory=dict)
+    proactive_events: tuple[dict[str, object], ...] = ()
 
 
 class StudioController:
@@ -165,15 +167,40 @@ class StudioController:
             else:
                 state, code = EXITED, node.returncode
         g_status: dict[str, object] = {}
-        life_record = self.profile.root / "life" / "last_record.json"
+        l_status: dict[str, object] = {}
+        proactive: list[dict[str, object]] = []
+        life_dir = self.profile.root / "life"
+        life_record = life_dir / "last_record.json"
         if life_record.exists():
             try:
                 raw_rec = json.loads(life_record.read_text(encoding="utf-8"))
-                gs = raw_rec.get("genesis_status")
-                if isinstance(gs, dict):
-                    g_status = dict(gs)
-            except (OSError, ValueError):
+                if isinstance(raw_rec, dict):
+                    l_status = {
+                        "mode": str(raw_rec.get("mode") or "dmn"),
+                        "cycle": int(raw_rec.get("cycle_count") or raw_rec.get("cycle") or 0),
+                        "anchors": int(raw_rec.get("anchor_count") or raw_rec.get("anchors") or 0),
+                        "merkleRoot": str(raw_rec.get("merkle_root") or "")[:16],
+                        "encodingMode": str(raw_rec.get("encoding_mode") or "bootstrap_projection"),
+                        "active": True,
+                    }
+                    gs = raw_rec.get("genesis_status")
+                    if isinstance(gs, dict):
+                        g_status = dict(gs)
+            except (OSError, ValueError, TypeError):
+                pass
+        ev_log = life_dir / "proactive_events.jsonl"
+        if ev_log.exists():
+            try:
+                lines = ev_log.read_text(encoding="utf-8").splitlines()[-12:]
+                for raw_line in lines:
+                    if not raw_line.strip():
+                        continue
+                    item = json.loads(raw_line)
+                    if isinstance(item, dict) and item.get("utterance"):
+                        proactive.append(item)
+            except (OSError, ValueError, TypeError):
                 pass
         return Snapshot(True, busy=busy, error=error, node_state=state, node_did=ids[0], app_did=ids[1],
                         operator_did=ids[2], roles=tuple(settings.get("roles", ())), listen=listen, pid=pid,
-                        returncode=code, link=link, log=log, genesis_status=g_status)
+                        returncode=code, link=link, log=log, genesis_status=g_status,
+                        life_status=l_status, proactive_events=tuple(proactive))

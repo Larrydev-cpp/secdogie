@@ -24,6 +24,7 @@ PySide6.
 from __future__ import annotations
 
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -326,6 +327,10 @@ class Presence:
             "theme": self.theme,
             "floatingOrb": self.floating_orb,
             "trayMode": not self.floating_orb,
+            "trayAvailable": bool(getattr(self, "tray_available", False)),
+            "life": self._life_view(snap),
+            "genesis": self._genesis_view(snap),
+            "proactiveEvents": list(getattr(snap, "proactive_events", ()) or ()),
             "desktopAgent": self.desktop_agent,
             "desktopContext": dict(self._desktop_context),
             "desktopPrivilegeGuide": self._desktop_privilege_guide(),
@@ -548,6 +553,13 @@ class Presence:
 
     def close_home(self) -> None:
         self.home_open = False
+        if not self.floating_orb:
+            cb = getattr(self, "_on_minimized_to_tray", None)
+            if callable(cb):
+                try:
+                    cb()
+                except Exception:  # noqa: BLE001
+                    pass
 
     def open_rules(self) -> None:
         """The rules editor, wherever it is shown: load the draft and what is in force."""
@@ -735,6 +747,99 @@ class Presence:
         if root is not None:
             set_ui(root, floatingOrb=self.floating_orb)
 
+    def minimize_to_tray(self) -> None:
+        """Hide the home window to the OS status bar / system tray without stopping the node."""
+        self.home_open = False
+        cb = getattr(self, "_on_minimized_to_tray", None)
+        if callable(cb):
+            try:
+                cb()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _life_view(self, snap) -> dict:
+        raw = getattr(snap, "life_status", None) or {}
+        mode = str(raw.get("mode") or ("dmn" if getattr(snap, "node_state", "") == "running" else "idle"))
+        en = self.lang == "en"
+        mode_labels = {
+            "task_positive": "Task-Positive" if en else "任务态",
+            "dmn": "Introspection (DMN)" if en else "后台自省",
+            "synthetic_sleep": "Synthetic Sleep" if en else "合成睡眠",
+            "idle": "Standby" if en else "待命",
+        }
+        return {
+            "active": bool(raw.get("active", getattr(snap, "node_state", "") == "running")),
+            "mode": mode,
+            "modeLabel": mode_labels.get(mode, mode),
+            "cycle": int(raw.get("cycle") or 0),
+            "anchors": int(raw.get("anchors") or 0),
+            "merkleRoot": str(raw.get("merkleRoot") or ""),
+            "encodingMode": str(raw.get("encodingMode") or "bootstrap_projection"),
+        }
+
+    def _genesis_view(self, snap) -> dict:
+        raw = getattr(snap, "genesis_status", None) or {}
+        profile = getattr(self.controller, "profile", None)
+        saved_tier = "standard"
+        saved_budget = 4.0
+        if profile is not None and hasattr(profile, "settings"):
+            try:
+                st = profile.settings()
+                saved_tier = str(st.get("genesis") or "standard")
+                b = st.get("genesisBudgetGb")
+                if isinstance(b, (int, float)) and b > 0:
+                    saved_budget = float(b)
+            except Exception:  # noqa: BLE001
+                pass
+        tier = str(raw.get("tier") or saved_tier)
+        shards = int(raw.get("mounted_shards") or raw.get("shards_mounted") or 0)
+        total_mb = float(raw.get("total_mb") or 0.0)
+        target_gb = float(raw.get("disk_budget_gb") or raw.get("target_gb") or (16.0 if tier == "frontier-full" else saved_budget))
+        pct = min(1.0, (total_mb / 1024.0) / max(0.1, target_gb)) if total_mb > 0 else 0.0
+        state = str(raw.get("state") or ("ready" if shards > 0 else ("standby" if tier != "off" else "off")))
+        domain = str(raw.get("active_domain") or "idle")
+        cortical = bool(raw.get("cortical_trained") or raw.get("encoding_mode") == "cortical_trained")
+        paused = bool(raw.get("paused") or False)
+        return {
+            "tier": tier,
+            "state": state,
+            "shards": shards,
+            "totalMb": round(total_mb, 1),
+            "totalGb": round(total_mb / 1024.0, 2),
+            "targetGb": round(target_gb, 1),
+            "progress": round(pct, 3),
+            "domain": domain,
+            "corticalTrained": cortical,
+            "encodingMode": "cortical_trained" if cortical else "bootstrap_projection",
+            "paused": paused,
+        }
+
+    def set_genesis_tier(self, tier: str) -> None:
+        """Persist preferred Genesis ingestion tier ('off' | 'standard' | 'frontier-full') to studio.json."""
+        clean = (tier or "").strip().lower()
+        if clean not in ("off", "standard", "frontier-full"):
+            return
+        profile = getattr(self.controller, "profile", None)
+        if profile is not None and hasattr(profile, "set_setting"):
+            try:
+                profile.set_setting("genesis", clean)
+                if clean == "frontier-full":
+                    profile.set_setting("genesisBudgetGb", 16.0)
+                elif clean == "standard":
+                    profile.set_setting("genesisBudgetGb", 4.0)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def set_genesis_budget(self, gb: float) -> None:
+        """Persist SSD budget ceiling in GB for Genesis shards."""
+        val = max(1.0, min(128.0, float(gb or 4.0)))
+        profile = getattr(self.controller, "profile", None)
+        if profile is not None and hasattr(profile, "set_setting"):
+            try:
+                profile.set_setting("genesisBudgetGb", round(val, 1))
+            except Exception:  # noqa: BLE001
+                pass
+
     def set_desktop_agent(self, enabled: bool) -> None:
         """Toggle compliant read-only Atlas desktop agent perception on Studio Talk."""
         self.desktop_agent = bool(enabled)
@@ -919,7 +1024,8 @@ def bridge_class():
     names = ("lang", "onboarding", "you", "greeting", "keys", "homeOpen", "homeCard", "homeCardKey", "waiting", "conversation", "node", "mood",
              "card", "cardKey",
              "whisper", "whisperTone", "held", "feedback", "working", "innerOpen", "statusRows", "logText",
-             "rulesText", "rulesNote", "inForce", "theme", "floatingOrb", "trayMode",
+             "rulesText", "rulesNote", "inForce", "theme", "floatingOrb", "trayMode", "trayAvailable",
+             "life", "genesis", "proactiveEvents",
              "desktopAgent", "desktopContext", "desktopPrivilegeGuide",
              "devices", "present", "shichen", "clock", "hereToday", "hereBars",
              "dayQuarters", "quarterNow", "trial", "thinker", "thinkerError", "mind")
@@ -954,7 +1060,8 @@ def bridge_class():
         "answer": ((str, str), Presence.answer), "approve": ((str, str), Presence.approve),
         "deny": ((str,), Presence.deny), "remember": ((str, bool), Presence.remember),
         "say": ((str,), Presence.say), "openHome": ((), Presence.open_home),
-        "closeHome": ((), Presence.close_home), "openRules": ((), Presence.open_rules),
+        "closeHome": ((), Presence.close_home), "minimizeToTray": ((), Presence.minimize_to_tray),
+        "openRules": ((), Presence.open_rules),
         "toggleInner": ((), Presence.toggle_inner), "tryRules": ((str, str), Presence.try_rules),
         "pushRules": ((str, str), Presence.push_rules),
         "thinkThrough": ((str, str, str), Presence.think_through),
@@ -962,10 +1069,12 @@ def bridge_class():
         "testThinker": ((), Presence.test_thinker),
         "saveAndTestThinker": ((str, str, str, str), Presence.save_and_test_thinker),
         "setTheme": ((str,), Presence.set_theme), "setFloatingOrb": ((bool,), Presence.set_floating_orb),
+        "setGenesisTier": ((str,), Presence.set_genesis_tier),
+        "setGenesisBudget": ((float,), Presence.set_genesis_budget),
         "setDesktopAgent": ((bool,), Presence.set_desktop_agent),
         "writeInvite": ((str, str, str), Presence.write_invite),
         "decidePairing": ((bool,), Presence.decide_pairing), "withdrawInvite": ((), Presence.withdraw_invite),
-        "readInvite": ((str,), Presence.read_invite), "agreeInvite": ((), Presence.agree_invite),
+        "readInvite": ((str,), Presence.read_invite), "agreeInvite": ((str,), Presence.agree_invite),
         "resetJoin": ((), Presence.reset_join), "goOnline": ((str,), Presence.go_online),
         "goOffline": ((), Presence.go_offline), "sayToDevices": ((str,), Presence.say_to_devices),
         "setDeviceName": ((str,), Presence.set_device_name),
@@ -988,45 +1097,123 @@ def load_fonts(app) -> None:
     app.setFont(font)
 
 
+def _find_icon_path() -> Path | None:
+    """Locate the bundled Ocean Coral icon across frozen PyInstaller bundles and source checkouts."""
+    candidates = [
+        QML_DIR / "coral-icon.png",
+        Path(__file__).resolve().parents[1] / "packaging" / "icons" / "secdogie-studio-256.png",
+        Path(__file__).resolve().parents[1] / "packaging" / "icons" / "secdogie-studio.png",
+    ]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        mp = Path(meipass)
+        candidates.insert(0, mp / "secdogie_studio" / "qml" / "coral-icon.png")
+        candidates.insert(1, mp / "icons" / "secdogie-studio-256.png")
+    for path in candidates:
+        if path.is_file():
+            return path
+    return None
+
+
+def _load_studio_icon():
+    """Return a guaranteed non-null ``QIcon`` for window chrome and the OS status bar tray."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+
+    path = _find_icon_path()
+    if path is not None:
+        icon = QIcon(str(path))
+        if not icon.isNull():
+            return icon
+    # Programmatic Ocean Coral fallback so QSystemTrayIcon is never invisible even if assets are stripped.
+    pm = QPixmap(64, 64)
+    pm.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setBrush(QColor("#FAF7F2"))
+    painter.setPen(QPen(QColor("#C15647"), 3))
+    painter.drawRoundedRect(4, 4, 56, 56, 16, 16)
+    pen = QPen(QColor("#C15647"), 5)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    painter.drawLine(32, 48, 32, 22)
+    painter.drawLine(32, 36, 19, 24)
+    painter.drawLine(32, 34, 45, 22)
+    painter.drawLine(32, 26, 25, 15)
+    painter.drawLine(32, 26, 39, 15)
+    painter.end()
+    return QIcon(pm)
+
+
 def setup_tray(app, bridge):
-    """Create the system tray icon (Phase 5 default when the home window closes).
+    """Create the OS status bar / system tray icon (default home for closed/minimized Studio).
 
     Strictly passive: clicking Open shows the home window via ``bridge.openHome()``
-    without stealing OS keyboard focus. Returns the tray object or ``None`` if
-    QtWidgets / system tray is unavailable.
+    without stealing OS keyboard focus. Keeps explicit references to the ``QMenu``
+    and ``QAction`` instances on ``tray`` so PySide6 never garbage-collects them.
     """
     try:
-        from PySide6.QtGui import QIcon
         from PySide6.QtWidgets import QMenu, QSystemTrayIcon
     except ImportError:
         return None
     if not QSystemTrayIcon.isSystemTrayAvailable():
         return None
-    icon_path = Path(__file__).resolve().parents[1] / "packaging" / "icons" / "secdogie-studio-256.png"
-    icon = QIcon(str(icon_path)) if icon_path.exists() else app.windowIcon()
+    icon = _load_studio_icon()
     tray = QSystemTrayIcon(icon, app)
-    tray.setToolTip("SecDogie Studio")
+    tray.setToolTip("SecDogie · Tidal Coral")
     menu = QMenu()
-    open_act = menu.addAction("打开 SecDogie / Open Studio")
+    open_act = menu.addAction("打开 SecDogie / Open")
     open_act.triggered.connect(bridge.openHome)
+    hide_act = menu.addAction("最小化到状态栏 / Minimize to Tray")
+    hide_act.triggered.connect(bridge.minimizeToTray)
+    theme_act = menu.addAction("切换浅/深主题 / Toggle Theme")
+    theme_act.triggered.connect(
+        lambda: bridge.setTheme("light" if bridge.presence.theme == "dark" else "dark")
+    )
     menu.addSeparator()
     quit_act = menu.addAction("退出 / Quit")
     quit_act.triggered.connect(bridge.rest)
     tray.setContextMenu(menu)
+    # Retain Python wrappers so the C++ QMenu and QActions outlive setup_tray().
+    tray._menu = menu
+    tray._actions = (open_act, hide_act, theme_act, quit_act)
     tray.activated.connect(
-        lambda reason: bridge.openHome() if reason in (
+        lambda reason: (
+            bridge.minimizeToTray() if bridge.presence.home_open and reason == QSystemTrayIcon.ActivationReason.DoubleClick
+            else bridge.openHome()
+        )
+        if reason in (
             QSystemTrayIcon.ActivationReason.Trigger,
             QSystemTrayIcon.ActivationReason.DoubleClick,
-        ) else None
+            QSystemTrayIcon.ActivationReason.MiddleClick,
+        )
+        else None
     )
     tray.show()
+    notified = [False]
+
+    def _notify_once() -> None:
+        if not notified[0] and tray.isVisible() and QSystemTrayIcon.supportsMessages():
+            notified[0] = True
+            en = getattr(bridge.presence, "lang", "zh") == "en"
+            tray.showMessage(
+                "SecDogie",
+                "Running in the status bar. Click the Coral icon anytime to reopen."
+                if en else
+                "已最小化到状态栏，后台仍在持续运行。点击珊瑚图标可随时打开。",
+                icon,
+                2600,
+            )
+
+    bridge.presence.tray_available = True
+    bridge.presence._on_minimized_to_tray = _notify_once
+    app._secdogie_tray = tray
     return tray
 
 
 def run_gui(root: Path, *, kdf: str = "moderate") -> int:
     os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
-    from PySide6.QtCore import QTimer, QUrl
-    from PySide6.QtGui import QIcon
+    from PySide6.QtCore import QEvent, QObject, QTimer, QUrl
     from PySide6.QtQml import QQmlApplicationEngine
     try:
         from PySide6.QtWidgets import QApplication as _AppCls
@@ -1036,15 +1223,27 @@ def run_gui(root: Path, *, kdf: str = "moderate") -> int:
     Bridge = bridge_class()
 
     app = _AppCls.instance() or _AppCls([])
-    app.setApplicationName("secdogie")
-    icon_path = Path(__file__).resolve().parents[1] / "packaging" / "icons" / "secdogie-studio-256.png"
-    if icon_path.exists():
-        app.setWindowIcon(QIcon(str(icon_path)))
-    app.setQuitOnLastWindowClosed(False)  # closing the home window minimizes to system tray; Quit exits cleanly
+    app.setApplicationName("SecDogie")
+    app.setWindowIcon(_load_studio_icon())
+    app.setQuitOnLastWindowClosed(False)  # closing/minimizing keeps Studio alive in the status bar tray
     load_fonts(app)
     presence = Presence(StudioController(root, kdf=kdf))
     bridge = Bridge(presence, reduce_motion(app))
     tray = setup_tray(app, bridge)
+    bridge.refresh()
+
+    class _DockReopenFilter(QObject):
+        """Re-open Studio window if the user clicks the macOS Dock icon while hidden in tray."""
+
+        def eventFilter(self, watched, event):
+            if sys.platform == "darwin" and event.type() == QEvent.Type.ApplicationActivate:
+                if not presence.home_open and not presence.floating_orb:
+                    bridge.openHome()
+            return False
+
+    dock_filter = _DockReopenFilter(app)
+    app.installEventFilter(dock_filter)
+
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("P", bridge)
     for name in ("Presence.qml", "Home.qml"):

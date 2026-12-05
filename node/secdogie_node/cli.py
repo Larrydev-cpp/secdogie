@@ -92,6 +92,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--cortex", default="", metavar="DIR",
                    help="where the living cortex is kept (its synapses, what it learned, its generations); the first "
                         "time, the generation SecDogie came with is copied there")
+    r.add_argument("--life-dir", default="", metavar="DIR",
+                   help="optional 24/7 secdogie-life state directory (attaches LifeDaemon when installed)")
+    r.add_argument("--genesis", choices=("off", "auto", "standard", "frontier-full"), default="off",
+                   help="optional First-Boot single-pass SDMEM001 Genesis tier (default: off)")
+    r.add_argument("--disk-budget-gb", type=float, default=None,
+                   help="optional SSD disk quota ceiling in GB for Genesis shards")
     r.add_argument("--exit-on-stdin-eof", action="store_true",
                    help="stop when standard input closes: for a parent process that owns this node "
                         "(the Studio window), so the node never outlives it")
@@ -190,16 +196,127 @@ def _run(args, parser) -> int:
         if policy is not None and args.revocations:
             start_refresher(policy)
     node.start()
+    life_daemon = _maybe_start_life_daemon(
+        node,
+        life_dir=args.life_dir,
+        genesis=args.genesis,
+        disk_budget_gb=args.disk_budget_gb,
+        node_did=identity.did,
+    )
     host, port = node.address
     sys.stdout.write(json.dumps({"event": "ready", "did": identity.did, "listen": f"{host}:{port}"}) + "\n")
     sys.stdout.flush()
+    last_life_tick = 0.0
     try:
+        import time as _time
+
         while not stop.wait(0.5):
-            pass
+            if life_daemon is not None:
+                now_t = _time.monotonic()
+                if now_t - last_life_tick >= 12.0:
+                    last_life_tick = now_t
+                    try:
+                        life_daemon.tick()
+                        node.flush_proactive_events()
+                    except Exception as exc:  # noqa: BLE001
+                        log.debug("life tick skipped: %s", exc)
     finally:
+        if life_daemon is not None:
+            try:
+                life_daemon.close()
+            except Exception as exc:  # noqa: BLE001
+                log.debug("life close warning: %s", exc)
         node.stop()
     log.info("stopped")
     return 0
+
+
+def _resolve_born_file(filename: str) -> Path | None:
+    """Locate a bundled ``born/<filename>`` asset in PyInstaller frozen builds or the source tree."""
+    candidates: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "born" / filename)
+    exe_dir = Path(sys.executable).resolve().parent
+    candidates.append(exe_dir / "born" / filename)
+    candidates.append(Path.cwd() / "born" / filename)
+    here = Path(__file__).resolve()
+    for parent in here.parents[:4]:
+        candidates.append(parent / "born" / filename)
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _maybe_start_life_daemon(
+    node,
+    *,
+    life_dir: str,
+    genesis: str,
+    disk_budget_gb: float | None,
+    node_did: str,
+):
+    """Best-effort attach a non-blocking ``secdogie-life`` ``LifeDaemon`` when installed."""
+    if not life_dir:
+        return None
+    try:
+        import shutil
+
+        from secdogie_life.daemon import LifeConfig, LifeDaemon
+        from secdogie_life.genesis_bootstrap import GenesisBootstrapConfig
+    except ImportError:
+        log.debug("secdogie_life not installed; skipping LifeDaemon attachment")
+        return None
+
+    state_root = Path(life_dir)
+    shards_dir = state_root / "shards"
+    try:
+        shards_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        log.warning("cannot create life state dir %s: %s", state_root, exc)
+        return None
+
+    basis_src = _resolve_born_file("canonical_basis_16k.bin")
+    manifest_src = _resolve_born_file("weight_manifest.json")
+    manifest_dst = shards_dir / "weight_manifest.json"
+    if manifest_src is not None and not manifest_dst.exists():
+        try:
+            shutil.copy2(manifest_src, manifest_dst)
+        except OSError:
+            pass
+
+    gcfg = None
+    auto_genesis = False
+    if basis_src is not None:
+        tier_name = "standard" if genesis in ("off", "auto") else genesis
+        gcfg = GenesisBootstrapConfig(
+            node_id=f"node-{node_did[-8:]}" if len(node_did) >= 8 else "node-local",
+            tier=tier_name,
+            basis_path=basis_src,
+            manifest_path=manifest_dst if manifest_dst.exists() else (manifest_src or manifest_dst),
+            shards_dir=shards_dir,
+            checkpoint_path=shards_dir / "genesis_checkpoint.json",
+            disk_budget_gb=disk_budget_gb,
+        )
+        auto_genesis = genesis != "off"
+
+    try:
+        daemon = LifeDaemon(
+            LifeConfig(
+                node_id=f"node-{node_did[-8:]}" if len(node_did) >= 8 else "node-local",
+                state_dir=state_root,
+                auto_genesis=auto_genesis,
+                genesis_config=gcfg,
+            )
+        )
+        node.attach_life_daemon(daemon)
+        daemon.tick()
+        log.info("LifeDaemon attached (state=%s, genesis=%s, basis=%s)", state_root, genesis, bool(basis_src))
+        return daemon
+    except Exception as exc:  # noqa: BLE001
+        log.warning("LifeDaemon init failed (continuing without it): %s", exc)
+        return None
 
 
 def _status(args, parser) -> int:

@@ -173,7 +173,12 @@ class Profile:
         listen = settings.get("listen", DEFAULT_LISTEN)
         parse_listen(listen)
         roles = [r for r in settings.get("roles", DEFAULT_ROLES) if r in ROLES] or list(DEFAULT_ROLES)
-        return ["run",
+        genesis_tier = str(settings.get("genesis", "standard") or "off")
+        if genesis_tier not in ("off", "auto", "standard", "frontier-full"):
+            genesis_tier = "standard"
+        if os.environ.get("SECDOGIE_NO_GENESIS", "").strip() in ("1", "true", "yes"):
+            genesis_tier = "off"
+        args = ["run",
                 "--identity", str(self.node_key),
                 "--apps", str(self.path("apps.allow")),
                 "--operators", str(self.path("operators.allow")),
@@ -186,7 +191,13 @@ class Profile:
                 *[arg for did in self.mesh_owners() for arg in ("--policy-signer", did)],
                 "--thinker", str(self.thinker_config),
                 "--cortex", str(self.cortex),
+                "--life-dir", str(self.path("life")),
+                "--genesis", genesis_tier,
                 "--exit-on-stdin-eof"]
+        budget = settings.get("genesisBudgetGb")
+        if isinstance(budget, (int, float)) and budget > 0:
+            args.extend(["--disk-budget-gb", f"{float(budget):.2f}"])
+        return args
 
 
 def _write_allow(path: Path, did: str, what: str) -> None:

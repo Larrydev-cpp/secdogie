@@ -1,90 +1,98 @@
-// The design tokens every window draws with: colour, type, shape, motion, and
-// Studio's words in Chinese and English.
+// SecDogie Studio — Original "Tidal Coral" (潮汐珊瑚) Design Tokens.
 //
-// Studio is a wallet. The node, what waits on you, and each of your devices are
-// cards, drawn like bank cards: glazed art, a masked key where a card number
-// would be, a dark panel carrying the mark. Around them the page is set the
-// way Google sets its pages: Google Sans, generous space, tonal surfaces,
-// pill buttons, one primary colour.
-//
-// Two worlds, one switch:
-//   * 墨 (ink): the night. An ink ground, paper-white words.
-//   * 宣纸 (rice paper): the day. A warm paper ground, white sheets, ink words.
-// 霁蓝 (the cobalt glaze) is the primary colour: your controls and the focus.
-// Gold (泥金) is the companion; cinnabar (朱砂) is the seal, for what asks for
-// you. Every text colour is 4.5:1 or more on the surfaces it sits on.
+// Two hand-tuned themes matching secdogie.com & SecDogie Life iOS (WCAG >= 4.5:1):
+//   * Light (浅海晨光 / Morning Tide): warm sea-sand paper (#FAF7F2 / #FFFDF9 / #F3EDE3),
+//     deep sea celadon-ink (#13252C), coral cinnabar (#C15647), sea celadon (#2D6A73), amber (#B27A34).
+//   * Dark  (深海夜潮 / Night Tide): abyssal indigo-slate (#0C131C / #131B26 / #1A2433),
+//     warm pearl-white (#F2EEE6), warm coral glow (#E5826F), pelagic celadon (#6DB3BC), amber (#DFA055).
 pragma Singleton
 import QtQuick
 
 QtObject {
-    // The person asked their computer for less motion; each window sets this
-    // from the bridge (P.still) when it opens.
     property bool still: false
-    // Sunlit Snow Mountain & Garden (light, default) or Alpine Twilight (dark): bound to P.theme.
     property bool dark: false
-    // Studio's language: bound to P.lang.
     property string lang: "zh"
     function t(zh, en) { return lang === "en" ? en : zh }
 
-    // ---- surfaces: 油画雪山与花园 (clear alpine sky, snow cold white, garden moss green) ----
-    readonly property color ground: dark ? "#0F1922" : "#EAF3FA"     // alpine twilight / sunlit sky canvas
-    readonly property color sunk: dark ? "#0A1219" : "#DCEAF5"       // glacial well below the ground
-    readonly property color panel: dark ? Qt.rgba(0.094, 0.149, 0.192, 0.90)
-                                        : Qt.rgba(0.976, 0.992, 1.000, 0.88)  // frosted alpine-white glass sheet
-    readonly property color panelHi: dark ? "#1C2B37" : "#F6FAFD"    // snow cold-white field
-    readonly property color card: dark ? Qt.rgba(0.098, 0.153, 0.196, 0.95)
-                                       : Qt.rgba(0.980, 0.996, 1.000, 0.94)
-    readonly property color inkOn: dark ? "#EDF5FA" : "#152630"      // deep pine-slate ink (>= 12:1 contrast)
-    readonly property color well: tinted(inkOn, dark ? 0.06 : 0.045)
-    readonly property color hairline: dark ? Qt.rgba(0.84, 0.93, 0.99, 0.14)
-                                           : Qt.rgba(0.18, 0.36, 0.48, 0.14)
-    readonly property color edge: tinted(inkOn, dark ? 0.38 : 0.34)  // crisp frosted control border
+    // ---- Tidal Coral core tokens ----
+    readonly property color coral: dark ? "#E5826F" : "#C15647"
+    readonly property color coralSoft: dark ? Qt.rgba(0.898, 0.510, 0.435, 0.16)
+                                            : Qt.rgba(0.757, 0.337, 0.278, 0.11)
+    readonly property color coralBorder: dark ? Qt.rgba(0.898, 0.510, 0.435, 0.40)
+                                              : Qt.rgba(0.757, 0.337, 0.278, 0.34)
+    readonly property color coralCard: dark ? "#1D1B22" : "#FFF8F5"
+    readonly property color celadon: dark ? "#6DB3BC" : "#2D6A73"
+    readonly property color celadonSoft: dark ? Qt.rgba(0.427, 0.702, 0.737, 0.14)
+                                              : Qt.rgba(0.176, 0.416, 0.451, 0.10)
+    readonly property color amber: dark ? "#DFA055" : "#B27A34"
+    readonly property color amberSoft: dark ? Qt.rgba(0.875, 0.627, 0.333, 0.15)
+                                            : Qt.rgba(0.698, 0.478, 0.204, 0.11)
+    readonly property color sage: dark ? "#7CC4A8" : "#4D7469"
+
+    // ---- Surfaces ----
+    readonly property color ground: dark ? "#0C131C" : "#FAF7F2"      // Night Tide / Morning Tide canvas
+    readonly property color sunk: dark ? "#090E15" : "#F3EDE3"        // recessed sea-sand / abyssal well
+    readonly property color panel: dark ? Qt.rgba(0.075, 0.106, 0.149, 0.92)
+                                        : Qt.rgba(1.000, 0.992, 0.976, 0.92)
+    readonly property color panelHi: dark ? "#1A2433" : "#FFFDF9"     // elevated porcelain / deep tile
+    readonly property color card: dark ? Qt.rgba(0.078, 0.114, 0.161, 0.96)
+                                       : Qt.rgba(1.000, 0.992, 0.976, 0.97)
+    readonly property color inkOn: dark ? "#F2EEE6" : "#13252C"       // pearl-white / deep celadon-ink
+    readonly property color well: tinted(inkOn, dark ? 0.065 : 0.045)
+    readonly property color hairline: dark ? Qt.rgba(0.949, 0.933, 0.902, 0.11)
+                                           : Qt.rgba(0.075, 0.145, 0.173, 0.10)
+    readonly property color edge: tinted(inkOn, dark ? 0.26 : 0.22)
     readonly property color wash: tinted(inkOn, dark ? 0.07 : 0.05)
     readonly property color press: tinted(inkOn, dark ? 0.12 : 0.09)
     readonly property color text: inkOn
-    readonly property color soft: dark ? "#B3C9D8" : "#355161"       // >= 6.8:1 on frosted snow sheet
-    readonly property color faint: dark ? "#85A2B5" : "#4E6A7A"      // >= 4.9:1 on frosted snow sheet
-    // ---- primary colour: Alpine Clear Sky Blue + Garden Moss Green ----
-    readonly property color skyBlue: dark ? "#7AC0EC" : "#256DA8"
-    readonly property color mossGreen: dark ? "#7CC49A" : "#2B6644"
-    readonly property color snowWhite: dark ? "#E8F2F9" : "#F8FCFF"
-    readonly property color primary: dark ? "#7EC2EE" : "#1F66A3"    // >= 5.6:1 contrast on light sheet
-    readonly property color onPrimary: dark ? "#091B29" : "#FFFFFF"
-    readonly property color primaryContainer: dark ? "#1B3A52" : "#D6EAF8"
-    readonly property color onPrimaryContainer: dark ? "#DDF0FC" : "#10395C"
-    // ---- companion state lights ----
-    readonly property color lamp: dark ? "#93D1AA" : "#2B6644"       // garden moss green: calm companion
-    readonly property color calm: primary
-    readonly property color think: dark ? "#A5C8F2" : "#385E9B"      // alpine glacier blue: thinking
-    readonly property color warm: dark ? "#E8B968" : "#8F5712"       // sunlit oil-ochre: waiting
-    readonly property color sign: dark ? "#F09582" : "#A63726"       // terracotta seal: Gate 2 signature
-    readonly property color good: dark ? "#7FD0A1" : "#226643"       // garden moss: online, done
-    readonly property color focus: primary
-    // the seal: what asks for you
-    readonly property color seal: "#B4412B"
-    readonly property color sealText: "#FFF7F0"
-    readonly property color sealSoft: Qt.rgba(1, 0.965, 0.94, 0.86)
-    readonly property color inverse: dark ? "#EDF5FA" : "#152630"
-    readonly property color inverseText: dark ? "#152630" : "#F6FAFD"
-    readonly property color inverseSoft: dark ? "#355161" : "#B3C9D8"
-    readonly property color gold: dark ? "#E0BE74" : "#9E7324"
-    // dot-matrix numerals: lit and unlit dots
-    readonly property color dotOn: text
-    readonly property color dotOff: tinted(inkOn, dark ? 0.12 : 0.12)
-    readonly property color shadow: dark ? Qt.rgba(0.02, 0.06, 0.10, 0.55) : Qt.rgba(0.14, 0.28, 0.38, 0.14)
+    readonly property color soft: dark ? "#C6D0D8" : "#2E4851"        // WCAG >= 7.5:1
+    readonly property color faint: dark ? "#8FA1AE" : "#53686F"       // WCAG >= 5.1:1
 
-    // ---- the cards' oil-painting glazes (alpine sky, moss garden, snow-glacier, ochre, slate) ----
+    // ---- Primary accent & semantic roles (preserving compat aliases) ----
+    readonly property color skyBlue: celadon
+    readonly property color mossGreen: sage
+    readonly property color snowWhite: panelHi
+    readonly property color primary: coral
+    readonly property color onPrimary: dark ? "#1B0E0C" : "#FFFDF9"
+    readonly property color primaryContainer: coralSoft
+    readonly property color onPrimaryContainer: dark ? "#FAD8CF" : "#7B2B21"
+
+    // ---- Companion state lights ----
+    readonly property color lamp: celadon
+    readonly property color calm: celadon
+    readonly property color think: dark ? "#8BB4DF" : "#2D6A73"
+    readonly property color warm: amber
+    readonly property color sign: coral
+    readonly property color good: sage
+    readonly property color focus: coral
+
+    // ---- Coral seal & inverse tokens ----
+    readonly property color seal: coral
+    readonly property color sealText: "#FFFDF9"
+    readonly property color sealSoft: coralCard
+    readonly property color inverse: dark ? "#F2EEE6" : "#13252C"
+    readonly property color inverseText: dark ? "#0C131C" : "#FFFDF9"
+    readonly property color inverseSoft: dark ? "#53686F" : "#9BB0B7"
+    readonly property color gold: amber
+
+    // ---- Dot-matrix numerals & shadows ----
+    readonly property color dotOn: text
+    readonly property color dotOff: tinted(inkOn, 0.12)
+    readonly property color shadow: dark ? Qt.rgba(0.02, 0.04, 0.08, 0.56)
+                                         : Qt.rgba(0.075, 0.145, 0.173, 0.09)
+
+    // ---- Tidal Coral mineral card glazes ----
     readonly property var glazes: ({
-        "jilan":  { zh: "晴空蓝", en: "Alpine Sky",  base: "#2E79B8", deep: "#153D69", light: "#CBE8FA", glow: "#2E79B8" },
-        "qingci": { zh: "苔藓绿", en: "Garden Moss", base: "#357551", deep: "#183D2A", light: "#C9EBD6", glow: "#357551" },
-        "yanzhi": { zh: "玫瑰园", en: "Garden Rose", base: "#A64A62", deep: "#511C2D", light: "#F5CDD8", glow: "#A64A62" },
-        "gutong": { zh: "油画赭", en: "Oil Ochre",   base: "#8C6834", deep: "#3F2D12", light: "#F5DFB5", glow: "#8C6834" },
-        "dai":    { zh: "雪峰青", en: "Glacier",     base: "#3B5B78", deep: "#182A3B", light: "#D4E8F7", glow: "#3B5B78" },
-        "ouhe":   { zh: "暮山紫", en: "Alpine Dusk", base: "#5B6496", deep: "#282D4F", light: "#DCE0FA", glow: "#5B6496" },
-        "zhusha": { zh: "朱砂印", en: "Cinnabar",    base: "#B4412B", deep: "#5E190C", light: "#FFD5BE", glow: "#B4412B" }
+        "jilan":  { zh: "深海青", en: "Pelagic",     base: "#2D6A73", deep: "#133238", light: "#CBE6EA", glow: "#2D6A73" },
+        "qingci": { zh: "海苔玉", en: "Sea Glass",   base: "#4D7469", deep: "#203B34", light: "#CFE6DE", glow: "#4D7469" },
+        "yanzhi": { zh: "珊瑚朱", en: "Tidal Coral", base: "#C15647", deep: "#63221A", light: "#F7CFC7", glow: "#C15647" },
+        "gutong": { zh: "灯塔琥珀", en: "Lantern",   base: "#B27A34", deep: "#4E3411", light: "#F6DFBE", glow: "#B27A34" },
+        "dai":    { zh: "玄青潮", en: "Night Tide",  base: "#284052", deep: "#0F1D28", light: "#CBD9E4", glow: "#284052" },
+        "ouhe":   { zh: "薄雾贝", en: "Shell Mist",  base: "#6B6884", deep: "#2F2D42", light: "#E2DFEE", glow: "#6B6884" },
+        "zhusha": { zh: "赤珊瑚", en: "Red Coral",   base: "#C15647", deep: "#5E1E16", light: "#FAD4CA", glow: "#C15647" }
     })
-    readonly property var deviceGlazes: ["jilan", "qingci", "dai", "gutong", "ouhe", "yanzhi"]
-    function hash(s) {                       // a stable number from a key, for a card's glaze and art
+    readonly property var deviceGlazes: ["yanzhi", "jilan", "qingci", "gutong", "dai", "ouhe"]
+    function hash(s) {
         let h = 5381
         for (let i = 0; i < (s || "").length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0
         return h
@@ -101,30 +109,33 @@ QtObject {
     }
     function tinted(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
 
-    // ---- type: modern geometric sans-serif (Instagram-inspired clean clarity) ----
+    // ---- Typography ----
     readonly property string sans: "Google Sans"
-    readonly property string serif: sans     // unified modern geometric sans across display & voice
+    readonly property string serif: (Qt.platform.os === "osx" || Qt.platform.os === "windows") ? "Georgia" : sans
     readonly property string mono: Qt.platform.os === "windows" ? "Consolas" : (Qt.platform.os === "osx" ? "Menlo" : "monospace")
     readonly property int meta: 12
     readonly property int body: 14
     readonly property int voice: 16
     readonly property int lead: 18
     readonly property int title: 22
-    readonly property int headline: 32
-    readonly property int display: 42        // clean modern display greeting
+    readonly property int headline: 30
+    readonly property int display: 40
 
-    // ---- shape ----
-    readonly property int round: 24          // a sheet's corners
-    readonly property int cardRound: 18      // a wallet card's corners (a bank card's, scaled)
-    readonly property real cardRatio: 1.586  // ISO/IEC 7810 ID-1
+    // ---- Shape & spacing ----
+    readonly property int round: 22
+    readonly property int cardRound: 18
+    readonly property real cardRatio: 1.586
     readonly property int gap: 16
+    readonly property int pad: 22
 
-    // ---- motion ----
+    // ---- Motion timings (ms) ----
+    readonly property int beat: still ? 0 : 120
     readonly property int enter: still ? 120 : 240
-    readonly property int exit: still ? 90 : 160              // leaving takes two thirds of arriving
-    readonly property int touch: 120                          // hover and press
-    readonly property int shuffle: still ? 0 : 460            // a card coming to the front of the wallet
+    readonly property int exit: still ? 90 : 160
+    readonly property int touch: 120
+    readonly property int shuffle: still ? 0 : 420
     readonly property int whisperIn: still ? 120 : 320
-    readonly property int whisperOut: still ? 400 : 1100      // let go of slowly: it may be mid-read
-    readonly property real rise: still ? 0 : 12               // how far a sheet travels as it fades in
+    readonly property int whisperOut: still ? 400 : 1100
+    readonly property real rise: still ? 0 : 12
+    readonly property int breath: still ? 0 : 4200
 }
