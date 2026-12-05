@@ -224,7 +224,21 @@ def line(who: str, text: str, tone: str = "", *, key: str = "") -> dict:
     return {"who": who, "text": text, "tone": tone, "key": key}
 
 
-_FINISHED = re.compile(r"^goal (\S+) finished: exit (-?\d+)")
+_FINISHED = re.compile(r"^goal (\S+) finished: exit (-?\d+)(?:\s+--\s+(.*))?$")
+
+
+def _human_failure_reason(summary: str, code: str, lang: str) -> str:
+    s = (summary or "").strip()
+    if not s or s.lower() == f"agent exited {code}":
+        return ""
+    low = s.lower()
+    if "no api key" in low:
+        return "no model API key configured" if lang == "en" else "尚未配置模型 API Key"
+    if "secdogie_agent" in low or "not installed" in low:
+        return "desktop action module not installed" if lang == "en" else "当前安装包未包含桌面执行模块"
+    if len(s) > 120:
+        s = s[:117] + "…"
+    return s
 
 
 def format_thinker_error(err: dict, lang: str = "zh") -> str:
@@ -304,15 +318,21 @@ def line_from(entry, titles: dict[str, str], lang: str = "zh") -> dict | None:
     done = _FINISHED.match(entry.text)
     if done:
         what = titles.get(done.group(1))
+        code = done.group(2)
+        reason = _human_failure_reason(done.group(3) or "", code, lang)
         if lang == "en":
             what = f"\u201c{what}\u201d" if what else "That"
-            if done.group(2) == "0":
+            if code == "0":
                 return line("it", f"{what} is done.", "calm")
-            return line("it", f"{what} did not get done (exit code {done.group(2)}).", "warm")
+            if reason:
+                return line("it", f"{what} did not get done ({reason}).", "warm")
+            return line("it", f"{what} did not get done (exit code {code}).", "warm")
         what = f"「{what}」" if what else "这件事"
-        if done.group(2) == "0":
+        if code == "0":
             return line("it", f"{what}做完了。", "calm")
-        return line("it", f"{what}没做成（退出码 {done.group(2)}）。", "warm")
+        if reason:
+            return line("it", f"{what}没做成（{reason}）。", "warm")
+        return line("it", f"{what}没做成（退出码 {code}）。", "warm")
     if entry.text.startswith(("accepted: ", "refused: ", "answered: ")):
         return None
     return line("note", entry.text)

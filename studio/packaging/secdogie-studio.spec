@@ -23,6 +23,7 @@ datas = collect_data_files(
         "qml/*.qml",
         "qml/qmldir",
         "qml/*.png",
+        "qml/*.jpg",
         "qml/*.svg",
         "qml/fonts/*.ttf",
         "qml/fonts/*.txt",

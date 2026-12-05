@@ -4,6 +4,7 @@ import SecDogieLife
 /// Tab 4: Node & secdogie.com HTTP/WebSocket signaling configuration + Apple 4-tier BackgroundTasks status.
 struct NodeSettingsView: View {
     @ObservedObject var store: SecDogieLifeStore
+    @State private var pairCode: String = ""
 
     private var p: TidalCoralPalette { store.palette }
 
@@ -21,21 +22,40 @@ struct NodeSettingsView: View {
                 .padding(.bottom, 6)
                 .overlay(alignment: .bottom) { Rectangle().fill(p.hairline).frame(height: 0.8) }
 
-                // secdogie.com HTTP / WebSocket Signaling Card
+                // Local Identity & Username Card
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("边缘信令配置（HTTPS / WebSocket）")
+                    Text("本机身份与称呼")
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(p.ink)
 
-                    labeledField("本机节点标识", text: $store.localNodeName, placeholder: "iphone-companion")
-                    labeledField("边缘域名（HTTP）", text: $store.signalingEndpoint, placeholder: "https://secdogie.com")
+                    labeledField("用户名称", text: $store.username, placeholder: "输入你的称呼")
+                    labeledField("本机节点标识", text: $store.localNodeName, placeholder: "iphone-local")
+
+                    if !store.localDID.isEmpty {
+                        Text("Ed25519 DID：\(store.localDID)")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(p.inkMuted)
+                            .lineLimit(2)
+                            .textSelection(.enabled)
+                    }
+                }
+                .padding(18)
+                .background(cardBackground())
+
+                // Edge Signaling & Passwordless DID / Pair-Code Login Card
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("边缘信令与免 OAuth 直连")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(p.ink)
+
+                    labeledField("边缘域名（HTTPS）", text: $store.signalingEndpoint, placeholder: "https://ai.am000.dpdns.org")
                     labeledField("WebSocket 信令路径", text: $store.wsSignalingPath, placeholder: "/api/hub/ws")
 
-                    HStack(spacing: 14) {
+                    HStack(spacing: 12) {
                         Button {
                             store.saveSignalingSettings()
                         } label: {
-                            Text("保存并测试连接")
+                            Text("保存并同步")
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(p.ink)
                                 .padding(.bottom, 4)
@@ -48,22 +68,58 @@ struct NodeSettingsView: View {
                         Text("·").foregroundStyle(p.inkMuted)
 
                         Button {
+                            store.authenticateWithDID()
+                        } label: {
+                            Text("DID 签名登录")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(p.celadon)
+                        }
+                        .buttonStyle(.plain)
+
+                        Text("·").foregroundStyle(p.inkMuted)
+
+                        Button {
                             store.toggleWebSocketSignaling()
                         } label: {
                             let connected: Bool = {
                                 if case .websocketConnected = store.linkState { return true }
                                 return false
                             }()
-                            Text(connected ? "断开 WebSocket" : "握手 WebSocket")
+                            Text(connected ? "断开 WS" : "握手 WS")
                                 .font(.system(size: 12.5))
-                                .foregroundStyle(p.celadon)
+                                .foregroundStyle(p.inkSoft)
                         }
+                        .buttonStyle(.plain)
+                    }
+
+                    HStack(spacing: 10) {
+                        TextField("输入桌面 6 位配对码", text: $pairCode)
+                            .font(.system(size: 13, design: .monospaced))
+                            .keyboardType(.numberPad)
+                            .padding(.vertical, 6)
+                            .overlay(alignment: .bottom) {
+                                Rectangle().fill(p.hairlineStrong).frame(height: 0.9)
+                            }
+                        Button("绑定") {
+                            store.claimPairCodeWithEdge(pairCode)
+                        }
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(p.coral))
                         .buttonStyle(.plain)
                     }
 
                     Text("状态：\(store.linkState.shortLabel)")
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(p.inkMuted)
+
+                    if !store.pairNotice.isEmpty {
+                        Text(store.pairNotice)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(p.coral)
+                    }
                 }
                 .padding(18)
                 .background(cardBackground())

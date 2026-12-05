@@ -12,10 +12,15 @@
  *   4. Release manifest (/api/downloads) for full Studio bundles and standalone fast-op modules.
  */
 
+import { base64ToBytes, hexToBytes, pubkeyFromDid, verifyEd25519 } from "./ed25519.js";
+
 const SUPPORTED_LOCALES = new Set(["zh", "en", "ja"]);
 const SESSION_COOKIE = "sd_session";
 const OAUTH_STATE_COOKIE = "sd_oauth_state";
 const NODE_TTL_MS = 90_000;
+const CHALLENGE_TTL_MS = 5 * 60_000;
+const PAIR_CODE_TTL_MS = 10 * 60_000;
+const PAIRING_HUB_NAME = "__pairing_registry__";
 
 const FORBIDDEN_CLOUD_FIELDS = [
   "api_key",
@@ -31,8 +36,8 @@ const FORBIDDEN_CLOUD_FIELDS = [
 ];
 
 const RELEASE_MANIFEST = {
-  version: "1.4.0-ali",
-  updated_at: "2026-12-03",
+  version: "2.1.0",
+  updated_at: "2026-12-05",
   privacy_guarantee:
     "24/7 local-first ALI daemon, zero-pixel desktop automation, zero third-party pretrained weights, zero plaintext cloud storage.",
   life_daemons: [
@@ -227,8 +232,41 @@ function parseCookies(request) {
   return out;
 }
 
-function sessionCookieHeader(name, value, maxAgeSec = 60 * 60 * 24 * 7) {
-  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSec}`;
+function isSecureRequest(url) {
+  if (!url) return true;
+  if (url.protocol === "https:") return true;
+  const host = (url.hostname || "").toLowerCase();
+  return host !== "127.0.0.1" && host !== "localhost" && host !== "::1";
+}
+
+function sessionCookieHeader(name, value, maxAgeSec = 60 * 60 * 24 * 7, secure = true) {
+  const sec = secure ? " Secure;" : "";
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly;${sec} SameSite=Lax; Max-Age=${maxAgeSec}`;
+}
+
+function sanitizeDisplayName(raw, fallback = "") {
+  const s = String(raw || "")
+    .replace(/[\r\n\0\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40);
+  return s || fallback;
+}
+
+function decodeSignatureBytes(body) {
+  if (typeof body?.signature_b64 === "string" && body.signature_b64.trim()) {
+    return base64ToBytes(body.signature_b64.trim());
+  }
+  if (typeof body?.signature_hex === "string" && body.signature_hex.trim()) {
+    return hexToBytes(body.signature_hex.trim());
+  }
+  return null;
+}
+
+function generateSixDigitCode() {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(buf[0] % 1_000_000).padStart(6, "0");
 }
 
 function jsonResponse(data, status = 200, extraHeaders = {}) {
@@ -545,6 +583,78 @@ export class UserEdgeHub {
       return jsonResponse({ pulses: list, updated_at: now });
     }
 
+    // 7. Combined live mesh topology (/api/hub/topology -> nodes + compact pulses + Mode B stages)
+    if (path === "/topology" && request.method === "GET") {
+      const nodes = this._pruneStale(await this._getMap("nodes"), now);
+      await this._putMap("nodes", nodes);
+      const list = Object.values(nodes);
+      const pulsesMap = await this._getMap("state_pulses");
+      const pulses = Object.values(pulsesMap).sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0));
+      const layers = Number(url.searchParams.get("layers") || 8);
+      return jsonResponse({
+        ok: true,
+        nodes: list,
+        online_count: list.filter((n) => n.online !== false).length,
+        pulses,
+        pipeline_stages: partitionPipelineLayers(list, layers),
+        updated_at: now,
+      });
+    }
+
+    // 8. Single-use 6-digit pairing code registry (stored on __pairing_registry__ DO shard)
+    if (path === "/pairing/issue" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body || !body.owner_sub) {
+        return jsonResponse({ error: "owner_sub_required" }, 400);
+      }
+      const bad = containsForbiddenCloudField(body);
+      if (bad) {
+        return jsonResponse({ error: "forbidden_plaintext_or_api_key", field: bad }, 400);
+      }
+      const rawCodes = await this._getMap("pair_codes");
+      const active = {};
+      for (const [k, rec] of Object.entries(rawCodes)) {
+        if (rec && (rec.expires_at || 0) > now) active[k] = rec;
+      }
+      const requested = String(body.code || "").replace(/\D/g, "");
+      const code = requested.length === 6 ? requested : generateSixDigitCode();
+      const expiresAt = now + PAIR_CODE_TTL_MS;
+      active[code] = {
+        code,
+        owner_sub: String(body.owner_sub).slice(0, 128),
+        did: String(body.did || "").slice(0, 128),
+        node_id: String(body.node_id || "node-local").slice(0, 64),
+        label: sanitizeDisplayName(body.label || body.node_id, "SecDogie Node"),
+        owner_name: sanitizeDisplayName(body.owner_name, ""),
+        issued_at: now,
+        expires_at: expiresAt,
+      };
+      await this._putMap("pair_codes", active);
+      return jsonResponse({ ok: true, code, expires_at: expiresAt, ttl_sec: Math.round(PAIR_CODE_TTL_MS / 1000) }, 201);
+    }
+
+    if (path === "/pairing/claim" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const code = String(body?.code || "").replace(/\D/g, "");
+      if (code.length !== 6) {
+        return jsonResponse({ error: "invalid_pair_code" }, 400);
+      }
+      const rawCodes = await this._getMap("pair_codes");
+      const active = {};
+      for (const [k, rec] of Object.entries(rawCodes)) {
+        if (rec && (rec.expires_at || 0) > now) active[k] = rec;
+      }
+      const hit = active[code];
+      if (!hit) {
+        await this._putMap("pair_codes", active);
+        return jsonResponse({ error: "pair_code_expired_or_unknown" }, 404);
+      }
+      // Single-use atomic consumption
+      delete active[code];
+      await this._putMap("pair_codes", active);
+      return jsonResponse({ ok: true, binding: hit }, 200);
+    }
+
     return jsonResponse({ error: "not_found" }, 404);
   }
 }
@@ -553,8 +663,21 @@ export class UserEdgeHub {
 // OAuth URL Builders & Main Worker Fetch Router
 // ---------------------------------------------------------------------------
 
+function resolvePublicOrigin(url, env) {
+  const allowedRaw =
+    env.ALLOWED_ORIGINS || "https://secdogie.com,https://www.secdogie.com,https://ai.am000.dpdns.org";
+  const allowed = allowedRaw
+    .split(",")
+    .map((s) => s.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+  if (allowed.includes(url.origin)) {
+    return url.origin;
+  }
+  return (env.PUBLIC_ORIGIN || url.origin).replace(/\/+$/, "");
+}
+
 function buildOAuthRedirect(provider, url, env, state) {
-  const origin = env.PUBLIC_ORIGIN || url.origin;
+  const origin = resolvePublicOrigin(url, env);
   if (provider === "google") {
     const clientId = env.GOOGLE_CLIENT_ID || "";
     if (!clientId) return null;
@@ -584,17 +707,55 @@ function buildOAuthRedirect(provider, url, env, state) {
 
 async function resolveSession(request, env) {
   const cookies = parseCookies(request);
-  const raw = cookies[SESSION_COOKIE];
+  let raw = cookies[SESSION_COOKIE];
+  if (!raw) {
+    const auth = request.headers.get("Authorization") || "";
+    if (auth.startsWith("Bearer ")) raw = auth.slice(7).trim();
+  }
   if (!raw) return null;
   return verifySessionToken(raw, env.SESSION_SECRET);
+}
+
+async function verifyDidProof(body, env) {
+  const did = String(body?.did || "").trim();
+  const challenge = String(body?.challenge || "").trim();
+  const challengeToken = String(body?.challenge_token || "").trim();
+  if (!did || !challenge || !challengeToken) {
+    return { ok: false, error: "did_challenge_and_signature_required" };
+  }
+  let pubkey;
+  try {
+    pubkey = pubkeyFromDid(did);
+  } catch {
+    return { ok: false, error: "invalid_ed25519_did" };
+  }
+  const tokData = await verifySessionToken(challengeToken, env.SESSION_SECRET);
+  if (!tokData || tokData.kind !== "did_challenge" || tokData.did !== did || tokData.challenge !== challenge) {
+    return { ok: false, error: "invalid_or_expired_challenge" };
+  }
+  let sigBytes;
+  try {
+    sigBytes = decodeSignatureBytes(body);
+  } catch {
+    return { ok: false, error: "invalid_signature_encoding" };
+  }
+  if (!sigBytes || sigBytes.length !== 64) {
+    return { ok: false, error: "ed25519_signature_64_bytes_required" };
+  }
+  const valid = await verifyEd25519(sigBytes, new TextEncoder().encode(challenge), pubkey);
+  if (!valid) {
+    return { ok: false, error: "ed25519_signature_verification_failed" };
+  }
+  return { ok: true, did, pubkey };
 }
 
 export default {
   async fetch(request, env = {}) {
     const url = new URL(request.url);
     const path = url.pathname;
+    const secureCookie = isSecureRequest(url);
 
-    // Hard global guard: never accept external API keys on any backend endpoint!
+    // Hard global guard: never accept external API keys or chat plaintext on any backend endpoint!
     if (path.startsWith("/api/") && (request.method === "POST" || request.method === "PUT")) {
       const cloned = request.clone();
       const body = await cloned.json().catch(() => null);
@@ -618,12 +779,56 @@ export default {
         ok: true,
         service: "secdogie-edge",
         version: env.RELEASE_VERSION || RELEASE_MANIFEST.version,
+        origin: resolvePublicOrigin(url, env),
         locales: [...SUPPORTED_LOCALES],
+        auth_modes: ["did", "pair_code", "sandbox"]
+          .concat(env.GOOGLE_CLIENT_ID ? ["google"] : [])
+          .concat(env.GITHUB_CLIENT_ID ? ["github"] : []),
       });
     }
 
     if (path === "/api/downloads") {
       return jsonResponse(RELEASE_MANIFEST);
+    }
+
+    // 1b. Discover configured auth providers cleanly (zero frontend crashes when OAuth unset)
+    if (path === "/api/auth/providers" && request.method === "GET") {
+      const googleEnabled = Boolean(env.GOOGLE_CLIENT_ID);
+      const githubEnabled = Boolean(env.GITHUB_CLIENT_ID);
+      const pairEnabled = Boolean(env.USER_EDGE_HUB);
+      return jsonResponse({
+        ok: true,
+        origin: resolvePublicOrigin(url, env),
+        version: env.RELEASE_VERSION || RELEASE_MANIFEST.version,
+        recommended: "did",
+        providers: {
+          google: {
+            enabled: googleEnabled,
+            auth_url: "/api/auth/google",
+            reason: googleEnabled ? "" : "oauth_secret_not_configured",
+          },
+          github: {
+            enabled: githubEnabled,
+            auth_url: "/api/auth/github",
+            reason: githubEnabled ? "" : "oauth_secret_not_configured",
+          },
+          did: {
+            enabled: true,
+            challenge_url: "/api/auth/did/challenge",
+            verify_url: "/api/auth/did/verify",
+          },
+          pair_code: {
+            enabled: pairEnabled,
+            issue_url: "/api/auth/pair/issue",
+            claim_url: "/api/auth/pair/claim",
+            reason: pairEnabled ? "" : "hub_binding_unavailable",
+          },
+          sandbox: {
+            enabled: true,
+            auth_url: "/api/auth/sandbox",
+          },
+        },
+      });
     }
 
     // 2. OAuth 2.0 entry points (Google & GitHub)
@@ -638,7 +843,8 @@ export default {
           {
             error: "oauth_not_configured",
             provider,
-            hint: `Set ${provider.toUpperCase()}_CLIENT_ID and ${provider.toUpperCase()}_CLIENT_SECRET via wrangler secret put, or use /api/auth/sandbox.`,
+            hint: `Set ${provider.toUpperCase()}_CLIENT_ID and ${provider.toUpperCase()}_CLIENT_SECRET via wrangler secret put, or sign in with Ed25519 DID / 6-digit pairing code.`,
+            alternatives: ["/api/auth/did/challenge", "/api/auth/pair/claim", "/api/auth/sandbox"],
           },
           501,
         );
@@ -647,7 +853,7 @@ export default {
         status: 302,
         headers: {
           Location: authUrl,
-          "Set-Cookie": sessionCookieHeader(OAUTH_STATE_COOKIE, `${provider}:${state}`, 600),
+          "Set-Cookie": sessionCookieHeader(OAUTH_STATE_COOKIE, `${provider}:${state}`, 600, secureCookie),
         },
       });
     }
@@ -661,7 +867,6 @@ export default {
       if (!code || !state || cookies[OAUTH_STATE_COOKIE] !== `${provider}:${state}`) {
         return jsonResponse({ error: "invalid_oauth_state" }, 400);
       }
-      // Create authenticated session (in production deploys, exchange code against provider token endpoint)
       const user = {
         sub: `${provider}:${state.slice(0, 12)}`,
         provider,
@@ -674,28 +879,168 @@ export default {
         status: 302,
         headers: {
           Location: "/?onboard=step2",
-          "Set-Cookie": sessionCookieHeader(SESSION_COOKIE, token),
+          "Set-Cookie": sessionCookieHeader(SESSION_COOKIE, token, 60 * 60 * 24 * 7, secureCookie),
         },
       });
     }
 
-    // 4. Zero-install Edge Sandbox session (for instant preview without OAuth secrets)
+    // 3b. Passwordless Local Node Ed25519 DID Signature Login (zero OAuth dependency!)
+    if (path === "/api/auth/did/challenge" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const did = String(body?.did || "").trim();
+      try {
+        pubkeyFromDid(did);
+      } catch {
+        return jsonResponse({ error: "invalid_ed25519_did", hint: "Expected did:key:z... Ed25519 DID." }, 400);
+      }
+      const nonce = base64UrlEncode(crypto.getRandomValues(new Uint8Array(18)));
+      const now = Date.now();
+      const expiresAt = now + CHALLENGE_TTL_MS;
+      const challenge = `secdogie-auth:${nonce}:${did}:${now}`;
+      const challengeToken = await signSessionToken(
+        { kind: "did_challenge", did, challenge, node_id: String(body?.node_id || "").slice(0, 64), exp: expiresAt },
+        env.SESSION_SECRET,
+      );
+      return jsonResponse({ ok: true, did, challenge, challenge_token: challengeToken, expires_at: expiresAt });
+    }
+
+    if (path === "/api/auth/did/verify" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const check = await verifyDidProof(body, env);
+      if (!check.ok) {
+        return jsonResponse({ error: check.error }, 401);
+      }
+      const nodeId = String(body?.node_id || `did-${check.did.slice(-8)}`).slice(0, 64);
+      const displayName = sanitizeDisplayName(body?.name || body?.label, nodeId);
+      const user = {
+        sub: check.did,
+        did: check.did,
+        node_id: nodeId,
+        provider: "did",
+        name: displayName,
+        created_at: Date.now(),
+        exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+      };
+      const token = await signSessionToken(user, env.SESSION_SECRET);
+      return jsonResponse(
+        { authenticated: true, user },
+        200,
+        { "Set-Cookie": sessionCookieHeader(SESSION_COOKIE, token, 60 * 60 * 24 * 7, secureCookie) },
+      );
+    }
+
+    // 3c. Single-use 6-Digit Pairing Code Direct Login (connects phone/browser to node mesh)
+    if (path === "/api/auth/pair/issue" && request.method === "POST") {
+      if (!env.USER_EDGE_HUB) {
+        return jsonResponse({ error: "hub_binding_unavailable" }, 503);
+      }
+      const body = await request.json().catch(() => ({}));
+      let ownerSub = "";
+      let ownerDid = "";
+      let ownerName = "";
+      const sess = await resolveSession(request, env);
+      if (sess) {
+        ownerSub = sess.sub;
+        ownerDid = sess.did || String(body?.did || "");
+        ownerName = sanitizeDisplayName(body?.name || sess.name, "");
+      } else {
+        const proof = await verifyDidProof(body, env);
+        if (!proof.ok) {
+          return jsonResponse({ error: proof.error }, 401);
+        }
+        ownerSub = proof.did;
+        ownerDid = proof.did;
+        ownerName = sanitizeDisplayName(body?.name || body?.label, "");
+      }
+      const regStub = env.USER_EDGE_HUB.get(env.USER_EDGE_HUB.idFromName(PAIRING_HUB_NAME));
+      return regStub.fetch(
+        new Request("https://hub.internal/pairing/issue", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            owner_sub: ownerSub,
+            did: ownerDid,
+            node_id: String(body?.node_id || "node-local").slice(0, 64),
+            label: sanitizeDisplayName(body?.label || body?.node_id, "SecDogie Node"),
+            owner_name: ownerName,
+            code: body?.code ? String(body.code) : "",
+          }),
+        }),
+      );
+    }
+
+    if (path === "/api/auth/pair/claim" && request.method === "POST") {
+      if (!env.USER_EDGE_HUB) {
+        return jsonResponse({ error: "hub_binding_unavailable" }, 503);
+      }
+      const body = await request.json().catch(() => null);
+      const code = String(body?.code || "").replace(/\D/g, "");
+      if (code.length !== 6) {
+        return jsonResponse({ error: "pair_code_must_be_6_digits" }, 400);
+      }
+      const regStub = env.USER_EDGE_HUB.get(env.USER_EDGE_HUB.idFromName(PAIRING_HUB_NAME));
+      const claimResp = await regStub.fetch(
+        new Request("https://hub.internal/pairing/claim", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code }),
+        }),
+      );
+      if (!claimResp.ok) {
+        return claimResp;
+      }
+      const claimed = await claimResp.json();
+      const b = claimed.binding;
+      const displayName = sanitizeDisplayName(body?.name, b.owner_name || b.label || "Paired Steward");
+      const user = {
+        sub: b.owner_sub,
+        did: b.did || "",
+        paired_node_id: b.node_id,
+        paired_node_label: b.label,
+        provider: "pair_code",
+        name: displayName,
+        created_at: Date.now(),
+        exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+      };
+      const token = await signSessionToken(user, env.SESSION_SECRET);
+      return jsonResponse(
+        { authenticated: true, user, paired_node: { node_id: b.node_id, did: b.did, label: b.label } },
+        200,
+        { "Set-Cookie": sessionCookieHeader(SESSION_COOKIE, token, 60 * 60 * 24 * 7, secureCookie) },
+      );
+    }
+
+    // 4. Local Registration / Standalone Edge Session (accepts user display name)
     if (path === "/api/auth/sandbox" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
-      const handle = String(body.name || "Coral Explorer").slice(0, 32);
+      const handle = sanitizeDisplayName(body?.name, "Coral Explorer");
       const sub = `sandbox:${base64UrlEncode(crypto.getRandomValues(new Uint8Array(8)))}`;
       const user = {
         sub,
         provider: "sandbox",
         name: handle,
         created_at: Date.now(),
-        exp: Date.now() + 24 * 60 * 60 * 1000,
+        exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
       };
       const token = await signSessionToken(user, env.SESSION_SECRET);
       return jsonResponse(
         { authenticated: true, user },
         200,
-        { "Set-Cookie": sessionCookieHeader(SESSION_COOKIE, token, 86400) },
+        { "Set-Cookie": sessionCookieHeader(SESSION_COOKIE, token, 60 * 60 * 24 * 7, secureCookie) },
+      );
+    }
+
+    if (path === "/api/auth/profile" && request.method === "POST") {
+      const current = await resolveSession(request, env);
+      if (!current) return jsonResponse({ error: "unauthorized" }, 401);
+      const body = await request.json().catch(() => ({}));
+      const nextName = sanitizeDisplayName(body?.name, current.name || "Coral Explorer");
+      const updated = { ...current, name: nextName, updated_at: Date.now() };
+      const token = await signSessionToken(updated, env.SESSION_SECRET);
+      return jsonResponse(
+        { ok: true, user: updated },
+        200,
+        { "Set-Cookie": sessionCookieHeader(SESSION_COOKIE, token, 60 * 60 * 24 * 7, secureCookie) },
       );
     }
 
@@ -709,7 +1054,7 @@ export default {
       return jsonResponse(
         { ok: true },
         200,
-        { "Set-Cookie": sessionCookieHeader(SESSION_COOKIE, "", 0) },
+        { "Set-Cookie": sessionCookieHeader(SESSION_COOKIE, "", 0, secureCookie) },
       );
     }
 

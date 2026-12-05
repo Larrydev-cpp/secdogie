@@ -511,6 +511,18 @@ class Presence:
     def finish_onboarding(self) -> None:
         self._onboarded = True
 
+    def set_user_name(self, name: str) -> None:
+        """Update the owner's display username stored locally in studio.json."""
+        cleaned = clean_name(name)
+        self._name = cleaned
+        prof = getattr(self.controller, "profile", None)
+        if prof is not None and hasattr(prof, "set_setting"):
+            try:
+                if getattr(prof, "settings_path", None) is not None and prof.settings_path.exists():
+                    prof.set_setting("name", cleaned)
+            except OSError:
+                pass
+
     def set_language(self, lang: str) -> None:
         """The person's choice of language, kept beside the profile."""
         if lang not in LANGS:
@@ -1057,6 +1069,7 @@ def bridge_class():
     slots = {
         "hover": ((), Presence.hover), "welcome": ((str, str, str), Presence.welcome),
         "finishOnboarding": ((), Presence.finish_onboarding), "setLanguage": ((str,), Presence.set_language),
+        "setUserName": ((str,), Presence.set_user_name),
         "answer": ((str, str), Presence.answer), "approve": ((str, str), Presence.approve),
         "deny": ((str,), Presence.deny), "remember": ((str, bool), Presence.remember),
         "say": ((str,), Presence.say), "openHome": ((), Presence.open_home),

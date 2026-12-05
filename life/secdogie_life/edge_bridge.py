@@ -11,11 +11,21 @@ from __future__ import annotations
 
 import base64
 import json
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
+
+
+def _ssl_context() -> ssl.SSLContext | None:
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:  # noqa: BLE001
+        return None
 
 
 @dataclass
@@ -33,6 +43,7 @@ class EdgeSignalingClient:
         self.did = did
         self.timeout_s = timeout_s
         self.session_cookie: str = ""
+        self._ssl_ctx = _ssl_context() if self.base_url.startswith("https://") else None
 
     def _request(
         self,
@@ -49,7 +60,7 @@ class EdgeSignalingClient:
             headers["Cookie"] = self.session_cookie
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+            with urllib.request.urlopen(req, timeout=self.timeout_s, context=self._ssl_ctx) as resp:
                 raw_cookie = resp.headers.get("Set-Cookie")
                 if raw_cookie:
                     self.session_cookie = raw_cookie.split(";", 1)[0].strip()
@@ -61,6 +72,55 @@ class EdgeSignalingClient:
 
     def authenticate_sandbox(self, handle: str | None = None) -> dict[str, Any]:
         _status, data = self._request("POST", "/api/auth/sandbox", {"name": handle or self.node_id})
+        return data
+
+    def authenticate_did(self, identity: Any, *, label: str | None = None) -> dict[str, Any]:
+        """Passwordless Ed25519 DID challenge-response authentication (zero OAuth dependency)."""
+        did = str(identity.did)
+        self.did = did
+        _s1, ch = self._request(
+            "POST",
+            "/api/auth/did/challenge",
+            {"did": did, "node_id": self.node_id},
+        )
+        challenge = str(ch["challenge"])
+        sig = identity.sign(challenge.encode("utf-8"))
+        _s2, data = self._request(
+            "POST",
+            "/api/auth/did/verify",
+            {
+                "did": did,
+                "node_id": self.node_id,
+                "label": label or self.node_id,
+                "challenge": challenge,
+                "challenge_token": str(ch["challenge_token"]),
+                "signature_b64": base64.b64encode(sig).decode("ascii"),
+            },
+        )
+        return data
+
+    def register_pair_code(
+        self,
+        identity: Any,
+        code: str,
+        *,
+        label: str | None = None,
+    ) -> dict[str, Any]:
+        """Register a local 6-digit pairing code on the Worker bound to this node's Ed25519 DID."""
+        payload: dict[str, Any] = {
+            "did": str(identity.did),
+            "node_id": self.node_id,
+            "label": label or self.node_id,
+            "code": str(code),
+        }
+        if not self.session_cookie:
+            self.authenticate_did(identity, label=label)
+        _status, data = self._request("POST", "/api/auth/pair/issue", payload)
+        return data
+
+    def get_topology(self, *, layers: int = 8) -> dict[str, Any]:
+        q = urllib.parse.urlencode({"layers": int(layers)})
+        _status, data = self._request("GET", f"/api/hub/topology?{q}")
         return data
 
     def heartbeat(

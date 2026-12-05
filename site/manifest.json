@@ -1,0 +1,25 @@
+{
+  "name": "SecDogie — Artificial Life Intelligence",
+  "short_name": "SecDogie",
+  "description": "24/7 local-first Artificial Life Intelligence with proactive dialogue stream, 16K VSA memory, 30B anchor sync, and zero cloud plaintext.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FAF7F2",
+  "theme_color": "#FAF7F2",
+  "icons": [
+    {
+      "src": "./assets/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/coral-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -39,7 +39,7 @@ struct DialogueStreamView: View {
                         }
                     }
 
-                    Text("醒了 2 小时 · \(store.onlineNodeCount) 节点在线")
+                    Text("\(store.awakeLabel) · \(store.onlineNodeCount) 节点在线")
                         .font(.system(size: 12.5))
                         .foregroundStyle(p.inkSoft)
                         .lineLimit(1)
@@ -93,6 +93,21 @@ struct DialogueStreamView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 18) {
+                        if store.dialogueItems.isEmpty {
+                            VStack(spacing: 14) {
+                                CoralBrandSeal(size: 48, isDark: p.isDark)
+                                Text(store.username.isEmpty ? "潮汐平稳，本地在线。" : "\(store.username)，一切平稳。")
+                                    .font(.system(size: 22, design: .serif))
+                                    .foregroundStyle(p.ink)
+                                Text("纯 Swift 16K 基底已就绪（离线可用）。\n直接说点什么，每条记录都会写入 30B 记忆锚点并持久化在本机。")
+                                    .font(.system(size: 13))
+                                    .lineSpacing(5)
+                                    .multilineTextAlignment(.center)
+                                    .foregroundStyle(p.inkMuted)
+                            }
+                            .padding(.horizontal, 24)
+                            .padding(.top, 76)
+                        }
                         ForEach(store.dialogueItems) { item in
                             if item.isUser {
                                 userBubble(item)

@@ -184,22 +184,34 @@ Window {
     // ---- Coastal Tidal Coral backdrop ----
     MistBackdrop { anchors.fill: parent; seed: 11 }
 
-    // ---- First-run Onboarding ----
-    Onboarding { objectName: "onboarding"; anchors.fill: parent; visible: home.first; z: 50 }
+    // ---- First-run Onboarding (editorial book-spread cover) ----
+    Onboarding {
+        objectName: "onboarding"
+        anchors.fill: parent
+        visible: home.first
+        z: 50
+        onThemeRequested: (dark, x, y) => {
+            if (flood.running) return
+            home._pendingDark = dark
+            flood.play(dark ? "#0C131C" : "#FAF7F2", x, y)
+        }
+    }
+
+    property bool editingName: false
 
     // ---- Main Workspace ----
     Item {
         anchors.fill: parent
         visible: !home.first
 
-        // ==== Top Header Bar (clean, editorial, single-row) ====
+        // ==== Top Header Bar (1:1 editorial match to secdogie_site_preview.html) ====
         Rectangle {
             id: headerBar
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 66
-            color: Theme.dark ? Qt.rgba(0.047, 0.075, 0.110, 0.86) : Qt.rgba(0.980, 0.969, 0.949, 0.88)
+            height: 58
+            color: Theme.dark ? Qt.rgba(0.047, 0.075, 0.110, 0.90) : Qt.rgba(1.0, 0.992, 0.976, 0.92)
             z: 20
 
             Rectangle {
@@ -207,58 +219,52 @@ Window {
                 height: 1; color: Theme.hairline
             }
 
-            // Left: Ocean Coral seal + brand
+            // Left: delicate circular coral emblem + serif SecDogie
             Row {
                 anchors.left: parent.left
                 anchors.leftMargin: 22
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 11
+                spacing: 9
 
                 Rectangle {
-                    width: 34; height: 34; radius: 10
-                    color: Theme.panelHi
-                    border.color: Theme.coralBorder
+                    width: 28; height: 28; radius: 14
+                    color: Theme.dark ? Qt.rgba(0.76, 0.34, 0.28, 0.12) : Qt.rgba(0.95, 0.89, 0.85, 0.55)
+                    border.color: Theme.dark ? Qt.rgba(0.85, 0.45, 0.38, 0.22) : Qt.rgba(0.76, 0.34, 0.28, 0.14)
                     border.width: 1
                     anchors.verticalCenter: parent.verticalCenter
                     Image {
-                        anchors.fill: parent
-                        anchors.margins: 2
+                        anchors.centerIn: parent
+                        width: 18; height: 18
                         source: Qt.resolvedUrl("coral-icon.png")
                         fillMode: Image.PreserveAspectFit
                         smooth: true
                         mipmap: true
                     }
                 }
-                Column {
+                Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 0
-                    Text {
-                        text: "SecDogie"
-                        color: Theme.text
-                        font.family: Theme.serif
-                        font.pixelSize: 19
-                        font.weight: Font.Medium
-                        font.letterSpacing: 0.2
-                    }
+                    text: "SecDogie"
+                    color: Theme.text
+                    font.family: Theme.serif
+                    font.pixelSize: 17
+                    font.weight: Font.Normal
+                    font.letterSpacing: 0.2
                 }
             }
 
-            // Center: 5 clean editorial pill tabs
-            Rectangle {
+            // Center: borderless clean text tabs with thin sliding #C15647 coral underline
+            Item {
                 id: tabRail
                 anchors.centerIn: parent
-                height: 38
-                radius: 19
-                color: Theme.dark ? "#131B26" : "#F2ECE2"
-                border.color: Theme.hairline
-                border.width: 1
-                width: tabRow.implicitWidth + 8
+                height: 40
+                width: tabRow.implicitWidth
 
                 Row {
                     id: tabRow
-                    anchors.centerIn: parent
-                    spacing: 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 22
                     Repeater {
+                        id: tabRepeater
                         model: [
                             { idx: 0, zh: "对话", en: "Stream" },
                             { idx: 1, zh: "脉搏", en: "Pulse" },
@@ -269,62 +275,96 @@ Window {
                         AbstractButton {
                             required property var modelData
                             readonly property bool active: home.page === modelData.idx
-                            implicitHeight: 30
-                            implicitWidth: lbl.implicitWidth + 28
+                            implicitHeight: 36
+                            implicitWidth: lbl.implicitWidth + 4
                             hoverEnabled: true
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             onClicked: home.page = modelData.idx
-                            background: Rectangle {
-                                radius: 15
-                                color: active ? Theme.panelHi : (parent.hovered ? Theme.wash : "transparent")
-                                border.color: active ? Theme.hairline : "transparent"
-                                border.width: 1
-                            }
+                            background: Item {}
                             contentItem: Text {
                                 id: lbl
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                                 text: home.t(modelData.zh, modelData.en)
-                                color: active ? Theme.coral : Theme.soft
+                                color: active ? Theme.text : (parent.hovered ? Theme.text : Theme.faint)
                                 font.family: Theme.sans
                                 font.pixelSize: 13
-                                font.weight: active ? Font.DemiBold : Font.Normal
+                                font.weight: active ? Font.Medium : Font.Normal
                             }
                         }
                     }
                 }
+
+                Rectangle {
+                    id: tabUnderline
+                    height: 2
+                    radius: 1
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 2
+                    color: Theme.coral
+                    readonly property Item activeItem: tabRepeater.itemAt(home.page)
+                    x: activeItem ? activeItem.x : 0
+                    width: activeItem ? activeItem.width : 28
+                    Behavior on x { NumberAnimation { duration: Theme.still ? 0 : 220; easing.type: Easing.OutCubic } }
+                    Behavior on width { NumberAnimation { duration: Theme.still ? 0 : 220; easing.type: Easing.OutCubic } }
+                }
             }
 
-            // Right: Language, Ocean Wave ThemeSwitch, Minimize-to-Status-Bar button
+            // Right: clickable username chip + thin monochrome line icons + 中 / EN
             Row {
                 anchors.right: parent.right
                 anchors.rightMargin: 20
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
 
-                // Language pill
+                // Clickable username chip (edit username anytime)
                 AbstractButton {
-                    implicitWidth: 42; implicitHeight: 34
+                    id: userChip
+                    objectName: "userNameChip"
+                    implicitHeight: 28
+                    implicitWidth: userChipRow.implicitWidth + 14
                     anchors.verticalCenter: parent.verticalCenter
                     hoverEnabled: true
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    onClicked: P.setLanguage(Theme.lang === "en" ? "zh" : "en")
-                    Accessible.name: home.t("切换语言", "Switch language")
-                    background: Rectangle {
-                        radius: 17
-                        color: parent.hovered ? Theme.wash : (Theme.dark ? "#131B26" : "#F2ECE2")
-                        border.color: Theme.hairline; border.width: 1
+                    Accessible.name: home.t("修改用户名称", "Edit username")
+                    onClicked: {
+                        nameEditInput.text = home.you
+                        home.editingName = !home.editingName
                     }
-                    contentItem: Text {
-                        text: Theme.lang === "en" ? "中" : "EN"
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        color: Theme.soft
-                        font.pixelSize: 12; font.weight: Font.Medium
+                    background: Rectangle {
+                        radius: 14
+                        color: parent.hovered ? Theme.wash : "transparent"
+                        border.color: parent.hovered || home.editingName ? Theme.hairline : "transparent"
+                        border.width: 1
+                    }
+                    contentItem: Row {
+                        id: userChipRow
+                        anchors.centerIn: parent
+                        spacing: 5
+                        Icon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "user"
+                            size: 13
+                            stroke: 1.5
+                            color: home.you ? Theme.soft : Theme.faint
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: home.you ? home.you : home.t("设置名称", "Set name")
+                            color: home.you ? Theme.soft : Theme.faint
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
                     }
                 }
 
-                // Signature Ocean Wave Theme Switch
+                Rectangle {
+                    width: 1; height: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.hairline
+                }
+
+                // Signature Ocean Wave Theme Switch (delicate monochrome moon/sun)
                 ThemeSwitch {
                     id: themeSwitch
                     objectName: "themeSwitch"
@@ -337,30 +377,146 @@ Window {
                     }
                 }
 
-                // Minimize to OS status bar / system tray button
+                // Thin key icon shortcut to advisor API key settings (Gate page)
+                AbstractButton {
+                    implicitWidth: 32; implicitHeight: 32
+                    anchors.verticalCenter: parent.verticalCenter
+                    hoverEnabled: true
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    onClicked: home.page = 3
+                    Accessible.name: home.t("API 密钥与门控设置", "API key and gate settings")
+                    background: Rectangle {
+                        radius: 16
+                        color: parent.hovered ? Theme.wash : "transparent"
+                    }
+                    contentItem: Item {
+                        Icon {
+                            anchors.centerIn: parent
+                            name: "key"
+                            size: 15
+                            stroke: 1.5
+                            color: parent.parent.hovered ? Theme.text : Theme.soft
+                        }
+                    }
+                }
+
+                // Thin minimize-to-status-bar icon button (preserved objectName)
                 AbstractButton {
                     id: trayMinBtn
                     objectName: "trayMinBtn"
-                    implicitHeight: 34
-                    implicitWidth: trayLbl.implicitWidth + 20
+                    implicitWidth: 32; implicitHeight: 32
                     anchors.verticalCenter: parent.verticalCenter
                     hoverEnabled: true
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     onClicked: P.minimizeToTray()
                     Accessible.name: home.t("最小化到状态栏", "Minimize to status bar")
                     background: Rectangle {
-                        radius: 17
-                        color: parent.hovered ? Theme.coralSoft : (Theme.dark ? "#131B26" : "#F2ECE2")
-                        border.color: parent.hovered ? Theme.coralBorder : Theme.hairline
-                        border.width: 1
+                        radius: 16
+                        color: parent.hovered ? Theme.wash : "transparent"
                     }
-                    contentItem: Text {
-                        id: trayLbl
-                        text: home.t("收起到状态栏", "Tray")
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        color: parent.hovered ? Theme.coral : Theme.soft
-                        font.pixelSize: 12; font.weight: Font.Medium
+                    contentItem: Item {
+                        Icon {
+                            anchors.centerIn: parent
+                            name: "tray"
+                            size: 15
+                            stroke: 1.5
+                            color: trayMinBtn.hovered ? Theme.coral : Theme.soft
+                        }
+                    }
+                }
+
+                // Clean inline 中 / EN switch (zero pill chrome)
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    leftPadding: 4
+                    spacing: 5
+                    Text {
+                        text: "中"
+                        font.pixelSize: 12
+                        font.weight: Theme.lang !== "en" ? Font.Medium : Font.Normal
+                        color: Theme.lang !== "en" ? Theme.text : Theme.faint
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: P.setLanguage("zh") }
+                    }
+                    Text { text: "/"; font.pixelSize: 11; color: Theme.hairline }
+                    Text {
+                        text: "EN"
+                        font.pixelSize: 12
+                        font.weight: Theme.lang === "en" ? Font.Medium : Font.Normal
+                        color: Theme.lang === "en" ? Theme.text : Theme.faint
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: P.setLanguage("en") }
+                    }
+                }
+            }
+        }
+
+        // Compact floating username editor popover
+        Rectangle {
+            visible: home.editingName
+            anchors.top: headerBar.bottom
+            anchors.topMargin: 8
+            anchors.right: parent.right
+            anchors.rightMargin: 24
+            width: 268
+            height: 98
+            radius: 16
+            z: 35
+            color: Theme.dark ? "#131C28" : "#FFFDF9"
+            border.color: Theme.hairline
+            border.width: 1
+
+            Column {
+                anchors.fill: parent
+                anchors.margins: 14
+                spacing: 10
+                Text {
+                    text: home.t("用户名称", "Username")
+                    color: Theme.faint
+                    font.pixelSize: 11
+                }
+                Row {
+                    width: parent.width
+                    spacing: 8
+                    TextField {
+                        id: nameEditInput
+                        width: parent.width - saveNameBtn.width - 8
+                        height: 34
+                        placeholderText: home.t("输入你的称呼", "Your name")
+                        placeholderTextColor: Theme.faint
+                        color: Theme.text
+                        font.pixelSize: 13
+                        onAccepted: {
+                            P.setUserName(nameEditInput.text)
+                            home.editingName = false
+                        }
+                        background: Rectangle {
+                            color: "transparent"
+                            Rectangle {
+                                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                                height: 1; color: nameEditInput.activeFocus ? Theme.coral : Theme.hairline
+                            }
+                        }
+                    }
+                    AbstractButton {
+                        id: saveNameBtn
+                        width: 56; height: 32
+                        anchors.verticalCenter: parent.verticalCenter
+                        hoverEnabled: true
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        onClicked: {
+                            P.setUserName(nameEditInput.text)
+                            home.editingName = false
+                        }
+                        background: Rectangle {
+                            radius: 16
+                            color: Theme.coral
+                        }
+                        contentItem: Text {
+                            text: home.t("保存", "Save")
+                            color: "#FFFDF9"
+                            font.pixelSize: 12; font.weight: Font.Medium
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
                     }
                 }
             }
@@ -384,58 +540,72 @@ Window {
                 opacity: visible ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: Theme.still ? 0 : 180 } }
 
-                // Compact single-line natural status strip (high breathing room)
+                // Minimal single-line status summary strip with subtle bottom hairline
                 Item {
                     id: statusStrip
                     anchors.top: parent.top
-                    anchors.topMargin: 16
+                    anchors.topMargin: 24
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(parent.width - 48, 760)
-                    height: 36
+                    height: 40
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        height: 1
+                        color: Theme.hairline
+                    }
 
                     Row {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 9
 
-                        // Gentle breathing vitality dot
+                        // Halo breathing coastal dot
                         Rectangle {
-                            id: liveDot
-                            width: 8; height: 8; radius: 4
+                            width: 14; height: 14; radius: 7
                             anchors.verticalCenter: parent.verticalCenter
-                            color: home.node.state === "running" ? Theme.celadon : Theme.amber
-                            SequentialAnimation on opacity {
-                                running: !Theme.still && home.page === 0 && home.node.state === "running"
-                                loops: Animation.Infinite
-                                NumberAnimation { from: 0.45; to: 1.0; duration: 1800; easing.type: Easing.InOutSine }
-                                NumberAnimation { from: 1.0; to: 0.45; duration: 1800; easing.type: Easing.InOutSine }
+                            color: home.node.state === "running"
+                                   ? Qt.rgba(0.29, 0.48, 0.52, 0.16)
+                                   : Qt.rgba(0.76, 0.52, 0.24, 0.18)
+                            Rectangle {
+                                id: liveDot
+                                width: 6; height: 6; radius: 3
+                                anchors.centerIn: parent
+                                color: home.node.state === "running" ? Theme.celadon : Theme.amber
+                                SequentialAnimation on opacity {
+                                    running: !Theme.still && home.page === 0 && home.node.state === "running"
+                                    loops: Animation.Infinite
+                                    NumberAnimation { from: 0.45; to: 1.0; duration: 1800; easing.type: Easing.InOutSine }
+                                    NumberAnimation { from: 1.0; to: 0.45; duration: 1800; easing.type: Easing.InOutSine }
+                                }
                             }
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: home.awakeLabel(home.node.uptime || 0)
                                   + " · " + home.t(home.totalNodesOnline + " 节点在线", home.totalNodesOnline + " online")
-                                  + " · " + (home.life.modeLabel || home.t("待命", "Standby"))
-                            color: Theme.faint
+                            color: Theme.soft
                             font.pixelSize: 13
                         }
                     }
 
-                    // Compact clickable Genesis capsule on right
+                    // Compact hairline Genesis pill + plain text speak state toggle
                     Row {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 8
+                        spacing: 14
 
                         AbstractButton {
-                            implicitHeight: 28
-                            implicitWidth: gCapRow.implicitWidth + 18
+                            implicitHeight: 26
+                            implicitWidth: gCapRow.implicitWidth + 20
                             hoverEnabled: true
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             onClicked: home.page = 1
                             background: Rectangle {
-                                radius: 14
-                                color: Theme.dark ? "#131B26" : "#F1EBE0"
+                                radius: 13
+                                color: parent.hovered ? Theme.wash : "transparent"
                                 border.color: parent.hovered ? Theme.coralBorder : Theme.hairline
                                 border.width: 1
                             }
@@ -443,43 +613,29 @@ Window {
                                 id: gCapRow
                                 anchors.centerIn: parent
                                 spacing: 6
-                                Rectangle {
-                                    width: 6; height: 6; radius: 3
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    color: home.genesis.corticalTrained ? Theme.sage : Theme.coral
-                                }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: Theme.soft
-                                    font.pixelSize: 12
+                                    font.family: Theme.mono
+                                    font.pixelSize: 11
                                     text: (home.genesis.shards || 0) > 0
-                                        ? ("Genesis · " + home.genesis.shards + home.t(" 片 · ", " sh · ") + home.genesis.totalMb + " MB")
+                                        ? ("Genesis · " + home.genesis.totalMb + " MB")
                                         : (home.genesis.tier === "off"
-                                            ? home.t("Genesis 未开启", "Genesis off")
-                                            : home.t("Genesis · 基准就绪", "Genesis · Ready"))
+                                            ? "Genesis · off"
+                                            : "Genesis · 16K")
                                 }
                             }
                         }
 
-                        AbstractButton {
-                            implicitHeight: 28
-                            implicitWidth: faText.implicitWidth + 16
-                            hoverEnabled: true
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            onClicked: home.focusAvoidance = !home.focusAvoidance
-                            background: Rectangle {
-                                radius: 14
-                                color: home.focusAvoidance ? Theme.amberSoft : "transparent"
-                                border.color: home.focusAvoidance ? Theme.amber : Theme.hairline
-                                border.width: 1
-                            }
-                            contentItem: Text {
-                                id: faText
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                color: home.focusAvoidance ? Theme.amber : Theme.faint
-                                font.pixelSize: 12
-                                text: home.focusAvoidance ? home.t("专注免打扰", "Focus on") : home.t("主动流开启", "Proactive")
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: home.focusAvoidance ? Theme.amber : Theme.faint
+                            font.pixelSize: 12
+                            text: home.focusAvoidance ? home.t("免打扰", "Quiet") : home.t("可开口", "Can speak")
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: home.focusAvoidance = !home.focusAvoidance
                             }
                         }
                     }
@@ -563,20 +719,15 @@ Window {
                         Column {
                             visible: home.streamItems.length === 0
                             width: parent.width
-                            topPadding: Math.max(48, (streamFlick.height - 260) * 0.36)
-                            spacing: 16
+                            topPadding: Math.max(52, (streamFlick.height - 250) * 0.34)
+                            spacing: 14
 
-                            Rectangle {
-                                width: 64; height: 64; radius: 20
+                            Image {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                color: Theme.panelHi
-                                border.color: Theme.coralBorder; border.width: 1
-                                Image {
-                                    anchors.fill: parent; anchors.margins: 6
-                                    source: Qt.resolvedUrl("coral-icon.png")
-                                    fillMode: Image.PreserveAspectFit
-                                    smooth: true; mipmap: true
-                                }
+                                width: 58; height: 58
+                                source: Qt.resolvedUrl("coral-icon.png")
+                                fillMode: Image.PreserveAspectFit
+                                smooth: true; mipmap: true
                             }
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -588,7 +739,7 @@ Window {
                                     : home.t("潮汐平稳，本地在线。", "Calm tide, online locally.")
                                 color: Theme.text
                                 font.family: Theme.serif
-                                font.pixelSize: 30
+                                font.pixelSize: 28
                             }
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -600,12 +751,12 @@ Window {
                                     "Ask a question, assign a task, or leave me running quietly in the status bar."
                                 )
                                 color: Theme.faint
-                                font.pixelSize: 14
-                                lineHeight: 1.55
+                                font.pixelSize: 13
+                                lineHeight: 1.6
                             }
                         }
 
-                        // Live transcript & proactive utterance cards
+                        // Live transcript & proactive utterance cards (1:1 editorial paper cards)
                         Repeater {
                             model: home.streamItems
                             Item {
@@ -620,77 +771,86 @@ Window {
 
                                 Rectangle {
                                     id: bubble
-                                    width: isYou ? Math.min(parent.width * 0.72, Math.max(58, msgText.implicitWidth + 36))
-                                                 : Math.min(parent.width * 0.90, Math.max(220, msgCol.implicitWidth + 40))
+                                    width: isYou
+                                        ? Math.min(parent.width * 0.72, Math.max(64, msgText.implicitWidth + 40))
+                                        : parent.width
                                     anchors.right: isYou ? parent.right : undefined
                                     anchors.left: isYou ? undefined : parent.left
-                                    implicitHeight: msgCol.implicitHeight + (isYou ? 20 : 24)
-                                    radius: isYou ? 20 : 18
+                                    implicitHeight: msgCol.implicitHeight + (isYou ? 22 : 34)
+                                    radius: isYou ? 20 : 20
                                     color: isYou
-                                        ? (Theme.dark ? "#1E2D3D" : "#13252C")
-                                        : (isWarn ? Theme.amberSoft : (isProactive ? Theme.coralCard : Theme.card))
+                                        ? (Theme.dark ? "#1A2534" : "#F3EDE3")
+                                        : (isWarn ? Theme.amberSoft : (Theme.dark ? "#131C28" : "#FFFDF9"))
                                     border.color: isYou
-                                        ? "transparent"
-                                        : (isWarn ? Theme.amber : (isProactive ? Theme.coralBorder : Theme.hairline))
-                                    border.width: isYou ? 0 : 1
+                                        ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0.18, 0.14, 0.10, 0.08))
+                                        : (isWarn ? Theme.amber : Theme.hairline)
+                                    border.width: 1
 
                                     Column {
                                         id: msgCol
-                                        x: 18; y: isYou ? 10 : 12
-                                        width: parent.width - 36
-                                        spacing: 6
+                                        x: isYou ? 20 : 24
+                                        y: isYou ? 11 : 17
+                                        width: parent.width - (isYou ? 40 : 48)
+                                        spacing: isYou ? 4 : 10
 
-                                        // Minimal provenance stamp for proactive utterances
+                                        // Minimal dot + provenance header matching ref_preview_stream.png
                                         Row {
-                                            visible: isProactive
-                                            spacing: 6
+                                            visible: !isYou
+                                            spacing: 7
                                             Rectangle {
                                                 width: 6; height: 6; radius: 3
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                color: Theme.coral
+                                                color: isWarn ? Theme.amber : (isProactive ? Theme.celadon : Theme.coral)
                                             }
                                             Text {
-                                                text: home.t("主动洞察", "Proactive insight")
-                                                      + (modelData.provenance ? " · " + modelData.provenance : "")
-                                                color: Theme.coral
-                                                font.pixelSize: 12; font.weight: Font.Medium
+                                                text: isWarn
+                                                    ? home.t("提示", "Notice")
+                                                    : (isProactive
+                                                       ? (modelData.provenance || home.t("主动整理", "Proactive note"))
+                                                       : "SecDogie")
+                                                color: Theme.faint
+                                                font.pixelSize: 12
+                                                font.weight: Font.Normal
                                             }
                                         }
 
                                         Text {
                                             id: msgText
                                             width: parent.width
-                                            horizontalAlignment: isYou && lineCount === 1 ? Text.AlignHCenter : Text.AlignLeft
+                                            horizontalAlignment: Text.AlignLeft
                                             wrapMode: Text.Wrap
                                             textFormat: Text.PlainText
                                             text: modelData.text || ""
-                                            color: isYou ? "#FAF7F2" : Theme.text
+                                            color: Theme.text
                                             font.family: Theme.sans
-                                            font.pixelSize: 14
-                                            lineHeight: isYou ? 1.35 : 1.52
+                                            font.pixelSize: isYou ? 14 : 15
+                                            lineHeight: isYou ? 1.45 : 1.65
                                         }
 
-                                        // Collapsible "查看脉络" engineering trace drawer
-                                        Item {
-                                            visible: hasTrace
+                                        // Subtle editorial footer: 回复 · 查看脉络
+                                        Column {
+                                            visible: !isYou && hasTrace
                                             width: parent.width
-                                            implicitHeight: visible ? traceBtn.implicitHeight + (traceOpen ? traceBody.implicitHeight + 8 : 0) : 0
-                                            Text {
-                                                id: traceBtn
-                                                text: traceOpen ? home.t("收起脉络 ▲", "Hide trace ▲") : home.t("查看脉络 ▾", "View trace ▾")
-                                                color: Theme.faint
-                                                font.pixelSize: 12
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: home.toggleTrace(modelData.key)
+                                            spacing: 6
+                                            topPadding: 2
+
+                                            Row {
+                                                spacing: 8
+                                                Text {
+                                                    text: traceOpen ? home.t("收起脉络", "Hide trace") : home.t("查看脉络", "View trace")
+                                                    color: Theme.faint
+                                                    font.pixelSize: 12
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: home.toggleTrace(modelData.key)
+                                                    }
                                                 }
                                             }
                                             Text {
-                                                id: traceBody
                                                 visible: traceOpen
-                                                anchors.top: traceBtn.bottom; anchors.topMargin: 6
-                                                width: parent.width; wrapMode: Text.Wrap
+                                                width: parent.width
+                                                wrapMode: Text.Wrap
                                                 text: modelData.trace || ""
                                                 color: Theme.faint
                                                 font.family: Theme.mono
@@ -704,37 +864,96 @@ Window {
                     }
                 }
 
-                // Bottom Floating Composer Dock + Compact Read-Only Desktop Agent Switch
+                // Bottom Floating Composer Dock (pure pill + coral ↑ button)
                 Item {
                     id: composerDock
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 20
+                    anchors.bottomMargin: 22
                     height: dockCol.implicitHeight
 
                     Column {
                         id: dockCol
                         width: Math.min(parent.width - 48, 760)
                         anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: 8
+                        spacing: 6
 
-                        // Read-only Atlas Desktop Agent bar (preserved objectName & bridge hooks)
+                        // Soft ambient shadow + main floating pill composer
+                        Item {
+                            width: parent.width
+                            height: 54
+
+                            Rectangle {
+                                x: -2; y: 4
+                                width: parent.width + 4; height: parent.height + 2
+                                radius: 28
+                                color: Qt.rgba(0.11, 0.09, 0.07, Theme.dark ? 0.28 : 0.045)
+                            }
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 27
+                                color: Theme.dark ? "#131C28" : "#FFFDF9"
+                                border.color: composerInput.activeFocus ? Theme.coral : Theme.hairline
+                                border.width: composerInput.activeFocus ? 1.5 : 1
+
+                                TextField {
+                                    id: composerInput
+                                    anchors.left: parent.left; anchors.leftMargin: 22
+                                    anchors.right: sendBtn.left; anchors.rightMargin: 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    placeholderText: home.t("写点什么…", "Write something…")
+                                    placeholderTextColor: Theme.faint
+                                    color: Theme.text
+                                    font.family: Theme.sans
+                                    font.pixelSize: 14
+                                    background: Item {}
+                                    onAccepted: home.sendDraft()
+                                }
+
+                                AbstractButton {
+                                    id: sendBtn
+                                    anchors.right: parent.right; anchors.rightMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 38; height: 38
+                                    enabled: composerInput.text.trim().length > 0
+                                    hoverEnabled: true
+                                    HoverHandler { cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                    onClicked: home.sendDraft()
+                                    Accessible.name: home.t("发送", "Send")
+                                    background: Rectangle {
+                                        radius: 19
+                                        color: Theme.coral
+                                        opacity: sendBtn.enabled ? (sendBtn.hovered ? 0.92 : 1.0) : 0.80
+                                    }
+                                    contentItem: Text {
+                                        text: "↑"
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        color: "#FFFDF9"
+                                        font.pixelSize: 17; font.weight: Font.Medium
+                                    }
+                                }
+                            }
+                        }
+
+                        // Whisper-quiet Read-only Atlas Desktop Agent bar (preserved objectName & bridge hooks)
                         Rectangle {
                             id: desktopAgentBar
                             objectName: "desktopAgentBar"
                             width: parent.width
-                            implicitHeight: agentBarCol.implicitHeight + 14
-                            radius: 14
+                            implicitHeight: agentBarCol.implicitHeight + (P.desktopAgent ? 12 : 4)
+                            radius: 12
                             color: P.desktopAgent ? Theme.celadonSoft : "transparent"
                             border.color: P.desktopAgent ? Theme.celadon : "transparent"
                             border.width: P.desktopAgent ? 1 : 0
 
                             Column {
                                 id: agentBarCol
-                                x: 12; y: 7
-                                width: parent.width - 24
-                                spacing: 6
+                                x: 14; y: P.desktopAgent ? 6 : 2
+                                width: parent.width - 28
+                                spacing: 4
 
                                 Row {
                                     width: parent.width
@@ -742,24 +961,22 @@ Window {
                                     AbstractButton {
                                         id: desktopAgentToggle
                                         objectName: "desktopAgentToggle"
-                                        implicitHeight: 26
-                                        implicitWidth: agLbl.implicitWidth + 20
+                                        implicitHeight: 20
+                                        implicitWidth: agLbl.implicitWidth + 6
                                         hoverEnabled: true
                                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                                         onClicked: P.setDesktopAgent(!P.desktopAgent)
-                                        background: Rectangle {
-                                            radius: 13
-                                            color: P.desktopAgent ? Theme.celadon : Theme.wash
-                                        }
+                                        background: Item {}
                                         contentItem: Text {
                                             id: agLbl
-                                            horizontalAlignment: Text.AlignHCenter
+                                            horizontalAlignment: Text.AlignLeft
                                             verticalAlignment: Text.AlignVCenter
-                                            font.pixelSize: 12; font.weight: Font.Medium
-                                            color: P.desktopAgent ? "#FFFDF9" : Theme.faint
+                                            font.pixelSize: 11
+                                            color: P.desktopAgent ? Theme.celadon : (parent.hovered ? Theme.soft : Theme.faint)
+                                            opacity: P.desktopAgent ? 1.0 : 0.65
                                             text: P.desktopAgent
-                                                ? home.t("零像素桌面感知：已开启", "Zero-pixel A11y: On")
-                                                : home.t("零像素桌面感知", "Zero-pixel A11y")
+                                                ? home.t("● 零像素桌面感知已开启", "● Zero-pixel A11y on")
+                                                : home.t("○ 零像素桌面感知（未开启）", "○ Zero-pixel A11y (off)")
                                         }
                                     }
                                     Text {
@@ -769,7 +986,7 @@ Window {
                                         elide: Text.ElideRight
                                         text: home.desk.statusLine || ""
                                         color: Theme.soft
-                                        font.pixelSize: 12
+                                        font.pixelSize: 11
                                     }
                                     Text {
                                         id: guideBtn
@@ -777,7 +994,7 @@ Window {
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: home.showAgentGuide ? home.t("收起边界", "Hide") : home.t("权限边界", "Boundary")
                                         color: Theme.celadon
-                                        font.pixelSize: 12
+                                        font.pixelSize: 11
                                         MouseArea {
                                             anchors.fill: parent
                                             cursorShape: Qt.PointingHandCursor
@@ -790,55 +1007,8 @@ Window {
                                     width: parent.width
                                     wrapMode: Text.Wrap
                                     color: Theme.faint
-                                    font.pixelSize: 12
+                                    font.pixelSize: 11
                                     text: (P.desktopPrivilegeGuide && P.desktopPrivilegeGuide.refusedBoundary) ? P.desktopPrivilegeGuide.refusedBoundary : ""
-                                }
-                            }
-                        }
-
-                        // Main Pill Composer
-                        Rectangle {
-                            width: parent.width
-                            height: 54
-                            radius: 27
-                            color: Theme.panelHi
-                            border.color: composerInput.activeFocus ? Theme.coral : Theme.hairline
-                            border.width: composerInput.activeFocus ? 1.5 : 1
-
-                            TextField {
-                                id: composerInput
-                                anchors.left: parent.left; anchors.leftMargin: 18
-                                anchors.right: sendBtn.left; anchors.rightMargin: 10
-                                anchors.verticalCenter: parent.verticalCenter
-                                placeholderText: home.t("写点什么…", "Write something…")
-                                placeholderTextColor: Theme.faint
-                                color: Theme.text
-                                font.family: Theme.sans
-                                font.pixelSize: 15
-                                background: Item {}
-                                onAccepted: home.sendDraft()
-                            }
-
-                            AbstractButton {
-                                id: sendBtn
-                                anchors.right: parent.right; anchors.rightMargin: 7
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 40; height: 40
-                                enabled: composerInput.text.trim().length > 0
-                                hoverEnabled: true
-                                HoverHandler { cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                onClicked: home.sendDraft()
-                                Accessible.name: home.t("发送", "Send")
-                                background: Rectangle {
-                                    radius: 20
-                                    color: sendBtn.enabled ? Theme.coral : Theme.wash
-                                }
-                                contentItem: Text {
-                                    text: "↑"
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    color: sendBtn.enabled ? "#FFFDF9" : Theme.faint
-                                    font.pixelSize: 18; font.weight: Font.Bold
                                 }
                             }
                         }

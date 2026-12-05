@@ -237,3 +237,40 @@ def test_studio_never_shows_internal_talk_read_and_surfaces_thinker_error(tmp_pa
     assert snap2["thinkerError"] == ""
     assert snap2["thinker"]["error"] == ""
 
+
+def test_studio_set_user_name_and_human_failure_reason(tmp_path):
+    from secdogie_studio.profile import create_profile
+
+    prof = create_profile(tmp_path / "p", b"correct horse battery", kdf="min", name="初始名")
+
+    class _Ctl:
+        def __init__(self):
+            self.profile = prof
+
+        def snapshot(self):
+            return _FakeSnap()
+
+        def ready(self):
+            return None
+
+    pres = Presence(_Ctl(), idle=lambda: 5.0, clock=lambda: 500.0)
+    assert pres.tick()["you"] == "初始名"
+    pres.set_user_name("小王")
+    assert prof.name() == "小王"
+    assert pres.tick()["you"] == "小王"
+
+    no_key = line_from(
+        Entry("agent", DialogueType.SYSTEM_STATUS, "goal g1 finished: exit 1 -- no API key resolved"),
+        {"g1": "整理周报"},
+        lang="zh",
+    )
+    assert no_key is not None and "API Key" in no_key["text"] and "退出码" not in no_key["text"]
+
+    no_mod = line_from(
+        Entry("agent", DialogueType.SYSTEM_STATUS, "goal g2 finished: exit 1 -- secdogie_agent not installed"),
+        {"g2": "整理周报"},
+        lang="en",
+    )
+    assert no_mod is not None and "desktop action module not installed" in no_mod["text"]
+
+
