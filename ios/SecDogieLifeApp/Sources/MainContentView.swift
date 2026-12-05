@@ -392,7 +392,7 @@ private struct TraceDrawerSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(palette.paper)
+            .background(palette.canvas)
             .navigationTitle("思考脉络")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
