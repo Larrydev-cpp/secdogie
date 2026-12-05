@@ -392,8 +392,12 @@ srv.listen({web_port}, '127.0.0.1', () => console.log('READY'));
                     "() => window.__secdogieRuntime && window.__secdogieRuntime.getMode() === 'LIVE_LOCAL'",
                     timeout=8000,
                 )
-                # Username shows on header chip
+                # Username shows inside the floating Liquid Glass More popover
+                page.click("#btnWorkspaceMenu")
+                page.wait_for_selector("#userHandleChip", state="visible", timeout=3000)
                 assert "小王" in page.locator("#userHandleChip").inner_text()
+                page.keyboard.press("Escape")
+                page.wait_for_selector("#workspaceMenuPopover", state="hidden", timeout=3000)
 
                 page_errors: list[str] = []
                 page.on("pageerror", lambda e: page_errors.append(str(e)))
@@ -413,8 +417,14 @@ srv.listen({web_port}, '127.0.0.1', () => console.log('READY'));
                     "() => window.__secdogieRuntime && window.__secdogieRuntime.getMode() === 'BROWSER_STANDALONE'",
                     timeout=8000,
                 )
+                # CLI command sheet MUST stay collapsed by default above the dialogue stream
+                assert not page.locator("#standaloneBanner").is_visible()
+                page.click("#dialogueWhisperBtn")
+                page.wait_for_selector("#standaloneBanner", state="visible", timeout=3000)
                 banner_text = page.locator("#standaloneBanner").inner_text()
                 assert "secdogie-life --hub" in banner_text
+                page.click("#btnCloseConnectSheet")
+                page.wait_for_selector("#standaloneBanner", state="hidden", timeout=3000)
 
                 # 4. Standalone Web Worker + IndexedDB persists turn & 30B anchor across full reload
                 page.fill("#chatInput", "offline browser indexeddb persistence check")

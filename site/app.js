@@ -1705,30 +1705,35 @@ function ensureWelcomeCardIfEmpty() {
   let prov;
   let traces;
   if (state.runtimeMode === "LIVE_LOCAL" && state.localHealth) {
-    prov = `本机直连 · ${state.localHealth.node_id}`;
+    prov = t("provLocal");
     body = t("localWelcomeTpl")
       .replace("{greet}", greet)
       .replace("{node}", state.localHealth.node_id)
       .replace("{shards}", String(state.genesis.mountedShards))
       .replace("{n}", String(state.anchorCount));
     traces = [
-      { title: "LIVE_LOCAL Loopback", detail: `${state.localApiBase} · DID=${state.localHealth.did}` },
-      { title: "Genesis SDMEM001", detail: `${state.genesis.mountedShards} shard(s) · mode=${state.localHealth.encoding_mode}` },
+      { title: "LIVE_LOCAL Loopback", detail: `${state.localApiBase} · node=${state.localHealth.node_id} · DID=${state.localHealth.did}` },
+      { title: "Genesis SDMEM001", detail: `${state.genesis.mountedShards} shard(s) · ${state.anchorCount} × 30B anchors · mode=${state.localHealth.encoding_mode}` },
     ];
   } else if (state.runtimeMode === "LIVE_MESH") {
     const n = state.nodes.filter((x) => x.online).length;
-    prov = "LIVE_MESH";
+    prov = t("provMesh");
     body = t("meshWelcomeTpl").replace("{greet}", greet).replace("{n}", String(n));
-    traces = [{ title: "Zero-Plaintext Signaling", detail: `/api/hub/topology · ${n} online node(s)` }];
+    traces = [
+      { title: "Zero-Plaintext Signaling", detail: `/api/hub/topology · ${n} online node(s)` },
+      { title: "Hippocampal Anchors", detail: `${state.anchorCount} verified 30B anchor(s)` },
+    ];
   } else {
     const st = state.brainStatus || { storageMode: "indexeddb", anchorCount: 0, did: "" };
-    prov = state.isIOS ? "iOS Safari · 本地脑" : "浏览器独立运行";
+    const storageName = st.storageMode === "indexeddb" ? "IndexedDB" : "RAM";
+    prov = t("provStandalone");
     body = t("standaloneWelcomeTpl")
       .replace("{greet}", greet)
-      .replace("{storage}", st.storageMode === "indexeddb" ? "IndexedDB" : "RAM")
+      .replace("{storage}", storageName)
       .replace("{n}", String(st.anchorCount || 0));
     traces = [
-      { title: "Web Worker · 16K VSA", detail: `storage=${st.storageMode} · DID=${st.did || "initializing"}` },
+      { title: "Web Worker · 16K VSA", detail: `runtime=${state.isIOS ? "iOS Safari" : "Browser"} · storage=${storageName} · ${st.anchorCount || 0} × 30B anchors` },
+      { title: "Device Identity (Ed25519)", detail: `DID=${st.did || "initializing"}` },
       { title: "Privacy Guarantee", detail: "100% client-local compute; zero chat plaintext sent to cloud" },
     ];
   }
@@ -1870,13 +1875,15 @@ function syncUsernameInputs() {
   const pInp = document.getElementById("pairUsernameInput");
   if (pInp && pInp.value !== state.userName) pInp.value = state.userName;
   const chip = document.getElementById("userHandleChip");
+  const label = document.getElementById("userHandleLabel");
   if (chip) {
-    if (state.userName) {
-      chip.textContent = state.userName;
-      chip.classList.remove("hidden");
+    if (label) {
+      label.textContent = state.userName || t("menuSetName");
     } else {
-      chip.classList.add("hidden");
+      chip.textContent = state.userName || t("menuSetName");
     }
+    chip.classList.toggle("is-empty", !state.userName);
+    chip.classList.remove("hidden");
   }
 }
 
@@ -2142,6 +2149,10 @@ function updateApiKeyButton() {
   const hasKey = Boolean(safeGetStorage(STORAGE_APIKEY_ENC, ""));
   btn.classList.toggle("has-key", hasKey);
   btn.title = hasKey ? t("apiKeySet") : t("apiKeyNone");
+  const badge = document.getElementById("apiKeyStatusBadge");
+  if (badge) {
+    badge.textContent = hasKey ? t("menuKeyReady") : t("menuKeyLocal");
+  }
 }
 
 async function saveLocalEncryptedApiKey(provider, rawKey, baseUrl = "", model = "") {
@@ -2811,9 +2822,29 @@ window.__secdogiePortal = {
 // Workspace Navigation & On-Demand Trace Drawer
 // ---------------------------------------------------------------------------
 
+function setWorkspaceMenuOpen(open) {
+  const popover = document.getElementById("workspaceMenuPopover");
+  const btn = document.getElementById("btnWorkspaceMenu");
+  if (!popover || !btn) return;
+  const next = Boolean(open);
+  popover.classList.toggle("hidden", !next);
+  btn.setAttribute("aria-expanded", next ? "true" : "false");
+}
+
+function setConnectSheetOpen(open) {
+  const sheet = document.getElementById("standaloneBanner");
+  const trigger = document.getElementById("dialogueWhisperBtn");
+  const next = Boolean(open);
+  state.connectSheetOpen = next;
+  if (sheet) sheet.classList.toggle("hidden", !next);
+  if (trigger) trigger.setAttribute("aria-expanded", next ? "true" : "false");
+}
+
 function showWorkspace(openStep2 = false, zone = "") {
   safeSetStorage(STORAGE_ENTERED, "1");
   stopPortalEngine();
+  setWorkspaceMenuOpen(false);
+  setConnectSheetOpen(false);
   document.getElementById("gardenScreen").classList.add("hidden");
   resetPortalLayers();
   document.getElementById("workspaceShell").classList.remove("hidden");
@@ -2832,6 +2863,8 @@ function showCover() {
   } catch {
     // ignore
   }
+  setWorkspaceMenuOpen(false);
+  setConnectSheetOpen(false);
   document.getElementById("workspaceShell").classList.add("hidden");
   document.getElementById("step2Modal").classList.add("hidden");
   document.getElementById("traceDrawerBackdrop").classList.add("hidden");
@@ -2843,6 +2876,8 @@ function showCover() {
 
 function switchZone(zone) {
   state.activeZone = zone;
+  setWorkspaceMenuOpen(false);
+  if (zone !== "dialogue") setConnectSheetOpen(false);
   for (const tab of document.querySelectorAll(".nb-tab")) {
     tab.classList.toggle("active", tab.dataset.zone === zone);
   }
@@ -2940,6 +2975,8 @@ function emitProactiveMessage(spec) {
 function renderDialogueStream() {
   const onlineCount = state.nodes.filter((n) => n.online).length;
   const statusText = document.getElementById("dialogueStatusText");
+  const actionText = document.getElementById("whisperConnectAction");
+  const isStandalone = !state.demo && state.runtimeMode === "BROWSER_STANDALONE";
   if (statusText) {
     if (state.demo) {
       statusText.textContent = t("statusAwakeTpl").replace("{n}", String(onlineCount));
@@ -2950,8 +2987,11 @@ function renderDialogueStream() {
     } else if (state.runtimeMode === "LIVE_MESH") {
       statusText.textContent = t("modeLiveMeshTpl").replace("{n}", String(onlineCount));
     } else {
-      statusText.textContent = state.isIOS ? t("modeStandaloneIosBanner") : t("modeStandaloneBanner");
+      statusText.textContent = state.isIOS ? t("modeStandaloneIosShort") : t("modeStandaloneShort");
     }
+  }
+  if (actionText) {
+    actionText.textContent = isStandalone ? t("whisperConnectAction") : t("whisperNodeDetail");
   }
   const statusDot = document.getElementById("dialogueStatusDot");
   if (statusDot) {
@@ -2965,14 +3005,23 @@ function renderDialogueStream() {
     statusDot.className = `status-breath-dot mode-${state.cognitiveMode}${modeTone}`;
   }
 
+  // Keep CLI connection sheet collapsed by default; reveal only when user explicitly taps the whisper line or menu item
   const banner = document.getElementById("standaloneBanner");
   const bannerTxt = document.getElementById("standaloneBannerText");
   if (banner && bannerTxt) {
-    const showBanner = !state.demo && state.runtimeMode === "BROWSER_STANDALONE";
-    banner.classList.toggle("hidden", !showBanner);
-    if (showBanner) {
+    if (state.runtimeMode === "LIVE_LOCAL" && state.localHealth) {
+      bannerTxt.textContent = `${t("modeLiveLocalTpl").replace("{node}", state.localHealth.node_id || "local")} · ${state.anchorCount} × 30B`;
+    } else if (state.runtimeMode === "LIVE_MESH") {
+      bannerTxt.textContent = t("modeLiveMeshTpl").replace("{n}", String(onlineCount));
+    } else {
       bannerTxt.textContent = state.isIOS ? t("modeStandaloneIosBanner") : t("modeStandaloneBanner");
     }
+    banner.dataset.standalone = isStandalone ? "1" : "0";
+    banner.classList.toggle("hidden", !state.connectSheetOpen);
+  }
+  const whisperBtn = document.getElementById("dialogueWhisperBtn");
+  if (whisperBtn) {
+    whisperBtn.setAttribute("aria-expanded", state.connectSheetOpen ? "true" : "false");
   }
 
   const focusBtn = document.getElementById("btnFocusToggle");
@@ -3000,7 +3049,7 @@ function renderDialogueStream() {
   for (const item of state.streamItems) {
     if (item.role === "user") {
       const uDiv = document.createElement("div");
-      uDiv.className = `stream-user-turn${item.id === freshId ? " is-fresh" : ""}`;
+      uDiv.className = `stream-user-turn liquid-glass${item.id === freshId ? " is-fresh" : ""}`;
       if (item.replyToProv) {
         const ref = document.createElement("div");
         ref.className = "stream-reply-ref";
@@ -3015,7 +3064,7 @@ function renderDialogueStream() {
     }
 
     const card = document.createElement("article");
-    card.className = `stream-card-ali${item.kind === "risk" ? " is-risk" : ""}${item.id === freshId ? " is-fresh" : ""}`;
+    card.className = `stream-card-ali liquid-glass${item.kind === "risk" ? " is-risk" : ""}${item.id === freshId ? " is-fresh" : ""}`;
 
     const head = document.createElement("div");
     head.className = "stream-card-head";
@@ -3964,20 +4013,64 @@ async function boot() {
   document.getElementById("didPairModal")?.addEventListener("click", (e) => {
     if (e.target.id === "didPairModal") document.getElementById("didPairModal")?.classList.add("hidden");
   });
-  document.getElementById("userHandleChip")?.addEventListener("click", () => openDidPairModal());
-  document.getElementById("btnOpenPairFromBar")?.addEventListener("click", () => openDidPairModal());
+  document.getElementById("btnWorkspaceMenu")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = document.getElementById("workspaceMenuPopover");
+    const isOpen = pop && !pop.classList.contains("hidden");
+    setWorkspaceMenuOpen(!isOpen);
+  });
+  document.getElementById("btnMenuConnectNode")?.addEventListener("click", () => {
+    setWorkspaceMenuOpen(false);
+    if (state.activeZone !== "dialogue") switchZone("dialogue");
+    setConnectSheetOpen(true);
+    document.getElementById("standaloneBanner")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  document.getElementById("dialogueWhisperBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setConnectSheetOpen(!state.connectSheetOpen);
+  });
+  document.getElementById("btnCloseConnectSheet")?.addEventListener("click", () => {
+    setConnectSheetOpen(false);
+  });
+  document.addEventListener("click", (e) => {
+    const target = e.target;
+    const pop = document.getElementById("workspaceMenuPopover");
+    const menuBtn = document.getElementById("btnWorkspaceMenu");
+    if (pop && !pop.classList.contains("hidden") && !pop.contains(target) && !menuBtn?.contains(target)) {
+      setWorkspaceMenuOpen(false);
+    }
+    const sheet = document.getElementById("standaloneBanner");
+    const wBtn = document.getElementById("dialogueWhisperBtn");
+    if (state.connectSheetOpen && sheet && !sheet.contains(target) && !wBtn?.contains(target)) {
+      setConnectSheetOpen(false);
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    setWorkspaceMenuOpen(false);
+    setConnectSheetOpen(false);
+  });
+  document.getElementById("userHandleChip")?.addEventListener("click", () => {
+    setWorkspaceMenuOpen(false);
+    openDidPairModal();
+  });
+  document.getElementById("btnOpenPairFromBar")?.addEventListener("click", () => {
+    setConnectSheetOpen(false);
+    openDidPairModal();
+  });
   document.getElementById("btnRetryLocalProbe")?.addEventListener("click", () => {
+    setConnectSheetOpen(false);
     triggerCoralVortexSync(() => detectRuntimeMode());
   });
   document.getElementById("btnCopyLaunchCmd")?.addEventListener("click", (e) => {
     const btn = e.currentTarget;
-    const label = document.getElementById("launchCmdLabel");
+    const tag = document.getElementById("launchCmdTag");
     const cmd = preferredLaunchCommand();
     if (navigator.clipboard) navigator.clipboard.writeText(cmd).catch(() => {});
-    if (label) {
-      label.textContent = t("copied");
+    if (tag) {
+      tag.textContent = t("copied");
       setTimeout(() => {
-        label.textContent = cmd;
+        tag.textContent = t("copyCmd");
       }, 1300);
     }
     btn.blur();
@@ -3998,6 +4091,7 @@ async function boot() {
     document.getElementById("step2Modal").classList.add("hidden");
   });
   document.getElementById("btnOpenApiKey")?.addEventListener("click", () => {
+    setWorkspaceMenuOpen(false);
     document.getElementById("step2Modal").classList.remove("hidden");
   });
   document.getElementById("btnSignOut")?.addEventListener("click", () => {
@@ -4006,6 +4100,7 @@ async function boot() {
     showCover();
   });
   document.getElementById("btnSyncVortex")?.addEventListener("click", () => {
+    setWorkspaceMenuOpen(false);
     triggerCoralVortexSync(() => syncFromEdge());
   });
 

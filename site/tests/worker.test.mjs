@@ -467,6 +467,9 @@ test("Tidal Coral UI purity: zero water-drop remnants, Ocean Wave & Coral Vortex
     "portalLayerTitle",
     "portalLayerCorals",
     "portalCoreBtn",
+    "btnWorkspaceMenu",
+    "workspaceMenuPopover",
+    "dialogueWhisperBtn",
   ]) {
     assert.ok(html.includes(`id="${id}"`), `Missing #${id} in site/index.html`);
   }
@@ -491,6 +494,8 @@ test("Tidal Coral UI purity: zero water-drop remnants, Ocean Wave & Coral Vortex
   assert.ok(css.includes(':root[data-theme="light"]'));
   assert.ok(css.includes(':root[data-theme="dark"]'));
   assert.ok(css.includes("prefers-reduced-motion: reduce"));
+  assert.ok(css.includes(".liquid-glass"));
+  assert.ok(css.includes("backdrop-filter"));
   assert.equal(css.includes("vortexDistortFilter"), false);
 
   for (const loc of ["zh", "en", "ja"]) {

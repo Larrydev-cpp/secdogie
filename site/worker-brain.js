@@ -732,8 +732,8 @@ export class LocalBrowserBrain {
         : loc === "en"
           ? " Connect secdogie-life locally or add an optional device-local API key for open-ended LLM synthesis."
           : loc === "ja"
-            ? " 自由生成が必要な場合はローカルの secdogie-life または任意の端末内 API Key を接続してください。"
-            : " 如需开放域深度推理，可启动本机 secdogie-life 或点右上角钥匙配置仅存本机的 API Key。";
+            ? " 自由生成が必要な場合はローカルの secdogie-life、または右上の「···」メニューから端末内 API Key を設定してください。"
+            : " 如需开放域深度推理，可启动本机 secdogie-life，或点右上角「···」菜单配置仅存本机的 API Key。";
       reply =
         loc === "en"
           ? `Persisted in browser local brain: 30B anchor ${anchor.id.slice(0, 8)} (CRC-16 0x${anchor.crc16.toString(16).toUpperCase().padStart(4, "0")}, total ${totalAnchors}, ${settle.steps} settling steps).${extHint}`
