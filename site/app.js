@@ -404,6 +404,10 @@ function updateThemeButtonLabels() {
     btn.setAttribute("aria-label", nextLabel);
     btn.setAttribute("aria-pressed", state.theme === "dark" ? "true" : "false");
   }
+  const portalThemeLabel = document.getElementById("portalThemeLabel");
+  if (portalThemeLabel) {
+    portalThemeLabel.textContent = state.theme === "dark" ? t("portalThemeLightShort") : t("portalThemeDarkShort");
+  }
   const syncBtn = document.getElementById("btnSyncVortex");
   if (syncBtn) {
     syncBtn.title = t("syncSaveLabel");
@@ -430,6 +434,9 @@ export function applyTheme(theme, persist = true) {
     }
   }
   updateThemeButtonLabels();
+  if (typeof isPortalVisible === "function" && isPortalVisible()) {
+    drawPortalAmbient(performance.now(), portalState.curX, portalState.curY);
+  }
 }
 
 const WAVE_SPLASH_SEEDS = [
@@ -2087,8 +2094,18 @@ function applyLocale() {
     btn.classList.toggle("active", btn.dataset.lang === state.locale);
   }
   const cycleBtn = document.getElementById("btnLangCycle");
+  const shortLang = state.locale === "zh" ? "中" : state.locale === "en" ? "EN" : "日";
   if (cycleBtn) {
-    cycleBtn.textContent = state.locale === "zh" ? "中" : state.locale === "en" ? "EN" : "日";
+    cycleBtn.textContent = shortLang;
+  }
+  const portalLangBtn = document.getElementById("btnPortalLangCycle");
+  if (portalLangBtn) {
+    portalLangBtn.textContent = shortLang;
+  }
+  const portalCoreBtn = document.getElementById("portalCoreBtn");
+  if (portalCoreBtn) {
+    portalCoreBtn.setAttribute("aria-label", t("portalCoreLabel"));
+    portalCoreBtn.title = t("portalCoreLabel");
   }
   syncUsernameInputs();
   updateThemeButtonLabels();
@@ -2229,13 +2246,578 @@ async function callExternalModelDirect(cfg, userText, recalledHits = []) {
 }
 
 // ---------------------------------------------------------------------------
+// Abyssal Coral Portal Engine (Bioluminescence / Tyndall Beams + 3D Parallax + Dive)
+// ---------------------------------------------------------------------------
+
+const PORTAL_PARTICLES = Array.from({ length: 74 }, (_, i) => {
+  const s1 = Math.sin(i * 12.9898 + 1.37) * 43758.5453;
+  const s2 = Math.sin(i * 78.233 + 4.91) * 24634.6345;
+  const s3 = Math.sin(i * 39.425 + 9.13) * 19283.4712;
+  const f1 = s1 - Math.floor(s1);
+  const f2 = s2 - Math.floor(s2);
+  const f3 = s3 - Math.floor(s3);
+  return {
+    x: f1,
+    y: f2,
+    r: 0.75 + f3 * 2.15,
+    speedY: 0.008 + f3 * 0.022,
+    driftAmp: 0.008 + (1 - f3) * 0.018,
+    driftFreq: 0.35 + f1 * 0.65,
+    phase: f2 * Math.PI * 2,
+    depth: 0.3 + f3 * 0.7,
+    hueIdx: i % 11 === 0 ? 2 : i % 3 === 0 ? 1 : 0, // pearl / celadon / coral ember (zero purple)
+  };
+});
+
+const portalState = {
+  rafId: 0,
+  diveRafId: 0,
+  diving: false,
+  targetX: 0,
+  targetY: 0,
+  curX: 0,
+  curY: 0,
+  lockedParallax: false,
+  touchStartY: null,
+  lastWidth: 0,
+  lastHeight: 0,
+};
+
+function isPortalVisible() {
+  const el = document.getElementById("gardenScreen");
+  return Boolean(el && !el.classList.contains("hidden"));
+}
+
+function getPortalEls() {
+  return {
+    stage: document.getElementById("gardenScreen"),
+    canvas: document.getElementById("portalBgCanvas"),
+    bg: document.getElementById("portalLayerBg"),
+    cave: document.getElementById("portalLayerCave"),
+    title: document.getElementById("portalLayerTitle"),
+    corals: document.getElementById("portalLayerCorals"),
+    core: document.getElementById("portalLayerCore"),
+    nav: document.getElementById("portalNav"),
+    dock: document.getElementById("portalDock"),
+    ws: document.getElementById("workspaceShell"),
+  };
+}
+
+function applyPortalParallax(px, py) {
+  const els = getPortalEls();
+  const compact = (window.innerWidth || 1280) <= 760;
+  const k = compact ? 0.45 : 1.0;
+  if (els.bg) {
+    els.bg.style.transform = `translate3d(${(-px * 8 * k).toFixed(2)}px, ${(-py * 6 * k).toFixed(2)}px, 0) scale(1.06)`;
+  }
+  if (els.cave) {
+    els.cave.style.transform = `translate3d(${(-px * 18 * k).toFixed(2)}px, ${(-py * 13 * k).toFixed(2)}px, 0) scale(1.08)`;
+  }
+  if (els.title) {
+    els.title.style.transform = `perspective(1200px) translate3d(${(-px * 28 * k).toFixed(2)}px, ${(-py * 16 * k).toFixed(2)}px, 0) rotateY(${(px * 1.8 * k).toFixed(2)}deg) rotateX(${(-py * 1.1 * k).toFixed(2)}deg)`;
+  }
+  if (els.corals) {
+    els.corals.style.transform = `translate3d(${(-px * 44 * k).toFixed(2)}px, ${(-py * 28 * k).toFixed(2)}px, 0) scale(1.11)`;
+  }
+  if (els.core) {
+    els.core.style.transform = `translate3d(${(px * 13 * k).toFixed(2)}px, ${(py * 10 * k).toFixed(2)}px, 0)`;
+  }
+}
+
+function drawPortalAmbient(nowMs, px, py) {
+  const canvas = document.getElementById("portalBgCanvas");
+  if (!canvas) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const vw = Math.max(1, window.innerWidth || 1280);
+  const vh = Math.max(1, window.innerHeight || 800);
+  const tw = Math.round(vw * dpr);
+  const th = Math.round(vh * dpr);
+  if (canvas.width !== tw || canvas.height !== th) {
+    canvas.width = tw;
+    canvas.height = th;
+    portalState.lastWidth = tw;
+    portalState.lastHeight = th;
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, vw, vh);
+
+  const t = nowMs * 0.001;
+  const isCompact = vw <= 760;
+  const cx = vw * 0.5 + px * 10;
+  const cy = vh * (isCompact ? 0.47 : 0.48) + py * 8;
+  const holeR = Math.max(Math.min(vw, vh) * 0.36, isCompact ? vh * 0.25 : 0);
+  const isDark = state.theme === "dark";
+
+  const drawSoftShaft = (topX, botX, halfTop, halfBot, peakColor, midColor, yStart, yEnd) => {
+    const passes = [
+      { mult: 1.85, alpha: 0.30 },
+      { mult: 1.28, alpha: 0.55 },
+      { mult: 0.78, alpha: 1.0 },
+    ];
+    for (const ps of passes) {
+      ctx.save();
+      ctx.globalAlpha = ps.alpha;
+      const g = ctx.createLinearGradient(topX, yStart, botX, yEnd);
+      g.addColorStop(0, "rgba(255,255,255,0)");
+      g.addColorStop(0.14, peakColor);
+      g.addColorStop(0.56, midColor);
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(topX - halfTop * ps.mult, yStart);
+      ctx.lineTo(topX + halfTop * ps.mult, yStart);
+      ctx.lineTo(botX + halfBot * ps.mult, yEnd);
+      ctx.lineTo(botX - halfBot * ps.mult, yEnd);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  const drawBiolumDot = (sx, sy, r, coreRgba, haloRgba) => {
+    if (r > 1.5) {
+      const hg = ctx.createRadialGradient(sx, sy, 0, sx, sy, r * 3.6);
+      hg.addColorStop(0, haloRgba);
+      hg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r * 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = coreRgba;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  if (isDark) {
+    // Deep pelagic luminescence breathing inside the organic cavern opening
+    const pulse = 0.88 + 0.12 * Math.sin(t * 0.72);
+    const coreRad = holeR * 1.45 * pulse;
+    const g = ctx.createRadialGradient(cx, cy, coreRad * 0.03, cx, cy, coreRad);
+    g.addColorStop(0, "rgba(116, 190, 198, 0.36)");
+    g.addColorStop(0.40, "rgba(33, 102, 118, 0.22)");
+    g.addColorStop(0.76, "rgba(9, 34, 48, 0.08)");
+    g.addColorStop(1, "rgba(3, 9, 17, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, vw, vh);
+
+    // Feathered full-height deep-water shafts descending smoothly from the surface
+    for (let b = 0; b < 5; b++) {
+      const sway = Math.sin(t * (0.24 + b * 0.07) + b * 1.5) * 18;
+      const topX = cx + (b - 2) * (holeR * 0.36) + sway - px * 12;
+      const botX = topX + (b - 1.6) * 72 + sway * 1.25;
+      const op = 0.07 + 0.025 * Math.sin(t * 0.55 + b);
+      drawSoftShaft(
+        topX,
+        botX,
+        10 + (b % 2) * 8,
+        42 + (b % 3) * 18,
+        `rgba(146, 214, 220, ${op.toFixed(3)})`,
+        `rgba(72, 152, 166, ${(op * 0.42).toFixed(3)})`,
+        -24,
+        vh * 0.96,
+      );
+    }
+
+    // Bioluminescent plankton drifting with soft radial bokeh inside & around the portal (zero purple)
+    for (let i = 0; i < PORTAL_PARTICLES.length; i++) {
+      const pt = PORTAL_PARTICLES[i];
+      const insideCluster = i < 40;
+      const yFrac = ((pt.y - t * pt.speedY) % 1 + 1) % 1;
+      const xFrac = pt.x + Math.sin(t * pt.driftFreq + pt.phase) * pt.driftAmp;
+      const sx = insideCluster
+        ? cx + (xFrac - 0.5) * holeR * 1.85 - px * 14 * pt.depth
+        : xFrac * vw - px * 18 * pt.depth;
+      const sy = insideCluster
+        ? cy + (yFrac - 0.5) * holeR * 1.95 - py * 12 * pt.depth
+        : yFrac * vh - py * 14 * pt.depth;
+      const twinkle = 0.34 + 0.66 * (0.5 + 0.5 * Math.sin(t * (1.15 + pt.driftFreq) + pt.phase * 2.1));
+      const alpha = twinkle * (insideCluster ? 0.38 + pt.depth * 0.48 : 0.24 + pt.depth * 0.36);
+      const r = pt.r * (isCompact ? 0.84 : 1.0);
+      const core =
+        pt.hueIdx === 2
+          ? `rgba(244, 174, 152, ${alpha.toFixed(3)})`
+          : pt.hueIdx === 1
+            ? `rgba(156, 222, 228, ${alpha.toFixed(3)})`
+            : `rgba(246, 242, 234, ${(alpha * 0.94).toFixed(3)})`;
+      const halo =
+        pt.hueIdx === 2
+          ? `rgba(229, 130, 111, ${(alpha * 0.36).toFixed(3)})`
+          : `rgba(116, 192, 200, ${(alpha * 0.38).toFixed(3)})`;
+      drawBiolumDot(sx, sy, r, core, halo);
+    }
+  } else {
+    // Light Mode ("浅海晨光"): Full-height feathered diagonal sunlit Tyndall god-rays
+    const sunG = ctx.createRadialGradient(cx - holeR * 0.22, vh * 0.14, 10, cx, cy, Math.max(vw, vh) * 0.65);
+    sunG.addColorStop(0, "rgba(255, 253, 246, 0.88)");
+    sunG.addColorStop(0.45, "rgba(202, 236, 238, 0.34)");
+    sunG.addColorStop(1, "rgba(58, 118, 130, 0)");
+    ctx.fillStyle = sunG;
+    ctx.fillRect(0, 0, vw, vh);
+
+    for (let r = 0; r < 6; r++) {
+      const sway = Math.sin(t * (0.28 + r * 0.06) + r * 1.15) * 16;
+      const topX = cx - holeR * 0.82 + r * (holeR * 0.30) + sway - px * 10;
+      const botX = topX + holeR * 0.68 + (r - 2.5) * 34 + sway * 1.25;
+      const op = 0.20 + 0.07 * Math.sin(t * 0.55 + r * 0.9);
+      drawSoftShaft(
+        topX,
+        botX,
+        9 + (r % 3) * 6,
+        32 + (r % 3) * 18,
+        `rgba(255, 253, 246, ${(op * 1.18).toFixed(3)})`,
+        `rgba(246, 253, 252, ${(op * 0.56).toFixed(3)})`,
+        -30,
+        vh * 0.94,
+      );
+    }
+
+    // Sunlit shallow-sea pearl bubbles & warm sand motes drifting slowly upward
+    for (let i = 0; i < PORTAL_PARTICLES.length; i++) {
+      const pt = PORTAL_PARTICLES[i];
+      const insideCluster = i < 40;
+      const yFrac = ((pt.y - t * pt.speedY * 0.82) % 1 + 1) % 1;
+      const xFrac = pt.x + Math.sin(t * pt.driftFreq + pt.phase) * pt.driftAmp;
+      const sx = insideCluster
+        ? cx + (xFrac - 0.5) * holeR * 1.85 - px * 12 * pt.depth
+        : xFrac * vw - px * 14 * pt.depth;
+      const sy = insideCluster
+        ? cy + (yFrac - 0.5) * holeR * 2.0 - py * 10 * pt.depth
+        : yFrac * vh - py * 10 * pt.depth;
+      const shimmer = 0.36 + 0.64 * (0.5 + 0.5 * Math.sin(t * 1.15 + pt.phase * 1.9));
+      const alpha = shimmer * (insideCluster ? 0.38 + pt.depth * 0.42 : 0.22 + pt.depth * 0.32);
+      const r = pt.r * (isCompact ? 0.88 : 1.05);
+      const core =
+        pt.hueIdx === 2
+          ? `rgba(244, 206, 182, ${(alpha * 0.85).toFixed(3)})`
+          : `rgba(255, 254, 249, ${alpha.toFixed(3)})`;
+      const halo = `rgba(255, 253, 246, ${(alpha * 0.34).toFixed(3)})`;
+      drawBiolumDot(sx, sy, r, core, halo);
+    }
+  }
+}
+
+function stopPortalEngine() {
+  if (portalState.rafId) {
+    cancelAnimationFrame(portalState.rafId);
+    portalState.rafId = 0;
+  }
+}
+
+function resetPortalLayers() {
+  if (portalState.diveRafId) {
+    cancelAnimationFrame(portalState.diveRafId);
+    portalState.diveRafId = 0;
+  }
+  portalState.diving = false;
+  const els = getPortalEls();
+  if (els.stage) {
+    els.stage.classList.remove("is-diving");
+    els.stage.style.opacity = "";
+  }
+  for (const k of ["bg", "cave", "title", "corals", "core", "nav", "dock"]) {
+    if (els[k]) {
+      els[k].style.transform = "";
+      els[k].style.opacity = "";
+    }
+  }
+  if (els.ws) {
+    els.ws.classList.remove("is-emerging");
+    els.ws.style.transform = "";
+    els.ws.style.opacity = "";
+    els.ws.style.pointerEvents = "";
+  }
+  applyPortalParallax(portalState.curX, portalState.curY);
+}
+
+function renderPortalDiveFrame(tRaw, baseX = 0, baseY = 0) {
+  const els = getPortalEls();
+  if (!els.stage || !els.ws) return;
+  const t = clamp01(tRaw);
+  const ease = 1 - Math.pow(1 - t, 3.25);
+  const surge = Math.pow(t, 1.48);
+  const uiFade = 1 - smoothstep(0.0, 0.30, t);
+
+  if (els.nav) {
+    els.nav.style.opacity = uiFade.toFixed(3);
+    els.nav.style.transform = `translate3d(0, ${(-14 * (1 - uiFade)).toFixed(1)}px, 0)`;
+  }
+  if (els.dock) {
+    els.dock.style.opacity = uiFade.toFixed(3);
+    els.dock.style.transform = `translate3d(-50%, ${(16 * (1 - uiFade)).toFixed(1)}px, 0)`;
+  }
+  if (els.corals) {
+    const sc = 1.11 + 3.65 * surge;
+    const op = 1 - smoothstep(0.20, 0.70, t);
+    els.corals.style.transform = `translate3d(${(-baseX * 44 * (1 - ease)).toFixed(1)}px, ${(-baseY * 28 * (1 - ease)).toFixed(1)}px, 0) scale(${sc.toFixed(3)})`;
+    els.corals.style.opacity = op.toFixed(3);
+  }
+  if (els.cave) {
+    const sc = 1.08 + 2.85 * Math.pow(t, 1.34);
+    const op = 1 - smoothstep(0.32, 0.86, t);
+    els.cave.style.transform = `translate3d(${(-baseX * 18 * (1 - ease)).toFixed(1)}px, ${(-baseY * 13 * (1 - ease)).toFixed(1)}px, 0) scale(${sc.toFixed(3)})`;
+    els.cave.style.opacity = op.toFixed(3);
+  }
+  if (els.title) {
+    const sc = 1.0 + 0.98 * ease;
+    const op = 1 - smoothstep(0.08, 0.56, t);
+    els.title.style.transform = `translate3d(0, 0, 0) scale(${sc.toFixed(3)})`;
+    els.title.style.opacity = op.toFixed(3);
+  }
+  if (els.core) {
+    const sc = 1.0 + 0.48 * ease;
+    const op = 1 - smoothstep(0.18, 0.66, t);
+    els.core.style.transform = `translate3d(0, 0, 0) scale(${sc.toFixed(3)})`;
+    els.core.style.opacity = op.toFixed(3);
+  }
+  if (els.bg) {
+    const sc = 1.06 + 0.36 * ease;
+    els.bg.style.transform = `scale(${sc.toFixed(3)})`;
+  }
+  els.stage.style.opacity = (1 - smoothstep(0.54, 1.0, t)).toFixed(3);
+
+  const wsT = smoothstep(0.24, 0.96, t);
+  els.ws.style.opacity = wsT.toFixed(3);
+  els.ws.style.transform = `scale(${(0.955 + 0.045 * wsT).toFixed(4)})`;
+}
+
+function startPortalEngine() {
+  if (!isPortalVisible()) return;
+  if (portalState.rafId) return;
+  if (prefersReducedMotion()) {
+    drawPortalAmbient(performance.now(), 0, 0);
+    return;
+  }
+  const tick = (now) => {
+    if (!isPortalVisible() || document.hidden) {
+      portalState.rafId = 0;
+      return;
+    }
+    if (!portalState.diving) {
+      portalState.curX += (portalState.targetX - portalState.curX) * 0.09;
+      portalState.curY += (portalState.targetY - portalState.curY) * 0.09;
+      applyPortalParallax(portalState.curX, portalState.curY);
+    }
+    drawPortalAmbient(now, portalState.curX, portalState.curY);
+    portalState.rafId = requestAnimationFrame(tick);
+  };
+  portalState.rafId = requestAnimationFrame(tick);
+}
+
+function playPortalDiveTransition({ zone = "dialogue", openStep2 = false } = {}) {
+  const els = getPortalEls();
+  if (!els.stage || !els.ws) {
+    showWorkspace(openStep2, zone);
+    return;
+  }
+  if (portalState.diving) return;
+
+  safeSetStorage(STORAGE_ENTERED, "1");
+  if (zone) switchZone(zone);
+  syncUsernameInputs();
+
+  if (prefersReducedMotion() || els.stage.classList.contains("hidden")) {
+    showWorkspace(openStep2, zone);
+    return;
+  }
+
+  portalState.diving = true;
+  els.stage.classList.add("is-diving");
+  // Reveal workspace underneath immediately at opacity 0 so layout & DOM queries resolve with zero flash
+  els.ws.classList.remove("hidden");
+  els.ws.classList.add("is-emerging");
+  els.ws.style.opacity = "0";
+  els.ws.style.pointerEvents = "none";
+  els.ws.style.transform = "scale(0.955)";
+  if (openStep2) {
+    document.getElementById("step2Modal")?.classList.remove("hidden");
+  }
+  requestAnimationFrame(() => updateTabIndicator(true));
+  syncFromEdge();
+
+  const duration = 820;
+  const start = performance.now();
+  const baseX = portalState.curX;
+  const baseY = portalState.curY;
+
+  const step = (now) => {
+    const t = clamp01((now - start) / duration);
+    renderPortalDiveFrame(t, baseX, baseY);
+    if (t < 1) {
+      portalState.diveRafId = requestAnimationFrame(step);
+    } else {
+      portalState.diveRafId = 0;
+      els.stage.classList.add("hidden");
+      stopPortalEngine();
+      resetPortalLayers();
+      requestAnimationFrame(() => updateTabIndicator(true));
+    }
+  };
+  portalState.diveRafId = requestAnimationFrame(step);
+}
+
+function bindPortalInteractions() {
+  const stage = document.getElementById("gardenScreen");
+  if (!stage) return;
+
+  window.addEventListener(
+    "pointermove",
+    (e) => {
+      if (!isPortalVisible() || portalState.diving || portalState.lockedParallax || prefersReducedMotion()) return;
+      const vw = Math.max(1, window.innerWidth || 1280);
+      const vh = Math.max(1, window.innerHeight || 800);
+      portalState.targetX = Math.max(-1, Math.min(1, (e.clientX / vw - 0.5) * 2));
+      portalState.targetY = Math.max(-1, Math.min(1, (e.clientY / vh - 0.5) * 2));
+    },
+    { passive: true },
+  );
+
+  window.addEventListener("pointerleave", () => {
+    if (portalState.lockedParallax) return;
+    portalState.targetX = 0;
+    portalState.targetY = 0;
+  });
+
+  window.addEventListener(
+    "deviceorientation",
+    (e) => {
+      if (!isPortalVisible() || portalState.diving || portalState.lockedParallax || prefersReducedMotion()) return;
+      if (typeof e.gamma !== "number" || typeof e.beta !== "number") return;
+      portalState.targetX = Math.max(-1, Math.min(1, e.gamma / 28));
+      portalState.targetY = Math.max(-1, Math.min(1, (e.beta - 38) / 28));
+    },
+    { passive: true },
+  );
+
+  const modalOpen = () => {
+    const pair = document.getElementById("didPairModal");
+    const step2 = document.getElementById("step2Modal");
+    return Boolean((pair && !pair.classList.contains("hidden")) || (step2 && !step2.classList.contains("hidden")));
+  };
+
+  stage.addEventListener(
+    "wheel",
+    (e) => {
+      if (!isPortalVisible() || portalState.diving || modalOpen()) return;
+      if (e.deltaY > 28) {
+        triggerPortalSandboxDive("dialogue");
+      }
+    },
+    { passive: true },
+  );
+
+  stage.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches && e.touches.length === 1) {
+        portalState.touchStartY = e.touches[0].clientY;
+      }
+    },
+    { passive: true },
+  );
+
+  stage.addEventListener(
+    "touchend",
+    (e) => {
+      if (portalState.touchStartY === null || !isPortalVisible() || portalState.diving || modalOpen()) {
+        portalState.touchStartY = null;
+        return;
+      }
+      const endY = e.changedTouches?.[0]?.clientY ?? portalState.touchStartY;
+      const dy = portalState.touchStartY - endY;
+      portalState.touchStartY = null;
+      if (dy > 48) {
+        triggerPortalSandboxDive("dialogue");
+      }
+    },
+    { passive: true },
+  );
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopPortalEngine();
+    else if (isPortalVisible()) startPortalEngine();
+  });
+
+  window.addEventListener("resize", () => {
+    if (isPortalVisible()) {
+      drawPortalAmbient(performance.now(), portalState.curX, portalState.curY);
+    }
+  });
+}
+
+async function triggerPortalSandboxDive(zone = "dialogue") {
+  if (portalState.diving) return;
+  showCoverNotice("");
+  const typed = document.getElementById("coverUsernameInput")?.value || "";
+  const handle = await persistUserName(typed);
+  if (state.apiAvailable) {
+    try {
+      const r = await fetchWithTimeout(
+        "/api/auth/sandbox",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: handle || "Coral Explorer" }),
+        },
+        1800,
+      );
+      if (r.ok) {
+        const d = await r.json();
+        if (d?.user) state.authUser = d.user;
+      }
+    } catch {
+      // Offline standalone mode still works cleanly without edge cookie
+    }
+  }
+  playPortalDiveTransition({ zone, openStep2: false });
+}
+
+window.__secdogiePortal = {
+  isActive: () => isPortalVisible(),
+  isDiving: () => portalState.diving,
+  setParallax: (nx, ny) => {
+    portalState.lockedParallax = true;
+    portalState.targetX = Math.max(-1, Math.min(1, Number(nx) || 0));
+    portalState.targetY = Math.max(-1, Math.min(1, Number(ny) || 0));
+    portalState.curX = portalState.targetX;
+    portalState.curY = portalState.targetY;
+    applyPortalParallax(portalState.curX, portalState.curY);
+    drawPortalAmbient(performance.now(), portalState.curX, portalState.curY);
+  },
+  resetParallax: () => {
+    portalState.lockedParallax = false;
+    portalState.targetX = 0;
+    portalState.targetY = 0;
+  },
+  dive: (zone = "dialogue") => playPortalDiveTransition({ zone, openStep2: false }),
+  previewDive: (t = 0.4) => {
+    const els = getPortalEls();
+    if (!els.stage || !els.ws) return;
+    portalState.diving = true;
+    els.stage.classList.remove("hidden");
+    els.ws.classList.remove("hidden");
+    renderPortalDiveFrame(Number(t) || 0, 0, 0);
+  },
+  reset: () => {
+    resetPortalLayers();
+  },
+};
+
+// ---------------------------------------------------------------------------
 // Workspace Navigation & On-Demand Trace Drawer
 // ---------------------------------------------------------------------------
 
-function showWorkspace(openStep2 = false) {
+function showWorkspace(openStep2 = false, zone = "") {
   safeSetStorage(STORAGE_ENTERED, "1");
+  stopPortalEngine();
   document.getElementById("gardenScreen").classList.add("hidden");
+  resetPortalLayers();
   document.getElementById("workspaceShell").classList.remove("hidden");
+  if (zone) switchZone(zone);
   if (openStep2) {
     document.getElementById("step2Modal").classList.remove("hidden");
   }
@@ -2254,6 +2836,8 @@ function showCover() {
   document.getElementById("step2Modal").classList.add("hidden");
   document.getElementById("traceDrawerBackdrop").classList.add("hidden");
   document.getElementById("gardenScreen").classList.remove("hidden");
+  resetPortalLayers();
+  startPortalEngine();
   syncUsernameInputs();
 }
 
@@ -3335,31 +3919,34 @@ async function boot() {
     }
   });
 
-  document.getElementById("btnSandbox")?.addEventListener("click", async () => {
-    showCoverNotice("");
-    const typed = document.getElementById("coverUsernameInput")?.value || "";
-    const handle = await persistUserName(typed);
-    if (state.apiAvailable) {
-      try {
-        const r = await fetchWithTimeout(
-          "/api/auth/sandbox",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: handle || "Coral Explorer" }),
-          },
-          1800,
-        );
-        if (r.ok) {
-          const d = await r.json();
-          if (d?.user) state.authUser = d.user;
-        }
-      } catch {
-        // Offline standalone mode still works cleanly without edge cookie
-      }
-    }
-    showWorkspace(false);
+  document.getElementById("btnSandbox")?.addEventListener("click", () => {
+    triggerPortalSandboxDive("dialogue");
   });
+  document.getElementById("portalCoreBtn")?.addEventListener("click", () => {
+    triggerPortalSandboxDive("dialogue");
+  });
+  document.getElementById("portalNavBrand")?.addEventListener("click", () => {
+    triggerPortalSandboxDive("dialogue");
+  });
+  document.getElementById("portalScrollCue")?.addEventListener("click", () => {
+    triggerPortalSandboxDive("dialogue");
+  });
+  for (const navBtn of document.querySelectorAll("[data-portal-zone]")) {
+    navBtn.addEventListener("click", () => {
+      triggerPortalSandboxDive(navBtn.dataset.portalZone || "dialogue");
+    });
+  }
+  document.getElementById("btnNavLogin")?.addEventListener("click", async () => {
+    const typed = document.getElementById("coverUsernameInput")?.value || "";
+    if (typed.trim()) await persistUserName(typed);
+    openDidPairModal();
+  });
+  document.getElementById("btnPortalLangCycle")?.addEventListener("click", () => {
+    const order = ["zh", "en", "ja"];
+    setLocale(order[(order.indexOf(state.locale) + 1) % order.length]);
+  });
+  bindPortalInteractions();
+  startPortalEngine();
 
   // DID / 6-Digit Pairing modal bindings
   document.getElementById("btnAuthDid")?.addEventListener("click", async () => {

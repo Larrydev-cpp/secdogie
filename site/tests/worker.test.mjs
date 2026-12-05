@@ -460,6 +460,13 @@ test("Tidal Coral UI purity: zero water-drop remnants, Ocean Wave & Coral Vortex
     "nbTabIndicator",
     "dialogueStatusText",
     "demoSimDock",
+    "portalNav",
+    "portalNavBrand",
+    "portalBgCanvas",
+    "portalLayerCave",
+    "portalLayerTitle",
+    "portalLayerCorals",
+    "portalCoreBtn",
   ]) {
     assert.ok(html.includes(`id="${id}"`), `Missing #${id} in site/index.html`);
   }
@@ -469,6 +476,16 @@ test("Tidal Coral UI purity: zero water-drop remnants, Ocean Wave & Coral Vortex
   assert.equal(html.includes("feDisplacementMap"), false);
   // Exact canonical main stem from site/assets/coral-icon.svg
   assert.ok(html.includes("M 118 394 Q 230 290 338 116"));
+  // Verify Abyssal Coral Portal RGBA WebP assets are bundled
+  for (const asset of [
+    "../assets/portal-cave-dark.webp",
+    "../assets/portal-frame-dark.webp",
+    "../assets/portal-cave-light.webp",
+    "../assets/portal-frame-light.webp",
+  ]) {
+    const buf = readFileSync(new URL(asset, import.meta.url));
+    assert.ok(buf.length > 10_000, `Missing or empty portal asset ${asset}`);
+  }
 
   const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   assert.ok(css.includes(':root[data-theme="light"]'));

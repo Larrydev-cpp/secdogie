@@ -152,145 +152,163 @@
     <!-- Tidal Coral Background: Sea-Sand Watercolor & Paper Grain (Light) / Abyssal Slate & Starlight Breath (Dark) -->
     <div class="paper-washes" aria-hidden="true"></div>
 
-    <!-- VIEW 1: Original Tidal Coral Editorial Book-Spread Cover -->
-    <section id="gardenScreen" class="cover-stage">
-      <div class="cover-lang-corner">
-        <button id="btnThemeCover" class="theme-toggle-btn" type="button" aria-label="Toggle theme">
-          <svg class="icon-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="4.2" />
-            <path d="M12 2.6v2.2M12 19.2v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.6 12h2.2M19.2 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" />
-          </svg>
-          <svg class="icon-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M20.2 14.8A8.3 8.3 0 0 1 9.2 3.8a8.4 8.4 0 1 0 11 11Z" />
+    <!-- VIEW 1: Abyssal Coral Portal (3-Tier Parallax Hero + Dive-In Zoom Transition) -->
+    <section id="gardenScreen" class="portal-stage" aria-label="SecDogie Abyssal Coral Portal">
+      <!-- Frameless Floating Top Navigation (dead-center pure vector Ocean Coral icon) -->
+      <header id="portalNav" class="portal-nav">
+        <nav class="portal-nav-left" aria-label="Explore">
+          <button class="portal-nav-link" type="button" data-portal-zone="dialogue" data-i18n="portalNavStream"></button>
+          <button class="portal-nav-link" type="button" data-portal-zone="pulse" data-i18n="portalNavPulse"></button>
+          <button class="portal-nav-link portal-nav-desktop-only" type="button" data-portal-zone="sync" data-i18n="portalNavSync"></button>
+        </nav>
+
+        <button id="portalNavBrand" class="portal-nav-brand" type="button" aria-label="SecDogie">
+          <svg class="portal-nav-coral" viewBox="0 0 512 512" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M 118 394 Q 230 290 338 116" stroke-width="26" />
+            <path d="M 188.6 322.8 C 180 272, 156 228, 118 200" stroke-width="19" />
+            <path d="M 229 272.5 C 240 210, 230 158, 202 112" stroke-width="19" />
+            <path d="M 281.9 200.4 C 322 179, 362 157, 396 131" stroke-width="18" />
+            <path d="M 250.9 244.6 C 302 249, 354 240, 400 216" stroke-width="18" />
+            <path d="M 229 272.5 C 262 338, 312 374, 384 374" stroke-width="19" />
           </svg>
         </button>
-        <span class="corner-divider" aria-hidden="true"></span>
-        <div class="lang-minimal" role="group" aria-label="Language">
-          <button data-lang="zh">中</button>
-          <span class="lang-sep">/</span>
-          <button data-lang="en">EN</button>
-          <span class="lang-sep">/</span>
-          <button data-lang="ja">日</button>
+
+        <div class="portal-nav-right">
+          <button id="btnNavLogin" class="portal-nav-link" type="button" data-i18n="portalNavSignIn"></button>
+          <div class="lang-minimal portal-lang portal-nav-desktop-only" role="group" aria-label="Language">
+            <button data-lang="zh" type="button">中</button>
+            <span class="lang-sep">/</span>
+            <button data-lang="en" type="button">EN</button>
+            <span class="lang-sep">/</span>
+            <button data-lang="ja" type="button">日</button>
+          </div>
+          <button id="btnPortalLangCycle" class="portal-nav-link portal-nav-mobile-only" type="button" aria-label="Switch language">中</button>
+          <button id="btnThemeCover" class="portal-nav-link portal-theme-link" type="button" aria-label="Toggle theme">
+            <span id="portalThemeLabel" class="portal-theme-text"></span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Multi-Plane 3D Parallax Depth Stage (strict overflow clip, zero scrollbars) -->
+      <div class="portal-depth-stage">
+        <!-- Plane 1: Deep Sea Bioluminescence / Sunlit Shallow Tyndall God-Rays -->
+        <div id="portalLayerBg" class="portal-layer portal-bg-layer" aria-hidden="true">
+          <div class="portal-abyss-wash"></div>
+          <canvas id="portalBgCanvas" class="portal-bg-canvas"></canvas>
+        </div>
+
+        <!-- Plane 2: Organic Circular Limestone & Reef Cavern Aperture -->
+        <div id="portalLayerCave" class="portal-layer portal-cave-layer" aria-hidden="true">
+          <img class="portal-art portal-art-dark" src="./assets/portal-cave-dark.webp" alt="" loading="eager" decoding="async" draggable="false" />
+          <img class="portal-art portal-art-light" src="./assets/portal-cave-light.webp" alt="" loading="eager" decoding="async" draggable="false" />
+        </div>
+
+        <!-- Plane 3: Midground Monumental Serif Wordmark (physically occluded by foreground corals) -->
+        <div id="portalLayerTitle" class="portal-layer portal-title-layer">
+          <h1 class="portal-wordmark" aria-label="SECDOGIE">
+            <span>SECD</span><span class="portal-word-gap" aria-hidden="true"></span><span>OGIE</span>
+          </h1>
+        </div>
+
+        <!-- Plane 4: Foreground Macro Branching Coral Reef Frame (true RGBA occlusion mask) -->
+        <div id="portalLayerCorals" class="portal-layer portal-corals-layer" aria-hidden="true">
+          <img class="portal-art portal-art-dark" src="./assets/portal-frame-dark.webp" alt="" loading="eager" decoding="async" draggable="false" />
+          <img class="portal-art portal-art-light" src="./assets/portal-frame-light.webp" alt="" loading="eager" decoding="async" draggable="false" />
+        </div>
+
+        <!-- Whisper ambient edge haze for pure frameless legibility (zero boxed cards) -->
+        <div class="portal-edge-haze" aria-hidden="true"></div>
+
+        <!-- Plane 5: Center Floating Luminous Pure-Vector SecDogie Ocean Coral Core -->
+        <div id="portalLayerCore" class="portal-layer portal-core-layer">
+          <button id="portalCoreBtn" class="portal-core-btn" type="button" aria-label="Dive through the coral portal">
+            <span class="portal-core-ring portal-core-ring-outer" aria-hidden="true"></span>
+            <span class="portal-core-ring portal-core-ring-inner" aria-hidden="true"></span>
+            <svg class="portal-core-svg" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <defs>
+                <radialGradient id="portalHaloCeladon" cx="44%" cy="46%" r="50%">
+                  <stop class="p-halo-c0" offset="0%" />
+                  <stop class="p-halo-c1" offset="50%" />
+                  <stop class="p-halo-c2" offset="100%" />
+                </radialGradient>
+                <radialGradient id="portalHaloCoral" cx="56%" cy="54%" r="48%">
+                  <stop class="p-halo-r0" offset="0%" />
+                  <stop class="p-halo-r1" offset="52%" />
+                  <stop class="p-halo-r2" offset="100%" />
+                </radialGradient>
+                <linearGradient id="portalCoreStroke" gradientUnits="userSpaceOnUse" x1="112" y1="402" x2="402" y2="108">
+                  <stop class="p-ink-0" offset="0%" />
+                  <stop class="p-ink-1" offset="48%" />
+                  <stop class="p-ink-2" offset="100%" />
+                </linearGradient>
+                <filter id="portalGlowBlur" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="14" />
+                </filter>
+              </defs>
+              <circle cx="242" cy="248" r="218" fill="url(#portalHaloCeladon)" />
+              <circle cx="268" cy="262" r="196" fill="url(#portalHaloCoral)" />
+              <g class="portal-core-glow" fill="none" stroke-linecap="round" filter="url(#portalGlowBlur)">
+                <path d="M 118 394 Q 230 290 338 116" stroke-width="34" />
+                <path d="M 188.6 322.8 C 180 272, 156 228, 118 200" stroke-width="24" />
+                <path d="M 229 272.5 C 240 210, 230 158, 202 112" stroke-width="24" />
+                <path d="M 281.9 200.4 C 322 179, 362 157, 396 131" stroke-width="22" />
+                <path d="M 250.9 244.6 C 302 249, 354 240, 400 216" stroke-width="22" />
+                <path d="M 229 272.5 C 262 338, 312 374, 384 374" stroke-width="24" />
+              </g>
+              <g fill="none" stroke="url(#portalCoreStroke)" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M 118 394 Q 230 290 338 116" stroke-width="20" />
+                <path d="M 188.6 322.8 C 180 272, 156 228, 118 200" stroke-width="14.5" />
+                <path d="M 229 272.5 C 240 210, 230 158, 202 112" stroke-width="14.5" />
+                <path d="M 281.9 200.4 C 322 179, 362 157, 396 131" stroke-width="13.5" />
+                <path d="M 250.9 244.6 C 302 249, 354 240, 400 216" stroke-width="13.5" />
+                <path d="M 229 272.5 C 262 338, 312 374, 384 374" stroke-width="14.5" />
+              </g>
+              <g class="portal-core-sheen" fill="none" stroke-linecap="round">
+                <path d="M 134 378 Q 232 286 330 128" stroke-width="3.0" />
+                <path d="M 230 262 C 238 208, 228 162, 206 122" stroke-width="2.2" />
+                <path d="M 290 195 C 325 176, 360 157, 388 137" stroke-width="2.0" />
+                <path d="M 262 245 C 308 248, 352 240, 390 220" stroke-width="2.0" />
+                <path d="M 241 292 C 272 340, 316 369, 374 370" stroke-width="2.2" />
+              </g>
+            </svg>
+          </button>
         </div>
       </div>
 
-      <main class="book-spread">
-        <div class="spread-left">
-          <h1 class="editorial-title">
-            <span data-i18n="heroLine1"></span><br />
-            <span data-i18n="heroLine2"></span>
-          </h1>
+      <!-- Whisper Bottom Entry Dock (zero box chrome, floating hairline typography) -->
+      <div id="portalDock" class="portal-dock">
+        <p class="portal-subline" data-i18n="portalSubline"></p>
 
-          <div class="coral-aura-wrap" aria-hidden="true">
-            <svg class="coral-aura-svg" viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg">
-              <defs>
-                <radialGradient id="auraCoralGlow" cx="55%" cy="56%" r="48%">
-                  <stop class="aura-stop-coral-0" offset="0%" />
-                  <stop class="aura-stop-coral-1" offset="48%" />
-                  <stop class="aura-stop-coral-2" offset="100%" />
-                </radialGradient>
-                <radialGradient id="auraCeladonGlow" cx="34%" cy="44%" r="46%">
-                  <stop class="aura-stop-celadon-0" offset="0%" />
-                  <stop class="aura-stop-celadon-1" offset="54%" />
-                  <stop class="aura-stop-celadon-2" offset="100%" />
-                </radialGradient>
-                <radialGradient id="auraSandGold" cx="58%" cy="36%" r="36%">
-                  <stop class="aura-stop-gold-0" offset="0%" />
-                  <stop class="aura-stop-gold-1" offset="100%" />
-                </radialGradient>
-                <linearGradient id="auraCoral" gradientUnits="userSpaceOnUse" x1="76" y1="190" x2="188" y2="72">
-                  <stop class="aura-ink-0" offset="0%" />
-                  <stop class="aura-ink-1" offset="46%" />
-                  <stop class="aura-ink-2" offset="100%" />
-                </linearGradient>
-                <filter id="auraBlur" x="-35%" y="-35%" width="170%" height="170%">
-                  <feGaussianBlur stdDeviation="16" />
-                </filter>
-              </defs>
-              <circle cx="136" cy="138" r="90" fill="url(#auraCoralGlow)" filter="url(#auraBlur)" />
-              <circle cx="100" cy="120" r="80" fill="url(#auraCeladonGlow)" filter="url(#auraBlur)" />
-              <circle cx="146" cy="104" r="64" fill="url(#auraSandGold)" filter="url(#auraBlur)" />
-              <g fill="none" stroke="url(#auraCoral)" stroke-linecap="round" stroke-linejoin="round" opacity="0.95">
-                <path d="M 84 184 Q 126 142 166 76" stroke-width="6.6" />
-                <path d="M 110 156 C 107 137, 98 121, 84 110" stroke-width="4.6" />
-                <path d="M 125 137 C 129 114, 125 94, 115 76" stroke-width="4.6" />
-                <path d="M 145 110 C 160 102, 175 94, 188 84" stroke-width="4.3" />
-                <path d="M 133 126 C 153 128, 172 124, 189 115" stroke-width="4.3" />
-                <path d="M 125 137 C 137 161, 156 175, 183 175" stroke-width="4.6" />
-              </g>
-              <g fill="none" stroke="#fffaf6" stroke-opacity="0.4" stroke-linecap="round">
-                <path d="M 91 177 Q 127 141 163 82" stroke-width="1.05" />
-                <path d="M 126 132 C 129 112, 125 96, 117 81" stroke-width="0.8" />
-                <path d="M 130 144 C 141 162, 158 173, 179 173" stroke-width="0.8" />
-              </g>
-            </svg>
-          </div>
-
-          <div class="spread-actions">
-            <div class="cover-name-wrap">
-              <input id="coverUsernameInput" class="cover-name-input" type="text" maxlength="40" autocomplete="nickname" aria-label="Username" />
-            </div>
-
-            <button id="btnSandbox" class="ink-primary-btn" type="button">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 19 Q 12 13 18 5" />
-                <path d="M9.5 14.5 C 9 11 7.5 9 5.5 7.5" />
-                <path d="M12 12 C 12.6 8.5 12 6.5 10.5 4.8" />
-                <path d="M14.5 9 C 16.5 8 18 7 19.5 5.8" />
-                <path d="M12 12 C 13.8 15.5 16 17.2 19 17.2" />
-              </svg>
-              <span data-i18n="btnRegisterEnter"></span>
-            </button>
-
-            <div class="ink-oauth-row">
-              <button id="btnDidPairLogin" class="ink-text-link" type="button">
-                <span data-i18n="btnDidPair"></span>
-              </button>
-              <span class="ink-dot">·</span>
-              <button id="btnGoogle" class="ink-text-link" type="button">
-                <span data-i18n="btnGoogle"></span>
-              </button>
-              <span class="ink-dot">·</span>
-              <button id="btnGithub" class="ink-text-link" type="button">
-                <span data-i18n="btnGithub"></span>
-              </button>
-            </div>
-
-            <p id="coverAuthNotice" class="cover-auth-notice hidden" role="status" aria-live="polite"></p>
-
-            <p class="editorial-poem">
-              <span data-i18n="authPoem1"></span><br />
-              <span data-i18n="authPoem2"></span>
-            </p>
-          </div>
+        <div class="portal-entry-row">
+          <input
+            id="coverUsernameInput"
+            class="portal-name-input"
+            type="text"
+            maxlength="40"
+            autocomplete="nickname"
+            aria-label="Username"
+          />
+          <button id="btnSandbox" class="portal-dive-btn" type="button">
+            <span data-i18n="portalDiveBtn"></span>
+            <span class="portal-dive-arrow" aria-hidden="true">→</span>
+          </button>
         </div>
 
-        <div class="spread-right">
-          <img class="spread-artwork" src="./assets/garden-oil.jpg" alt="Impressionist watercolor garden flowers with sunlit prism glow" />
-
-          <svg class="deckle-vertical" viewBox="0 0 20 640" preserveAspectRatio="none" aria-hidden="true">
-            <path
-              class="deckle-feather"
-              d="M0,0 L11,0 L9.5,9 L12.5,17 L10.2,26 L13.8,35 L10.5,43 L12.2,52 L8.8,61 L12.8,71 L10.4,81 L14.1,91 L10.2,102 L12.6,113 L9.1,123 L13.2,134 L10.6,144 L12.1,155 L8.6,166 L13.5,178 L11.0,189 L14.4,200 L10.2,211 L12.7,222 L9.4,233 L13.1,245 L10.5,257 L14.2,268 L10.1,279 L12.8,290 L8.9,302 L13.4,313 L10.8,325 L12.5,337 L9.2,349 L13.9,361 L10.4,373 L12.6,385 L9.5,397 L14.1,409 L10.7,421 L12.9,433 L9.0,445 L13.3,457 L10.2,469 L14.0,481 L10.6,493 L12.5,505 L8.8,517 L13.2,529 L10.5,541 L13.7,553 L9.8,565 L12.6,577 L9.2,589 L13.0,601 L10.4,614 L12.2,627 L10.8,640 L0,640 Z"
-            />
-            <path
-              class="deckle-main"
-              d="M0,0 L9.4,0 L8.2,7 L10.4,14 L7.8,21 L9.9,28 L11.5,36 L8.6,44 L10.3,51 L7.4,59 L9.8,67 L11.1,75 L8.3,83 L10.7,92 L9.1,100 L11.8,108 L8.5,116 L9.9,124 L7.6,132 L10.6,141 L8.8,149 L11.2,158 L7.5,167 L10.1,176 L11.6,184 L8.4,193 L10.8,202 L9.0,210 L11.4,219 L8.2,228 L10.2,237 L7.9,246 L11.0,255 L8.7,264 L11.7,273 L8.3,282 L10.4,291 L7.6,300 L10.9,309 L9.1,318 L11.3,327 L8.1,336 L10.2,345 L7.8,354 L11.5,363 L8.6,372 L10.5,381 L8.0,390 L11.2,399 L9.0,408 L11.6,417 L8.3,426 L10.4,435 L7.5,444 L10.8,453 L8.8,462 L11.3,471 L8.2,480 L10.6,489 L8.7,498 L11.4,507 L7.9,516 L10.3,525 L8.6,534 L11.1,543 L8.1,552 L10.5,561 L7.7,570 L10.9,579 L8.5,588 L11.0,598 L8.4,608 L10.2,618 L8.1,629 L9.5,640 L0,640 Z"
-            />
-          </svg>
-
-          <svg class="deckle-horizontal" viewBox="0 0 640 18" preserveAspectRatio="none" aria-hidden="true">
-            <path
-              class="deckle-feather"
-              d="M0,18 L0,8.5 L11,10.2 L23,6.8 L35,9.4 L48,7.2 L60,10.5 L73,6.5 L86,9.2 L99,7.4 L112,10.4 L125,6.9 L138,9.6 L151,7.0 L164,10.1 L178,6.7 L191,9.5 L204,7.3 L218,10.3 L231,6.6 L245,9.4 L258,7.1 L272,10.2 L285,6.8 L299,9.6 L312,7.2 L326,10.4 L340,6.7 L353,9.5 L367,7.0 L381,10.1 L395,6.8 L408,9.4 L422,7.3 L436,10.3 L449,6.6 L463,9.5 L477,7.1 L491,10.2 L504,6.9 L518,9.6 L532,7.2 L546,10.4 L559,6.8 L573,9.5 L587,7.1 L601,10.1 L615,6.9 L628,9.4 L640,8.2 L640,18 Z"
-            />
-            <path
-              class="deckle-main"
-              d="M0,18 L0,10.2 L8,11.4 L16,9.0 L24,10.8 L33,8.6 L42,11.2 L51,9.3 L60,11.6 L69,8.7 L78,10.9 L87,9.1 L96,11.5 L105,8.9 L114,11.1 L123,9.2 L132,11.7 L141,8.8 L150,11.0 L159,9.4 L168,11.4 L177,8.7 L186,10.9 L195,9.1 L204,11.5 L213,8.8 L222,11.2 L231,9.0 L240,11.6 L249,8.9 L258,11.0 L267,9.2 L276,11.4 L285,8.7 L294,10.9 L303,9.3 L312,11.5 L321,8.8 L330,11.1 L339,9.1 L348,11.6 L357,8.9 L366,11.0 L375,9.2 L384,11.4 L393,8.7 L402,11.1 L411,9.0 L420,11.5 L429,8.8 L438,11.2 L447,9.3 L456,11.6 L465,8.9 L474,11.0 L483,9.1 L492,11.4 L501,8.7 L510,11.1 L519,9.2 L528,11.5 L537,8.8 L546,11.0 L555,9.3 L564,11.6 L573,8.9 L582,11.1 L591,9.1 L600,11.4 L609,8.8 L618,11.0 L629,9.4 L640,10.5 L640,18 Z"
-            />
-          </svg>
+        <div class="portal-auth-row">
+          <button id="btnDidPairLogin" class="portal-auth-link" type="button" data-i18n="portalAuthDidShort"></button>
+          <span class="portal-auth-dot" aria-hidden="true">·</span>
+          <button id="btnGoogle" class="portal-auth-link" type="button" data-i18n="portalAuthGoogleShort"></button>
+          <span class="portal-auth-dot" aria-hidden="true">·</span>
+          <button id="btnGithub" class="portal-auth-link" type="button" data-i18n="portalAuthGithubShort"></button>
         </div>
-      </main>
+
+        <p id="coverAuthNotice" class="portal-auth-notice hidden" role="status" aria-live="polite"></p>
+
+        <button id="portalScrollCue" class="portal-scroll-cue" type="button" aria-label="Scroll to dive">
+          <span class="portal-scroll-line" aria-hidden="true"></span>
+          <span class="portal-scroll-text" data-i18n="portalScrollCue"></span>
+        </button>
+      </div>
     </section>
 
     <!-- VIEW 2: ALI v2.1 4-Tab Tidal Coral Workspace -->

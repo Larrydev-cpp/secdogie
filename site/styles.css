@@ -533,144 +533,8 @@ a:focus-visible {
 }
 
 /* ---------------------------------------------------------------------------
- * VIEW 1: Tidal Coral Editorial Book-Spread Cover
+ * Reusable Editorial Ink Text Links (also used inside workspace panels)
  * --------------------------------------------------------------------------- */
-.cover-stage {
-  position: relative;
-  z-index: 2;
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 36px 24px;
-}
-
-.cover-lang-corner {
-  position: fixed;
-  top: 22px;
-  right: 26px;
-  z-index: 15;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px 4px 6px;
-  border-radius: 999px;
-  background: var(--paper-corner);
-  border: 1px solid var(--hairline);
-  backdrop-filter: blur(12px);
-}
-
-.book-spread {
-  position: relative;
-  width: 100%;
-  max-width: 880px;
-  min-height: 590px;
-  background: var(--paper-pure);
-  border-radius: var(--radius-book);
-  box-shadow: var(--shadow-book);
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  overflow: hidden;
-  animation: bookReveal 0.72s var(--spring-soft) both;
-}
-
-@keyframes bookReveal {
-  from {
-    opacity: 0;
-    transform: translateY(16px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.spread-left {
-  position: relative;
-  z-index: 3;
-  background: var(--paper-pure);
-  padding: 46px 40px 38px 46px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}
-
-.editorial-title {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-weight: 400;
-  font-size: clamp(24px, 2.22vw, 28.5px);
-  line-height: 1.34;
-  letter-spacing: -0.025em;
-  color: var(--ink);
-}
-
-:lang(ja) .editorial-title {
-  font-size: clamp(22px, 2.02vw, 26px);
-  line-height: 1.38;
-}
-
-:lang(en) .editorial-title {
-  font-size: clamp(34px, 3.2vw, 42px);
-  line-height: 1.12;
-  letter-spacing: -0.025em;
-}
-
-/* Centerpiece: Luminous Ocean Coral Aura (Tidal Coral dual-theme stops) */
-.coral-aura-wrap {
-  position: relative;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 18px 0;
-}
-
-.coral-aura-svg {
-  width: 224px;
-  height: 224px;
-  overflow: visible;
-  animation: auraFloat 7s ease-in-out infinite alternate;
-}
-
-.aura-stop-coral-0 { stop-color: #f09e82; stop-opacity: 0.64; }
-.aura-stop-coral-1 { stop-color: #f4c2b0; stop-opacity: 0.34; }
-.aura-stop-coral-2 { stop-color: #fffdf9; stop-opacity: 0; }
-.aura-stop-celadon-0 { stop-color: #8bc4c9; stop-opacity: 0.46; }
-.aura-stop-celadon-1 { stop-color: #bddce0; stop-opacity: 0.20; }
-.aura-stop-celadon-2 { stop-color: #fffdf9; stop-opacity: 0; }
-.aura-stop-gold-0 { stop-color: #f4d3a4; stop-opacity: 0.50; }
-.aura-stop-gold-1 { stop-color: #fffdf9; stop-opacity: 0; }
-.aura-ink-0 { stop-color: #843a36; }
-.aura-ink-1 { stop-color: #c15647; }
-.aura-ink-2 { stop-color: #e4a38d; }
-
-:root[data-theme="dark"] .aura-stop-coral-0 { stop-color: #e5826f; stop-opacity: 0.36; }
-:root[data-theme="dark"] .aura-stop-coral-1 { stop-color: #c15647; stop-opacity: 0.14; }
-:root[data-theme="dark"] .aura-stop-coral-2 { stop-color: #131b26; stop-opacity: 0; }
-:root[data-theme="dark"] .aura-stop-celadon-0 { stop-color: #6db3bc; stop-opacity: 0.30; }
-:root[data-theme="dark"] .aura-stop-celadon-1 { stop-color: #2d6a73; stop-opacity: 0.12; }
-:root[data-theme="dark"] .aura-stop-celadon-2 { stop-color: #131b26; stop-opacity: 0; }
-:root[data-theme="dark"] .aura-stop-gold-0 { stop-color: #dfa055; stop-opacity: 0.22; }
-:root[data-theme="dark"] .aura-stop-gold-1 { stop-color: #131b26; stop-opacity: 0; }
-:root[data-theme="dark"] .aura-ink-0 { stop-color: #c85f50; }
-:root[data-theme="dark"] .aura-ink-1 { stop-color: #e5826f; }
-:root[data-theme="dark"] .aura-ink-2 { stop-color: #f7cab8; }
-
-@keyframes auraFloat {
-  0% { transform: translateY(0px) scale(1); }
-  100% { transform: translateY(-5px) scale(1.02); }
-}
-
-/* Bottom Minimalist Ink-Line Sign-In Entries */
-.spread-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 14px;
-}
-
 .ink-primary-btn {
   display: inline-flex;
   align-items: center;
@@ -689,31 +553,10 @@ a:focus-visible {
   transition: color 0.2s ease, border-color 0.2s ease, transform 0.28s var(--spring);
 }
 
-.ink-primary-btn svg {
-  color: var(--coral);
-  transition: transform 0.3s var(--spring);
-}
-
 .ink-primary-btn:hover {
   color: var(--coral);
   border-bottom-color: var(--coral);
   transform: translateY(-1.5px);
-}
-
-.ink-primary-btn:hover svg {
-  transform: rotate(-6deg) scale(1.08);
-}
-
-.ink-primary-btn:active {
-  transform: translateY(0.5px) scale(0.985);
-}
-
-.ink-oauth-row {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  flex-wrap: wrap;
 }
 
 .ink-text-link {
@@ -745,69 +588,719 @@ a:focus-visible {
   font-size: 11px;
 }
 
-.editorial-poem {
-  margin: 4px 0 0;
-  font-size: 12px;
-  line-height: 1.65;
-  color: var(--ink-muted);
-  max-width: 340px;
-}
-
-/* Right Page: Sharp Oil Painting Garden Spread + Theme-Aware Deckled Paper Edge */
-.spread-right {
-  position: relative;
+/* ---------------------------------------------------------------------------
+ * VIEW 1: Abyssal Coral Portal (3-Tier Depth Hero + Portal Zoom-In Dive)
+ * --------------------------------------------------------------------------- */
+.portal-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
-  background: var(--art-bg);
+  user-select: none;
+  touch-action: pan-x;
+  background: #e3efee;
+  animation: portalStageFade 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.spread-right::after {
-  content: "";
+:root[data-theme="dark"] .portal-stage {
+  background: #030911;
+}
+
+.portal-stage.is-diving {
+  pointer-events: none;
+}
+
+@keyframes portalStageFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.portal-depth-stage {
   position: absolute;
   inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  background: var(--art-vignette);
+  overflow: hidden;
 }
 
-.spread-artwork {
+.portal-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 50% 48%;
+  will-change: transform, opacity;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+/* Plane 1: Deep Abyssal Glow / Sunlit Shallow Tyndall Ocean */
+.portal-bg-layer {
+  z-index: 1;
+  transform: translate3d(0, 0, 0) scale(1.06);
+}
+
+.portal-abyss-wash {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(52% 48% at 50% 34%, #c6e6e8 0%, #8bc2c9 36%, #5998a3 72%, #3a7682 100%);
+  transition: background 0.35s ease;
+}
+
+:root[data-theme="dark"] .portal-abyss-wash {
+  background:
+    radial-gradient(36% 38% at 50% 48%, rgba(28, 92, 108, 0.62) 0%, rgba(8, 34, 48, 0.90) 44%, #030a12 84%, #02060b 100%);
+}
+
+.portal-bg-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Plane 2: Organic Sculpted Limestone / Reef Cave Aperture */
+.portal-cave-layer {
+  z-index: 2;
+  pointer-events: none;
+  transform: translate3d(0, 0, 0) scale(1.07);
+}
+
+.portal-art {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center;
+  object-position: 50% 49%;
   display: block;
-  filter: var(--art-filter);
-}
-
-.deckle-main {
-  fill: var(--deckle-main);
-}
-
-.deckle-feather {
-  fill: var(--deckle-feather);
-}
-
-.deckle-vertical {
-  position: absolute;
-  top: -1px;
-  bottom: -1px;
-  left: -1px;
-  width: 20px;
-  height: calc(100% + 2px);
-  z-index: 4;
   pointer-events: none;
-  display: block;
 }
 
-.deckle-horizontal {
+:root[data-theme="light"] .portal-art-dark {
   display: none;
-  position: absolute;
-  left: -1px;
-  right: -1px;
-  bottom: -1px;
-  width: calc(100% + 2px);
-  height: 18px;
+}
+
+:root[data-theme="light"] .portal-art-light {
+  display: block;
+}
+
+:root[data-theme="dark"] .portal-art-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .portal-art-dark {
+  display: block;
+}
+
+:root[data-theme="dark"] .portal-cave-layer .portal-art-dark {
+  filter: contrast(1.08) brightness(0.92);
+}
+
+:root[data-theme="light"] .portal-cave-layer .portal-art-light {
+  filter: contrast(1.03) saturate(0.98) brightness(1.0);
+}
+
+/* Plane 3: Giant High-Contrast Serif Title (outer flanks physically occluded behind foreground corals) */
+.portal-title-layer {
+  z-index: 3;
+  pointer-events: none;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  transform: translate3d(0, 0, 0);
+}
+
+.portal-wordmark {
+  margin: 0 0 2.5vh;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Instrument Serif", "Didot", "Bodoni MT", "Noto Serif SC", Georgia, serif;
+  font-weight: 400;
+  font-size: clamp(114px, 16.4vw, 236px);
+  line-height: 0.90;
+  letter-spacing: clamp(0.15em, 1.9vw, 0.24em);
+  padding-left: clamp(0.15em, 1.9vw, 0.24em);
+  white-space: nowrap;
+  text-transform: uppercase;
+  color: rgba(14, 38, 46, 0.86);
+  text-shadow:
+    0 2px 28px rgba(244, 250, 249, 0.74),
+    0 12px 44px rgba(58, 118, 130, 0.28);
+  animation: portalTitleBreath 9.5s ease-in-out infinite alternate;
+}
+
+.portal-word-gap {
+  display: inline-block;
+  width: clamp(46px, 6.2vw, 94px);
+}
+
+:root[data-theme="dark"] .portal-wordmark {
+  color: rgba(244, 240, 232, 0.90);
+  text-shadow:
+    0 8px 40px rgba(2, 9, 17, 0.80),
+    0 0 68px rgba(109, 179, 188, 0.24);
+}
+
+@keyframes portalTitleBreath {
+  0% {
+    transform: scale(0.992);
+    opacity: 0.84;
+  }
+  100% {
+    transform: scale(1.016);
+    opacity: 0.95;
+  }
+}
+
+/* Plane 4: Foreground Macro Branching Coral Reef Mask (casts depth shadow over wordmark) */
+.portal-corals-layer {
   z-index: 4;
   pointer-events: none;
+  transform: translate3d(0, 0, 0) scale(1.09);
+}
+
+:root[data-theme="dark"] .portal-corals-layer .portal-art-dark {
+  filter: drop-shadow(0 14px 30px rgba(1, 5, 11, 0.78)) contrast(1.05) brightness(0.93);
+}
+
+:root[data-theme="light"] .portal-corals-layer .portal-art-light {
+  filter: drop-shadow(0 12px 26px rgba(14, 38, 46, 0.24)) saturate(1.03);
+}
+
+/* Soft frameless radial/linear legibility veil at top & bottom rims (zero boxed chrome) */
+.portal-edge-haze {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(250, 247, 242, 0.84) 0%, rgba(250, 247, 242, 0.44) 10%, rgba(250, 247, 242, 0) 22%),
+    radial-gradient(58% 36% at 50% 96%, rgba(250, 247, 242, 0.94) 0%, rgba(250, 247, 242, 0.70) 48%, rgba(250, 247, 242, 0) 100%);
+}
+
+:root[data-theme="dark"] .portal-edge-haze {
+  background:
+    linear-gradient(180deg, rgba(2, 8, 15, 0.78) 0%, rgba(2, 8, 15, 0.28) 12%, rgba(2, 8, 15, 0) 24%),
+    radial-gradient(56% 36% at 50% 96%, rgba(2, 7, 13, 0.94) 0%, rgba(2, 7, 13, 0.72) 46%, rgba(2, 7, 13, 0) 100%);
+}
+
+/* Plane 5: Center Floating Luminous Pure-Vector SecDogie Ocean Coral Core */
+.portal-core-layer {
+  z-index: 5;
+  pointer-events: none;
+  padding-bottom: 2.5vh;
+}
+
+.portal-core-btn {
+  position: relative;
+  pointer-events: auto;
+  width: clamp(140px, 16.2vw, 198px);
+  height: clamp(140px, 16.2vw, 198px);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 253, 248, 0.62) 0%, rgba(220, 242, 243, 0.28) 46%, rgba(255, 253, 248, 0) 74%);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.55s var(--spring), filter 0.45s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root[data-theme="dark"] .portal-core-btn {
+  background: radial-gradient(circle at 50% 50%, rgba(5, 22, 33, 0.68) 0%, rgba(12, 46, 60, 0.34) 48%, rgba(3, 10, 18, 0) 76%);
+}
+
+.portal-core-btn:hover {
+  transform: scale(1.075);
+}
+
+.portal-core-btn:active {
+  transform: scale(0.96);
+}
+
+.portal-core-ring {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: transform 0.65s var(--spring), opacity 0.45s ease;
+}
+
+.portal-core-ring-outer {
+  inset: 2%;
+  border: 1px solid rgba(45, 106, 115, 0.20);
+  animation: portalRingPulse 6.8s ease-in-out infinite alternate;
+}
+
+.portal-core-ring-inner {
+  inset: 14%;
+  border: 1px solid rgba(193, 86, 71, 0.24);
+  animation: portalRingPulse 5.2s ease-in-out infinite alternate-reverse;
+}
+
+:root[data-theme="dark"] .portal-core-ring-outer {
+  border-color: rgba(109, 179, 188, 0.24);
+}
+
+:root[data-theme="dark"] .portal-core-ring-inner {
+  border-color: rgba(229, 130, 111, 0.30);
+}
+
+.portal-core-btn:hover .portal-core-ring-outer {
+  transform: scale(1.12);
+  opacity: 0.78;
+}
+
+.portal-core-btn:hover .portal-core-ring-inner {
+  transform: scale(1.06);
+  opacity: 0.92;
+}
+
+@keyframes portalRingPulse {
+  0% { transform: scale(0.95); opacity: 0.24; }
+  100% { transform: scale(1.05); opacity: 0.58; }
+}
+
+.portal-core-svg {
+  width: 82%;
+  height: 82%;
+  overflow: visible;
+  animation: portalCoreFloat 6.4s ease-in-out infinite alternate;
+}
+
+@keyframes portalCoreFloat {
+  0% { transform: translateY(3px) scale(0.985) rotate(-0.8deg); }
+  100% { transform: translateY(-6px) scale(1.028) rotate(0.9deg); }
+}
+
+/* Dual-Theme Luminous Coral Core Stops (Zero Purple) */
+.p-halo-c0 { stop-color: #d6f0f1; stop-opacity: 0.88; }
+.p-halo-c1 { stop-color: #8cc4ca; stop-opacity: 0.34; }
+.p-halo-c2 { stop-color: #ffffff; stop-opacity: 0; }
+.p-halo-r0 { stop-color: #f4b6a1; stop-opacity: 0.62; }
+.p-halo-r1 { stop-color: #e48e75; stop-opacity: 0.24; }
+.p-halo-r2 { stop-color: #ffffff; stop-opacity: 0; }
+.p-ink-0 { stop-color: #7e332d; }
+.p-ink-1 { stop-color: #c15647; }
+.p-ink-2 { stop-color: #e3957c; }
+.portal-core-glow { stroke: #d87a67; stroke-opacity: 0.34; }
+.portal-core-sheen { stroke: #fffaf6; stroke-opacity: 0.66; }
+
+:root[data-theme="dark"] .p-halo-c0 { stop-color: #6db3bc; stop-opacity: 0.42; }
+:root[data-theme="dark"] .p-halo-c1 { stop-color: #1f6472; stop-opacity: 0.16; }
+:root[data-theme="dark"] .p-halo-c2 { stop-color: #030a12; stop-opacity: 0; }
+:root[data-theme="dark"] .p-halo-r0 { stop-color: #f2a18a; stop-opacity: 0.56; }
+:root[data-theme="dark"] .p-halo-r1 { stop-color: #d46956; stop-opacity: 0.20; }
+:root[data-theme="dark"] .p-halo-r2 { stop-color: #030a12; stop-opacity: 0; }
+:root[data-theme="dark"] .p-ink-0 { stop-color: #d66d5a; }
+:root[data-theme="dark"] .p-ink-1 { stop-color: #f2a28e; }
+:root[data-theme="dark"] .p-ink-2 { stop-color: #fff3eb; }
+:root[data-theme="dark"] .portal-core-glow { stroke: #f0957e; stroke-opacity: 0.62; }
+:root[data-theme="dark"] .portal-core-sheen { stroke: #fffdf9; stroke-opacity: 0.86; }
+
+/* ---------------------------------------------------------------------------
+ * Ultra-Minimal Frameless Floating Top Navigation (dead-center pure coral icon)
+ * --------------------------------------------------------------------------- */
+.portal-nav {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 12;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: max(22px, env(safe-area-inset-top)) clamp(22px, 4.4vw, 58px) 12px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  transition: opacity 0.3s ease, transform 0.4s ease;
+}
+
+.portal-nav-left,
+.portal-nav-right {
+  display: inline-flex;
+  align-items: center;
+  gap: clamp(16px, 2.8vw, 34px);
+}
+
+.portal-nav-left {
+  justify-content: flex-end;
+  padding-right: clamp(22px, 4vw, 54px);
+}
+
+.portal-nav-right {
+  justify-content: flex-start;
+  padding-left: clamp(22px, 4vw, 54px);
+}
+
+.portal-nav-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #10272f;
+  cursor: pointer;
+  transition: transform 0.35s var(--spring), color 0.22s ease, opacity 0.22s ease;
+}
+
+:root[data-theme="dark"] .portal-nav-brand {
+  color: #f4f0e8;
+}
+
+.portal-nav-brand:hover {
+  color: var(--coral);
+  transform: scale(1.08) rotate(-4deg);
+}
+
+.portal-nav-coral {
+  width: 28px;
+  height: 28px;
+  display: block;
+  filter: drop-shadow(0 1px 10px rgba(250, 247, 242, 0.65));
+}
+
+:root[data-theme="dark"] .portal-nav-coral {
+  filter: drop-shadow(0 2px 12px rgba(2, 10, 18, 0.72));
+}
+
+.portal-nav-link {
+  border: none;
+  background: transparent;
+  padding: 4px 1px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.09em;
+  color: rgba(16, 39, 47, 0.82);
+  cursor: pointer;
+  white-space: nowrap;
+  position: relative;
+  text-shadow: 0 1px 10px rgba(250, 247, 242, 0.72);
+  transition: color 0.2s ease, opacity 0.2s ease;
+}
+
+:lang(en) .portal-nav-link {
+  font-family: "Instrument Serif", Georgia, serif;
+  font-size: 15.5px;
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+}
+
+:root[data-theme="dark"] .portal-nav-link {
+  color: rgba(244, 240, 232, 0.84);
+  text-shadow: 0 1px 12px rgba(2, 8, 15, 0.85);
+}
+
+.portal-nav-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1px;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: center;
+  opacity: 0.65;
+  transition: transform 0.28s var(--spring);
+}
+
+.portal-nav-link:hover {
+  color: #0b1b21;
+}
+
+:root[data-theme="dark"] .portal-nav-link:hover {
+  color: #ffffff;
+}
+
+.portal-nav-link:hover::after {
+  transform: scaleX(1);
+}
+
+.portal-lang {
+  gap: 4px;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: rgba(16, 39, 47, 0.56);
+  text-shadow: 0 1px 10px rgba(250, 247, 242, 0.72);
+}
+
+.portal-lang button {
+  font-size: 11.5px;
+  color: rgba(16, 39, 47, 0.60);
+  padding: 2px;
+}
+
+.portal-lang button.active,
+.portal-lang button:hover {
+  color: #0b1b21;
+  font-weight: 500;
+}
+
+.portal-lang .lang-sep {
+  color: rgba(16, 39, 47, 0.30);
+}
+
+:root[data-theme="dark"] .portal-lang {
+  color: rgba(244, 240, 232, 0.56);
+  text-shadow: 0 1px 12px rgba(2, 8, 15, 0.85);
+}
+
+:root[data-theme="dark"] .portal-lang button {
+  color: rgba(244, 240, 232, 0.58);
+}
+
+:root[data-theme="dark"] .portal-lang button.active,
+:root[data-theme="dark"] .portal-lang button:hover {
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .portal-lang .lang-sep {
+  color: rgba(244, 240, 232, 0.28);
+}
+
+.portal-nav-mobile-only {
+  display: none;
+}
+
+/* ---------------------------------------------------------------------------
+ * Whisper Bottom Entry Dock (zero box chrome, floating hairline typography)
+ * --------------------------------------------------------------------------- */
+.portal-dock {
+  position: absolute;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 10;
+  width: min(440px, calc(100% - 36px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  transition: opacity 0.3s ease, transform 0.4s ease;
+}
+
+.portal-subline {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 400;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(16, 39, 47, 0.72);
+  text-shadow: 0 1px 12px rgba(250, 247, 242, 0.9);
+}
+
+:root[data-theme="dark"] .portal-subline {
+  color: rgba(224, 232, 234, 0.76);
+  text-shadow: 0 1px 14px rgba(2, 8, 14, 0.95);
+}
+
+.portal-entry-row {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
+  max-width: 344px;
+}
+
+.portal-name-input {
+  flex: 1 1 148px;
+  min-width: 0;
+  max-width: 180px;
+  border: none;
+  border-bottom: 1px solid rgba(16, 39, 47, 0.38);
+  background: transparent;
+  padding: 6px 2px 7px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  text-align: center;
+  color: #0e242c;
+  outline: none;
+  transition: border-color 0.22s ease;
+}
+
+.portal-name-input::placeholder {
+  color: rgba(16, 39, 47, 0.58);
+}
+
+.portal-name-input:focus {
+  border-bottom-color: var(--coral);
+}
+
+:root[data-theme="dark"] .portal-name-input {
+  color: #f5f1e8;
+  border-bottom-color: rgba(244, 240, 232, 0.36);
+}
+
+:root[data-theme="dark"] .portal-name-input::placeholder {
+  color: rgba(224, 232, 234, 0.58);
+}
+
+:root[data-theme="dark"] .portal-name-input:focus {
+  border-bottom-color: var(--coral);
+}
+
+.portal-dive-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  border-bottom: 1.25px solid #0e242c;
+  background: transparent;
+  padding: 6px 2px 7px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: #0e242c;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.22s ease, border-color 0.22s ease, transform 0.28s var(--spring);
+}
+
+.portal-dive-arrow {
+  display: inline-block;
+  color: var(--coral);
+  transition: transform 0.28s var(--spring);
+}
+
+.portal-dive-btn:hover {
+  color: var(--coral);
+  border-bottom-color: var(--coral);
+}
+
+.portal-dive-btn:hover .portal-dive-arrow {
+  transform: translateX(3px);
+}
+
+:root[data-theme="dark"] .portal-dive-btn {
+  color: #f5f1e8;
+  border-bottom-color: rgba(245, 241, 232, 0.86);
+}
+
+:root[data-theme="dark"] .portal-dive-btn:hover {
+  color: var(--coral);
+  border-bottom-color: var(--coral);
+}
+
+.portal-auth-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.portal-auth-link {
+  border: none;
+  background: transparent;
+  padding: 2px 1px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: rgba(16, 39, 47, 0.72);
+  cursor: pointer;
+  transition: color 0.18s ease, opacity 0.18s ease;
+}
+
+.portal-auth-link:hover {
+  color: #0b1b21;
+}
+
+.portal-auth-link.is-unconfigured {
+  opacity: 0.62;
+}
+
+.portal-auth-dot {
+  font-size: 10px;
+  color: rgba(16, 39, 47, 0.38);
+}
+
+:root[data-theme="dark"] .portal-auth-link {
+  color: rgba(232, 237, 238, 0.74);
+}
+
+:root[data-theme="dark"] .portal-auth-link:hover {
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .portal-auth-dot {
+  color: rgba(232, 237, 238, 0.34);
+}
+
+.portal-auth-notice {
+  margin: 0 auto;
+  max-width: 340px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--coral);
+  text-align: center;
+  text-shadow: 0 1px 10px rgba(250, 247, 242, 0.9);
+}
+
+:root[data-theme="dark"] .portal-auth-notice {
+  color: #f4a492;
+  text-shadow: 0 1px 12px rgba(2, 8, 15, 0.96);
+}
+
+.portal-scroll-cue {
+  margin-top: 2px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  padding: 2px 8px 0;
+  cursor: pointer;
+  color: rgba(16, 39, 47, 0.56);
+  transition: color 0.2s ease;
+}
+
+:root[data-theme="dark"] .portal-scroll-cue {
+  color: rgba(226, 234, 236, 0.58);
+}
+
+.portal-scroll-cue:hover {
+  color: var(--coral);
+}
+
+.portal-scroll-line {
+  width: 1px;
+  height: 16px;
+  background: linear-gradient(180deg, transparent 0%, currentColor 100%);
+  transform-origin: top center;
+  animation: portalCuePulse 2.4s ease-in-out infinite;
+}
+
+@keyframes portalCuePulse {
+  0%, 100% { transform: scaleY(0.55); opacity: 0.4; }
+  50% { transform: scaleY(1); opacity: 0.92; }
+}
+
+.portal-scroll-text {
+  font-size: 9.5px;
+  letter-spacing: 0.20em;
+  text-transform: uppercase;
+}
+
+/* Smooth workspace emergence during Portal Zoom-In dive */
+.notebook-shell.is-emerging {
+  will-change: transform, opacity;
+  transform-origin: 50% 42%;
 }
 
 /* ---------------------------------------------------------------------------
@@ -2002,48 +2495,101 @@ a:focus-visible {
  *   20px brand + 6px + tabs (11.8px, gap 9px <= 155px even in EN) + 6px + 4×24px buttons (gap 2px = 102px)
  * --------------------------------------------------------------------------- */
 @media (max-width: 760px) {
-  .cover-stage {
-    padding: 0;
-    align-items: stretch;
+  .portal-nav {
+    padding: max(16px, env(safe-area-inset-top)) 14px 10px;
   }
 
-  .cover-lang-corner {
-    top: 14px;
-    right: 14px;
-    background: var(--paper-corner);
+  .portal-nav-left {
+    justify-content: flex-start;
+    padding-right: 8px;
+    gap: 13px;
   }
 
-  .book-spread {
-    max-width: 100%;
-    min-height: 100vh;
-    border-radius: 0;
-    box-shadow: none;
-    grid-template-columns: 1fr;
-    grid-template-rows: 36vh 1fr;
+  .portal-nav-right {
+    justify-content: flex-end;
+    padding-left: 8px;
+    gap: 11px;
   }
 
-  .spread-right {
-    order: 1;
-    min-height: 224px;
-    max-height: 38vh;
+  .portal-nav-link {
+    font-size: 11.5px;
+    letter-spacing: 0.04em;
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
   }
 
-  .spread-left {
-    order: 2;
-    padding: 24px 22px 32px;
+  .portal-nav-desktop-only {
+    display: none !important;
   }
 
-  .deckle-vertical {
-    display: none;
+  .portal-nav-mobile-only {
+    display: inline-flex;
+    align-items: center;
   }
 
-  .deckle-horizontal {
-    display: block;
+  :lang(en) .portal-nav-link {
+    font-size: 13.5px;
+    letter-spacing: 0.02em;
   }
 
-  .coral-aura-svg {
-    width: 144px;
-    height: 144px;
+  .portal-nav-brand {
+    width: 32px;
+    height: 32px;
+  }
+
+  .portal-nav-coral {
+    width: 24px;
+    height: 24px;
+  }
+
+  .portal-cave-layer .portal-art {
+    object-position: 50% 46%;
+  }
+
+  .portal-corals-layer .portal-art {
+    object-position: 50% 47%;
+  }
+
+  .portal-wordmark {
+    font-size: clamp(38px, 12.6vw, 56px);
+    letter-spacing: 0.13em;
+    padding-left: 0.13em;
+    margin-bottom: 30vh;
+  }
+
+  .portal-word-gap {
+    width: 0;
+  }
+
+  .portal-core-layer {
+    padding-bottom: 4vh;
+  }
+
+  .portal-core-btn {
+    width: 122px;
+    height: 122px;
+  }
+
+  .portal-dock {
+    width: calc(100% - 32px);
+    bottom: max(16px, env(safe-area-inset-bottom));
+    gap: 9px;
+  }
+
+  .portal-subline {
+    font-size: 9.5px;
+    letter-spacing: 0.16em;
+  }
+
+  .portal-entry-row {
+    gap: 12px;
+    max-width: 312px;
+  }
+
+  .portal-name-input,
+  .portal-dive-btn {
+    font-size: 12.5px;
   }
 
   .nb-header {
@@ -2213,14 +2759,17 @@ a:focus-visible {
  * Graceful Reduced-Motion Accessibility Support
  * --------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
-  .coral-aura-svg,
+  .portal-stage,
+  .portal-wordmark,
+  .portal-core-svg,
+  .portal-core-ring,
+  .portal-scroll-line,
   .pulse-orb::after,
   .status-breath-dot::after,
   .topo-link-flow,
   .topo-bridge-flow,
   .topo-amber-halo,
   .topo-amber-dot,
-  .book-spread,
   .zone-panel,
   .stream-card-ali.is-fresh,
   .stream-user-turn.is-fresh,

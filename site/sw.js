@@ -5,7 +5,7 @@
  * Home Screen web app boots and saves 30B anchors completely offline.
  * Strictly bypasses /api/* and loopback 127.0.0.1 / localhost requests (zero stale signaling).
  */
-const CACHE_NAME = "secdogie-coral-v2.1.0";
+const CACHE_NAME = "secdogie-coral-v2.2.0";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -18,7 +18,10 @@ const PRECACHE_URLS = [
   "./manifest.json",
   "./assets/coral-icon.svg",
   "./assets/apple-touch-icon.png",
-  "./assets/garden-oil.jpg",
+  "./assets/portal-cave-dark.webp",
+  "./assets/portal-frame-dark.webp",
+  "./assets/portal-cave-light.webp",
+  "./assets/portal-frame-light.webp",
 ];
 
 self.addEventListener("install", (event) => {

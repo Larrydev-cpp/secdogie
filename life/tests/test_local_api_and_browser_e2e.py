@@ -311,6 +311,7 @@ const mime = {{
   '.svg': 'image/svg+xml',
   '.jpg': 'image/jpeg',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.json': 'application/json; charset=utf-8',
 }};
 const srv = http.createServer(async (req, res) => {{
@@ -362,7 +363,11 @@ srv.listen({web_port}, '127.0.0.1', () => console.log('READY'));
         assert ready_line == "READY", (ready_line, edge_proc.stderr.read() if edge_proc.stderr else "")
 
         with pw.sync_playwright() as p:
-            browser = p.chromium.launch(executable_path=chrome, headless=True)
+            browser = p.chromium.launch(
+                executable_path=chrome,
+                headless=True,
+                args=["--disable-dev-shm-usage"],
+            )
             try:
                 ctx = browser.new_context(viewport={"width": 1280, "height": 800})
                 ctx.route("https://fonts.**", lambda r: r.abort())
@@ -444,9 +449,10 @@ srv.listen({web_port}, '127.0.0.1', () => console.log('READY'));
                 probed_loopback: list[str] = []
                 ios_page.on("request", lambda r: probed_loopback.append(r.url) if "47158" in r.url else None)
                 ios_page.goto(f"http://127.0.0.1:{web_port}/", wait_until="domcontentloaded")
+                ios_page.wait_for_function("() => Boolean(window.__secdogieRuntime)", timeout=8000)
                 ios_page.wait_for_selector("#btnSandbox", state="visible", timeout=5000)
                 ios_page.click("#btnSandbox")
-                ios_page.wait_for_timeout(700)
+                ios_page.wait_for_function("() => window.__secdogieRuntime.localProbeSkippedIOS() === true", timeout=5000)
                 assert probed_loopback == [], f"iOS Safari must not probe loopback: {probed_loopback}"
                 assert ios_page.evaluate("() => window.__secdogieRuntime.localProbeSkippedIOS()") is True
                 ios_ctx.close()
