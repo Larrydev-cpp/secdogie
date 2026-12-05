@@ -29,7 +29,7 @@ new_sqlite_classes = ["UserEdgeHub"]
 PUBLIC_ORIGIN = "https://secdogie.com"
 ALLOWED_ORIGINS = "https://secdogie.com,https://www.secdogie.com,https://ai.am000.dpdns.org"
 SUPPORTED_LOCALES = "zh,en,ja"
-RELEASE_VERSION = "2.1.0"
+RELEASE_VERSION = "2.2.0"
 # Override PUBLIC_ORIGIN when locking OAuth callbacks to a single custom domain (e.g. https://ai.am000.dpdns.org).
 # Configure optional OAuth & session signing secrets via `wrangler secret put`:
 # - SESSION_SECRET

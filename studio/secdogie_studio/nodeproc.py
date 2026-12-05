@@ -152,6 +152,9 @@ class NodeProcess:
                 t.join(timeout=2.0)  # collect what it said before it went
             tail = "\n".join(self.log_tail(20))
             raise NodeError(f"the node exited with code {self._proc.returncode} before it was ready:\n{tail}")
+        tail = "\n".join(self.log_tail(20)).strip()
+        if tail:
+            raise NodeError(f"the node was not ready within {timeout:g} s:\n{tail}")
         raise NodeError(f"the node was not ready within {timeout:g} s")
 
     def stop(self, timeout: float = 10.0) -> int | None:

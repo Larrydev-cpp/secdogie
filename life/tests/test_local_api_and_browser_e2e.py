@@ -103,6 +103,28 @@ def test_local_api_pna_and_cors_preflight_allowlist(tmp_path):
         daemon.close()
 
 
+def test_local_api_bind_skips_blocking_getfqdn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def _forbid_getfqdn(*_args, **_kwargs) -> str:
+        raise AssertionError("socket.getfqdn must not run during loopback server_bind")
+
+    monkeypatch.setattr(socket, "getfqdn", _forbid_getfqdn)
+    daemon = LifeDaemon(
+        LifeConfig(
+            node_id="n-nodns",
+            state_dir=tmp_path,
+            enable_local_api=True,
+            local_api_port=0,
+        )
+    )
+    try:
+        assert daemon.local_api is not None
+        assert daemon.local_api.port > 0
+        assert daemon.local_api._server is not None
+        assert daemon.local_api._server.server_name == "127.0.0.1"
+    finally:
+        daemon.close()
+
+
 def test_local_api_health_dialogue_pair_anchors_and_websocket(tmp_path):
     daemon = LifeDaemon(
         LifeConfig(

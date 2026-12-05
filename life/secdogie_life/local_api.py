@@ -142,6 +142,15 @@ class _ReuseAddrThreadingHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False
 
+    def server_bind(self) -> None:
+        """Bind loopback socket directly without HTTPServer's blocking ``socket.getfqdn`` lookup."""
+        import socketserver
+
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
+
 
 class _WSClient:
     def __init__(self, conn: socket.socket) -> None:
