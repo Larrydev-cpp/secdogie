@@ -142,7 +142,7 @@ final class SecDogieLifeTests: XCTestCase {
         XCTAssertEqual(a3.digestHex(), "ed1dc71f4e0a78a1")
 
         // Fail-closed on basis payload tampering
-        let basisURL = try XCTUnwrap(Bundle.module.url(forResource: "canonical_basis_16k", withExtension: "bin"))
+        let basisURL = try XCTUnwrap(CanonicalBasis16K.bundledURL)
         var tampered = try Data(contentsOf: basisURL)
         tampered[128] ^= 0xFF
         XCTAssertThrowsError(try CanonicalBasis16K.parse(tampered))

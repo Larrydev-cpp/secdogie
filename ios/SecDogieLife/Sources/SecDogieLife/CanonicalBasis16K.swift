@@ -68,9 +68,14 @@ public struct CanonicalBasis16K: Sendable {
     public let conceptVectorsPacked: Data
     public let concepts: [CanonicalConcept]
 
+    /// URL of the frozen ``canonical_basis_16k.bin`` bundled inside ``SecDogieLife``.
+    public static var bundledURL: URL? {
+        Bundle.module.url(forResource: "canonical_basis_16k", withExtension: "bin")
+    }
+
     /// Load the frozen canonical basis bundled inside ``SecDogieLife``.
     public static func loadBundled(verifySHA256: Bool = true) throws -> CanonicalBasis16K {
-        guard let url = Bundle.module.url(forResource: "canonical_basis_16k", withExtension: "bin") else {
+        guard let url = bundledURL else {
             throw LoadError.resourceMissing
         }
         return try load(from: url, expectedSHA256: verifySHA256 ? bundledSHA256 : "")
