@@ -5,7 +5,7 @@
  * Home Screen web app boots and saves 30B anchors completely offline.
  * Strictly bypasses /api/* and loopback 127.0.0.1 / localhost requests (zero stale signaling).
  */
-const CACHE_NAME = "secdogie-coral-v2.2.0";
+const CACHE_NAME = "secdogie-coral-v2.2.0-r2";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -53,23 +53,33 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
 
-  // Network-first for HTML navigations so deploys appear promptly, falling back to cache offline
-  if (req.mode === "navigate" || req.destination === "document") {
+  // Network-first for HTML, JS, and CSS so new deploys render immediately on reload while working offline
+  const isCodeAsset =
+    req.mode === "navigate" ||
+    req.destination === "document" ||
+    req.destination === "script" ||
+    req.destination === "style" ||
+    /\.(?:html|js|mjs|css)$/i.test(url.pathname);
+
+  if (isCodeAsset) {
     event.respondWith(
       fetch(req)
         .then((resp) => {
           if (resp && resp.ok) {
             const copy = resp.clone();
-            caches.open(CACHE_NAME).then((c) => c.put("./index.html", copy)).catch(() => {});
+            const key = req.mode === "navigate" || req.destination === "document" ? "./index.html" : req;
+            caches.open(CACHE_NAME).then((c) => c.put(key, copy)).catch(() => {});
           }
           return resp;
         })
-        .catch(() => caches.match(req).then((hit) => hit || caches.match("./index.html"))),
+        .catch(() =>
+          caches.match(req).then((hit) => hit || (req.mode === "navigate" ? caches.match("./index.html") : undefined)),
+        ),
     );
     return;
   }
 
-  // Stale-while-revalidate for static scripts, styles, icons, and artwork
+  // Stale-while-revalidate for static artwork & icons
   event.respondWith(
     caches.match(req).then((cached) => {
       const net = fetch(req)

@@ -23,7 +23,7 @@ npx wrangler deploy
 > - When using **Cloudflare Dashboard → Workers Builds (Git Integration)**:
 >   1. Set **Root directory** to **`site`**.
 >   2. Set **Deploy command** to **`npx wrangler deploy`**.
->   3. Make sure your Cloudflare Worker service name matches `name` in `site/wrangler.toml` (`secdogie-edge`), or override via `npx wrangler deploy --name <your-worker-name>`.
+>   3. Make sure your Cloudflare Worker service name matches `name` in `site/wrangler.toml` (`secdogie`), or override via `npx wrangler deploy --name <your-worker-name>`.
 
 ---
 
