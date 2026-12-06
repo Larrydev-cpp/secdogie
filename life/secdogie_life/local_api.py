@@ -26,6 +26,7 @@ import time
 import urllib.parse
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -337,6 +338,105 @@ class LocalLifeBridge:
             "ws_url": self.ws_url,
         }
 
+    def _iter_shard_files(self) -> list[Path]:
+        seen: set[Path] = set()
+        found: list[Path] = []
+        pool = getattr(self.daemon, "memory_pool", None)
+        shards_obj = getattr(pool, "_shards", None) or getattr(pool, "shards", None) or []
+        if isinstance(shards_obj, dict):
+            shards_iter = shards_obj.values()
+        else:
+            shards_iter = shards_obj
+        for sh in shards_iter:
+            p = getattr(sh, "path", None)
+            if p is not None:
+                rp = Path(p).resolve()
+                if rp.is_file() and rp.suffix == ".sdmem" and rp not in seen:
+                    seen.add(rp)
+                    found.append(rp)
+        born_dir = getattr(self.daemon.cfg, "state_dir", None)
+        if born_dir is not None:
+            cand_dir = Path(born_dir) / "born"
+            if cand_dir.is_dir():
+                for fp in sorted(cand_dir.glob("*.sdmem")):
+                    rp = fp.resolve()
+                    if rp.is_file() and rp not in seen:
+                        seen.add(rp)
+                        found.append(rp)
+        return found
+
+    def _shard_sha256_cached(self, path: Path, size: int, mtime_ns: int) -> str:
+        cache = getattr(self, "_shard_hash_cache", None)
+        if cache is None:
+            cache = {}
+            self._shard_hash_cache = cache
+        key = (str(path), size, mtime_ns)
+        if key in cache:
+            return cache[key]
+        h = hashlib.sha256()
+        with path.open("rb") as fh:
+            while True:
+                chunk = fh.read(262144)
+                if not chunk:
+                    break
+                h.update(chunk)
+        digest = h.hexdigest()
+        cache[key] = digest
+        return digest
+
+    def list_local_shards(self, *, max_bytes: int = 64 * 1024 * 1024) -> dict[str, Any]:
+        """Return read-only SDMEM001 v2 shard manifest for OPFS browser sync."""
+        entries: list[dict[str, Any]] = []
+        for path in self._iter_shard_files():
+            try:
+                st = path.stat()
+                if st.st_size < 44 or st.st_size > max_bytes:
+                    continue
+                with path.open("rb") as fh:
+                    hdr = fh.read(44)
+                if len(hdr) < 44 or hdr[:8] != b"SDMEM001":
+                    continue
+                version, num_subkeys, key_dim, value_dim, n_recs = struct.unpack_from("<IIIII", hdr, 8)
+                shard_id = "".join(ch if (ch.isalnum() or ch in "._-") else "_" for ch in path.stem)[:96]
+                sha = self._shard_sha256_cached(path, st.st_size, st.st_mtime_ns)
+                entries.append(
+                    {
+                        "id": shard_id,
+                        "filename": path.name,
+                        "url": f"/api/local/shards/{urllib.parse.quote(shard_id, safe='')}",
+                        "format": "SDMEM001",
+                        "version": int(version),
+                        "num_subkeys": int(num_subkeys),
+                        "key_dim": int(key_dim),
+                        "value_dim": int(value_dim),
+                        "records": int(n_recs),
+                        "bytes": int(st.st_size),
+                        "sha256": sha,
+                    }
+                )
+            except OSError:
+                continue
+        return {
+            "ok": True,
+            "schema": "secdogie.genesis.manifest.v1",
+            "node_id": self.daemon.cfg.node_id,
+            "did": self.daemon.identity.did,
+            "shards": entries,
+        }
+
+    def resolve_local_shard(self, shard_id: str, *, max_bytes: int = 64 * 1024 * 1024) -> tuple[Path, str] | None:
+        """Strictly resolve an allowed shard ID to its canonical path + SHA-256 (zero path traversal)."""
+        clean = (shard_id or "").strip()
+        if not clean or "/" in clean or "\\" in clean or ".." in clean:
+            return None
+        for path in self._iter_shard_files():
+            cand_id = "".join(ch if (ch.isalnum() or ch in "._-") else "_" for ch in path.stem)[:96]
+            if cand_id == clean:
+                st = path.stat()
+                if 44 <= st.st_size <= max_bytes:
+                    return path, self._shard_sha256_cached(path, st.st_size, st.st_mtime_ns)
+        return None
+
     def broadcast(self, event: dict[str, Any]) -> None:
         """Push a JSON notification to all connected local WebSocket clients."""
         with self._ws_lock:
@@ -487,6 +587,39 @@ class LocalLifeBridge:
                         },
                         origin,
                     )
+                    return
+
+                if path == "/api/local/shards":
+                    self._send_json(200, bridge.list_local_shards(), origin)
+                    return
+
+                if path.startswith("/api/local/shards/"):
+                    raw_id = urllib.parse.unquote(path[len("/api/local/shards/") :])
+                    resolved = bridge.resolve_local_shard(raw_id)
+                    if resolved is None:
+                        self._send_json(404, {"ok": False, "error": "shard_not_found"}, origin)
+                        return
+                    shard_path, sha_hex = resolved
+                    try:
+                        size = shard_path.stat().st_size
+                        self.close_connection = True
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/octet-stream")
+                        self.send_header("Content-Length", str(size))
+                        self.send_header("X-Shard-SHA256", sha_hex)
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        self.send_header("Connection", "close")
+                        self._write_cors_headers(origin)
+                        self.end_headers()
+                        with shard_path.open("rb") as fh:
+                            while True:
+                                chunk = fh.read(262144)
+                                if not chunk:
+                                    break
+                                self.wfile.write(chunk)
+                    except OSError:
+                        self._send_json(500, {"ok": False, "error": "shard_read_error"}, origin)
                     return
 
                 self._send_json(404, {"ok": False, "error": "not_found"}, origin)

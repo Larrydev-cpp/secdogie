@@ -65,18 +65,6 @@ from .utterance_gate import (
     UtteranceGate,
 )
 
-_GREETING_TOKENS = frozenset(
-    {
-        "hi", "hey", "hello", "yo", "sup", "good morning", "good evening",
-        "你好", "您好", "嗨", "哈喽", "早", "早上好", "晚上好", "在吗",
-        "こんにちは", "おはよう", "こんばんは",
-    }
-)
-_THANKS_TOKENS = frozenset(
-    {"thanks", "thank you", "thx", "ty", "谢谢", "多谢", "感谢", "ありがとう", "ありがとうございます"}
-)
-_BYE_TOKENS = frozenset({"bye", "goodbye", "see you", "再见", "拜拜", "さようなら", "またね"})
-
 
 @dataclass
 class PendingGoal:
@@ -519,7 +507,6 @@ class LifeDaemon:
         if not cleaned:
             raise ValueError("dialogue text must be non-empty")
         loc = locale if locale in ("zh", "en", "ja") else "zh"
-        low = cleaned.lower().strip(" .,!?;:。，！？；：…~")
 
         with self._lock:
             t0 = time.perf_counter()
@@ -585,39 +572,7 @@ class LifeDaemon:
                     else (f" HippoRAG 多跳関連：{chain}。" if loc == "ja" else f" HippoRAG 多跳关联：{chain}。")
                 )
 
-            if low in _GREETING_TOKENS:
-                if loc == "en":
-                    reply = (
-                        f"Connected to local daemon {self.cfg.node_id}. "
-                        f"{len(self.dag)} verified 30B anchors and {g_stat.mounted_shards} mounted shard(s) ready."
-                    )
-                elif loc == "ja":
-                    reply = (
-                        f"ローカルデーモン {self.cfg.node_id} と直結中です。"
-                        f"検証済み 30B アンカー {len(self.dag)} 件・マウント済みシャード {g_stat.mounted_shards} 個が待機しています。"
-                    )
-                else:
-                    reply = (
-                        f"你好，已直连本机守护进程 {self.cfg.node_id}。"
-                        f"当前已挂载 {g_stat.mounted_shards} 个记忆分片、持有 {len(self.dag)} 条 CRC-16 校验 30B 锚点，随时可以开始。"
-                    )
-            elif low in _THANKS_TOKENS:
-                reply = (
-                    "You're welcome — running locally on loopback."
-                    if loc == "en"
-                    else ("どういたしまして。ローカルで常駐稼働を続けます。" if loc == "ja" else "不客气，本机守护进程会继续安静常驻。")
-                )
-            elif low in _BYE_TOKENS:
-                reply = (
-                    f"Standing by offline on {self.cfg.node_id}; closing this tab will not stop consolidation."
-                    if loc == "en"
-                    else (
-                        f"{self.cfg.node_id} はタブを閉じてもバックグラウンドで継続稼働します。"
-                        if loc == "ja"
-                        else f"好的，关闭网页后 {self.cfg.node_id} 仍会在后台继续演进与巩固 30B 锚点。"
-                    )
-                )
-            elif reason_res.verified and reason_res.answer:
+            if reason_res.verified and reason_res.answer:
                 if loc == "en":
                     reply = (
                         f"{reason_res.answer}{ppr_note} "

@@ -287,6 +287,63 @@ def test_cross_language_python_did_signature_verified_by_cloudflare_worker(tmp_p
         daemon.close()
 
 
+def test_local_api_read_only_shard_relay_and_traversal_guard(tmp_path):
+    core_src = SITE_DIR / "assets" / "genesis-core.sdmem"
+    assert core_src.is_file(), f"Missing {core_src}"
+    raw_expected = core_src.read_bytes()
+    sha_expected = hashlib.sha256(raw_expected).hexdigest()
+
+    born_dir = tmp_path / "born"
+    born_dir.mkdir(parents=True, exist_ok=True)
+    (born_dir / "genesis-core.sdmem").write_bytes(raw_expected)
+    # Place a decoy non-shard secret outside born/ to verify traversal fails closed
+    (tmp_path / "secret.txt").write_text("top-secret", encoding="utf-8")
+
+    daemon = LifeDaemon(
+        LifeConfig(
+            node_id="n-shards",
+            state_dir=tmp_path,
+            enable_local_api=True,
+            local_api_port=0,
+        )
+    )
+    try:
+        assert daemon.local_api is not None
+        port = daemon.local_api.port
+        origin = {"Origin": "https://secdogie.com"}
+        st, hdrs, body = _http_req(port, "GET", "/api/local/shards", headers=origin)
+        assert st == 200, (st, body)
+        assert hdrs.get("access-control-allow-origin") == "https://secdogie.com"
+        manifest = json.loads(body.decode("utf-8"))
+        assert manifest["ok"] is True
+        assert manifest["schema"] == "secdogie.genesis.manifest.v1"
+        by_id = {s["id"]: s for s in manifest["shards"]}
+        assert "genesis-core" in by_id
+        entry = by_id["genesis-core"]
+        assert entry["format"] == "SDMEM001"
+        assert entry["version"] == 2
+        assert entry["bytes"] == len(raw_expected)
+        assert entry["sha256"] == sha_expected
+        assert entry["records"] >= 1
+
+        st2, hdrs2, raw2 = _http_req(port, "GET", "/api/local/shards/genesis-core", headers=origin)
+        assert st2 == 200
+        assert raw2 == raw_expected
+        assert hdrs2.get("x-shard-sha256") == sha_expected
+
+        for bad_path in (
+            "/api/local/shards/..%2Fsecret.txt",
+            "/api/local/shards/../secret.txt",
+            "/api/local/shards/..%5Csecret.txt",
+            "/api/local/shards/does-not-exist",
+        ):
+            bad_st, _, bad_body = _http_req(port, "GET", bad_path, headers=origin)
+            assert bad_st in (400, 404), (bad_path, bad_st, bad_body)
+            assert b"top-secret" not in bad_body
+    finally:
+        daemon.close()
+
+
 def test_playwright_chromium_real_probe_live_local_to_standalone_and_ios_skip(tmp_path):
     pw = pytest.importorskip("playwright.sync_api")
     if shutil.which("node") is None:
@@ -335,6 +392,7 @@ const mime = {{
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.json': 'application/json; charset=utf-8',
+  '.sdmem': 'application/octet-stream',
 }};
 const srv = http.createServer(async (req, res) => {{
   const u = new URL(req.url, 'http://127.0.0.1:{web_port}');
@@ -448,13 +506,26 @@ srv.listen({web_port}, '127.0.0.1', () => console.log('READY'));
                 page.click("#btnCloseConnectSheet")
                 page.wait_for_selector("#standaloneBanner", state="hidden", timeout=3000)
 
-                # 4. Standalone Web Worker + IndexedDB persists turn & 30B anchor across full reload
+                # 4. Standalone Web Worker + OPFS SDMEM001 shard + AST verifier + reload persistence
+                page.wait_for_function(
+                    "() => (window.__secdogieRuntime?.getStatus()?.shardCount || 0) >= 1",
+                    timeout=10000,
+                )
+                page.fill("#chatInput", "2^100 + 7")
+                page.click('#chatForm button[type="submit"]')
+                page.wait_for_function(
+                    "() => (document.getElementById('dialogueStream')?.innerText || '').includes('1267650600228229401496703205383')",
+                    timeout=8000,
+                )
                 page.fill("#chatInput", "offline browser indexeddb persistence check")
                 page.click('#chatForm button[type="submit"]')
                 page.wait_for_function(
                     "() => (document.getElementById('dialogueStream')?.innerText || '').includes('Web Worker')",
                     timeout=8000,
                 )
+                stream_txt = page.locator("#dialogueStream").inner_text()
+                assert "已写入浏览器本地 16K 记忆引擎" not in stream_txt, stream_txt
+                assert "配置仅存本机的 API Key" not in stream_txt, stream_txt
                 page.wait_for_timeout(300)
                 page.reload(wait_until="domcontentloaded")
                 page.wait_for_function(
