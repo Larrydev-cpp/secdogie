@@ -1,4 +1,4 @@
-// Minimal editorial monochrome sun/moon toggle triggering the Ocean Wave transition.
+// Circular Liquid Glass sun/moon toggle triggering the Ocean Wave transition.
 import QtQuick
 import QtQuick.Controls
 import "."
@@ -6,10 +6,11 @@ import "."
 AbstractButton {
     id: sw
     property bool dark: Theme.dark
+    property bool glassChrome: true
     signal chosen(bool dark, real x, real y)
 
-    implicitWidth: 32
-    implicitHeight: 32
+    implicitWidth: glassChrome ? 40 : 32
+    implicitHeight: glassChrome ? 40 : 32
     hoverEnabled: true
     focusPolicy: Qt.TabFocus
     Accessible.role: Accessible.CheckBox
@@ -25,18 +26,31 @@ AbstractButton {
         chosen(!sw.dark, p.x, p.y)
     }
 
-    background: Rectangle {
-        radius: 16
-        color: sw.hovered ? Theme.wash : "transparent"
-        border.color: sw.visualFocus ? Theme.focus : "transparent"
-        border.width: sw.visualFocus ? 2 : 0
+    background: Item {
+        LiquidGlass {
+            visible: sw.glassChrome
+            anchors.fill: parent
+            variant: "pill"
+            radius: width * 0.5
+            shadowPad: 14
+            hovered: sw.hovered
+            focusedRim: sw.visualFocus
+        }
+        Rectangle {
+            visible: !sw.glassChrome
+            anchors.fill: parent
+            radius: width * 0.5
+            color: sw.hovered ? Theme.wash : "transparent"
+            border.color: sw.visualFocus ? Theme.focus : "transparent"
+            border.width: sw.visualFocus ? 2 : 0
+        }
     }
     contentItem: Item {
         Icon {
             anchors.centerIn: parent
             name: sw.dark ? "sun" : "moon"
             size: 16
-            stroke: 1.5
+            stroke: 1.65
             color: sw.hovered ? Theme.text : Theme.soft
         }
     }

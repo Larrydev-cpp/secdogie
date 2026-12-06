@@ -262,3 +262,28 @@ def test_v2_minimize_to_tray_notifies_and_exposes_life_genesis(tmp_path):
     assert presence.home_open is False
     assert notified == [True]
 
+
+def test_v23_ocean_portal_assets_and_liquid_glass_shaders():
+    for name in (
+        "portal-cave-dark.webp",
+        "portal-frame-dark.webp",
+        "portal-cave-light.webp",
+        "portal-frame-light.webp",
+    ):
+        data = (QML_ROOT / name).read_bytes()
+        assert data[:4] == b"RIFF" and data[8:12] == b"WEBP", f"{name} is not a valid WebP"
+
+    for qsb in ("liquid_glass.frag.qsb", "ocean_backdrop.frag.qsb"):
+        raw = (QML_ROOT / "shaders" / qsb).read_bytes()
+        assert len(raw) > 4096, f"{qsb} unexpectedly tiny"
+
+    qmldir = (QML_ROOT / "qmldir").read_text(encoding="utf-8")
+    assert "LiquidGlass 1.0 LiquidGlass.qml" in qmldir
+    assert "CoralMark 1.0 CoralMark.qml" in qmldir
+
+    pyproject = (STUDIO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    spec = (STUDIO_ROOT / "packaging" / "secdogie-studio.spec").read_text(encoding="utf-8")
+    assert "qml/*.webp" in pyproject and "qml/shaders/*.qsb" in pyproject
+    assert "qml/*.webp" in spec and "qml/shaders/*.qsb" in spec
+
+
