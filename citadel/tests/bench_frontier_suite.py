@@ -1102,6 +1102,119 @@ def test_ablation_suite_compounding_gains_across_three_domains():
     assert dream["by_domain"]["grid"]["solved"] > verif["by_domain"]["grid"]["solved"]
     # Verify formal domain benefited from both verifier + DreamCoder + multi-node search!
     assert mesh["by_domain"]["formal"]["solved"] == mesh["by_domain"]["formal"]["total"]
+    # Verify real uncheated pass@1 lifted above 0% and both previously failing grid tasks solved!
+    assert dream["pass_at_1"] > 0.0 and mesh["pass_at_1"] > 0.0
+    mesh_by_id = {t["task_id"]: t for t in mesh["tasks"]}
+    assert mesh_by_id["grid_2op_crop_tile"]["solved"] is True
+    assert mesh_by_id["grid_2op_wide_transpose_swap"]["solved"] is True
+
+
+def test_reason_query_never_empty_grounded_and_knowledge_gap_queue(tmp_path: Path):
+    """reason_query must NEVER return empty string; emits grounded_recall (>=0.35) or structured knowledge_gap."""
+    seen_gaps: list[dict[str, Any]] = []
+    empty_reasoner = UnifiedFrontierReasoner(node_id="gap-node", on_knowledge_gap=seen_gaps.append)
+    res_gap = empty_reasoner.reason_query("What is the capital of France?", locale="en")
+    assert res_gap.answer.strip() != ""
+    assert res_gap.solved is False
+    assert res_gap.verified is False
+    assert res_gap.outcome == "knowledge_gap"
+    assert res_gap.knowledge_gap is not None
+    assert res_gap.knowledge_gap["enqueued"] is True
+    assert "france" in res_gap.knowledge_gap["missing_concepts"]
+    assert len(seen_gaps) == 1
+    drained = empty_reasoner.drain_knowledge_gaps()
+    assert len(drained) == 1 and drained[0]["gap_id"] == res_gap.knowledge_gap["gap_id"]
+    assert empty_reasoner.drain_knowledge_gaps() == []
+
+    # Now mount a real SDMEM001 v2 shard containing France's capital -> grounded_recall with solved=True
+    shard_path = tmp_path / "facts.sdmem"
+    w = StreamingShardWriter(shard_path, num_subkeys=8, key_dim=64, value_dim=64)
+    w.write_text_record(
+        "geo:france_capital",
+        "What is the capital of France? Paris is the capital of France.",
+        "Paris is the capital of France.",
+        metadata={"summary": "The capital of France is Paris."},
+    )
+    w.finalize()
+    pool = MultiShardMemoryPool()
+    pool.mount_shard("facts", shard_path, domain="geography")
+    try:
+        r_ground = UnifiedFrontierReasoner(memory_pool=pool, node_id="ground-node")
+        ok = r_ground.reason_query("What is the capital of France?", locale="en")
+        assert ok.solved is True
+        assert ok.verified is False
+        assert ok.outcome == "grounded_recall"
+        assert "Paris" in ok.answer
+        assert "[SDMEM001:geo:france_capital" in ok.answer
+        assert ok.score >= 0.35
+        assert ok.knowledge_gap is None
+
+        # Unrelated query against the mounted shard must NOT emit sub-threshold noise
+        miss = r_ground.reason_query("zyxwvut quantum chromodynamics penguin", locale="en")
+        assert miss.solved is False
+        assert miss.outcome == "knowledge_gap"
+        assert "Paris" not in miss.answer
+        assert miss.answer.strip() != ""
+        assert len(r_ground.pending_knowledge_gaps) == 1
+    finally:
+        pool.close_all()
+
+    # Episode-VSA structural prior lifts an analogous grid task to pass@1 on repeat solve
+    r_vsa = UnifiedFrontierReasoner(node_id="vsa-prior-node")
+    t1 = _make_grid_task(
+        "vsa_train_swap",
+        "Transpose then swap min/max colors",
+        ("transpose", "swap_min_max_color"),
+        _BASE_GRIDS_A,
+        budget=40,
+        max_depth=2,
+    )
+    out1 = r_vsa.solve(t1, enable_verifier_loop=True, enable_dreamcoder=False, record_trace=True)
+    assert out1.solved is True
+    t2 = _make_grid_task(
+        "vsa_heldout_swap",
+        "Analogous transpose and color swap",
+        ("transpose", "swap_min_max_color"),
+        _BASE_GRIDS_A,
+        budget=40,
+        max_depth=2,
+    )
+    out2 = r_vsa.solve(t2, enable_verifier_loop=True, enable_dreamcoder=False, record_trace=False)
+    assert out2.solved is True and out2.pass_at_1 is True
+
+
+def test_discovery_verify_payload_fails_closed_on_empty_allowlist():
+    """Explicit fail-closed check when allowed_dids is None or empty set."""
+    from secdogie_citadel.cortex.discovery_engine import DiscoveryArchive, _verify_envelope
+    from secdogie_identity import Identity, sign_payload
+
+    ident = Identity.generate()
+    body = {"conjecture_id": "c1", "verified": True}
+    env = sign_payload(ident, body)
+    assert _verify_envelope(env, body, allowed_dids=None)[0] is False
+    assert _verify_envelope(env, body, allowed_dids=set())[0] is False
+    assert _verify_envelope(env, body, allowed_dids={ident.did}) == (True, ident.did)
+
+    archive = DiscoveryArchive()
+    bundle = {
+        "records": [
+            {
+                "discovery_id": "d1",
+                "conjecture_id": "c1",
+                "domain": "number_theory",
+                "title": "t",
+                "expression": "1 == 1",
+                "ast_signature": "sig1",
+                "verified": True,
+                "verdict_signatures": {"verifier": env},
+            }
+        ],
+        "negatives": [],
+    }
+    res_none = archive.merge_verified_bundle(bundle, require_did_signatures=True, allowed_dids=None)
+    assert res_none["added_records"] == 0 and res_none["rejected_records"] == 1
+    res_empty = archive.merge_verified_bundle(bundle, require_did_signatures=True, allowed_dids=set())
+    assert res_empty["added_records"] == 0 and res_empty["rejected_records"] == 1
 
 
 def test_life_daemon_and_node_default_reasoning_and_mesh_sync(tmp_path: Path):

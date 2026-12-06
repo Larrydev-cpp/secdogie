@@ -604,6 +604,38 @@ GRID_NONZERO_COUNT_PRESERVING: frozenset[str] = frozenset(
         "recolor_plus1",
     }
 )
+GRID_COLOR_HIST_PRESERVING: frozenset[str] = frozenset(
+    {
+        "rot90",
+        "rot180",
+        "rot270",
+        "flip_h",
+        "flip_v",
+        "transpose",
+        "gravity_down",
+        "gravity_up",
+        "gravity_left",
+        "gravity_right",
+        "crop_nonzero",
+    }
+)
+GRID_NONZERO_MULTISET_PRESERVING: frozenset[str] = GRID_COLOR_HIST_PRESERVING | frozenset(
+    {"swap_min_max_color"}
+)
+GRID_DIM_SWAP_OPS: frozenset[str] = frozenset({"rot90", "rot270", "transpose"})
+GRID_BBOX_DIM_PRESERVING: frozenset[str] = frozenset(
+    {
+        "rot180",
+        "flip_h",
+        "flip_v",
+        "outline_nonzero",
+        "fill_enclosed",
+        "swap_min_max_color",
+        "recolor_plus1",
+        "crop_nonzero",
+    }
+)
+GRID_SHAPE_CHANGING_OPS: frozenset[str] = frozenset(GRID_PRIMITIVES.keys()) - GRID_STRICT_SHAPE_PRESERVING
 GRID_IDEMPOTENT_OPS: frozenset[str] = frozenset(
     {
         "gravity_down",
@@ -1720,17 +1752,257 @@ def verify_formal_invariant(
 # ---------------------------------------------------------------------------
 
 
+def _color_hist(g: Grid) -> dict[int, int]:
+    counts: dict[int, int] = {}
+    for row in g:
+        for v in row:
+            if v != 0:
+                counts[v] = counts.get(v, 0) + 1
+    return counts
+
+
+def _is_tiled_2x2(g: Grid) -> bool:
+    h, w = grid_shape(g)
+    if h < 2 or w < 2 or (h % 2) != 0 or (w % 2) != 0:
+        return False
+    hh, hw = h // 2, w // 2
+    for r in range(hh):
+        top = g[r]
+        bot = g[r + hh]
+        if top[:hw] != top[hw:] or top[:hw] != bot[:hw] or top[:hw] != bot[hw:]:
+            return False
+    return True
+
+
+def _is_block_2x2(g: Grid) -> bool:
+    h, w = grid_shape(g)
+    if h < 2 or w < 2 or (h % 2) != 0 or (w % 2) != 0:
+        return False
+    for r in range(0, h, 2):
+        r0, r1 = g[r], g[r + 1]
+        for c in range(0, w, 2):
+            v = r0[c]
+            if r0[c + 1] != v or r1[c] != v or r1[c + 1] != v:
+                return False
+    return True
+
+
+def _is_h_palindrome(g: Grid) -> bool:
+    return all(row == row[::-1] for row in g)
+
+
+def _is_v_palindrome(g: Grid) -> bool:
+    return g == g[::-1]
+
+
+def _has_tight_bbox(g: Grid) -> bool:
+    h, w = grid_shape(g)
+    _r0, _c0, bh, bw = _nonzero_bbox(g)
+    return bh == h and bw == w
+
+
+def _has_solid_border(g: Grid) -> bool:
+    h, w = grid_shape(g)
+    if h < 2 or w < 2:
+        return False
+    fc = g[0][0]
+    if fc == 0:
+        return False
+    if any(v != fc for v in g[0]) or any(v != fc for v in g[h - 1]):
+        return False
+    return all(g[r][0] == fc and g[r][w - 1] == fc for r in range(h))
+
+
+def _enclosed_zero_count(g: Grid) -> int:
+    h, w = grid_shape(g)
+    visited = [[False] * w for _ in range(h)]
+    q: deque[tuple[int, int]] = deque()
+    for r in range(h):
+        for c in (0, w - 1):
+            if g[r][c] == 0 and not visited[r][c]:
+                visited[r][c] = True
+                q.append((r, c))
+    for c in range(w):
+        for r in (0, h - 1):
+            if g[r][c] == 0 and not visited[r][c]:
+                visited[r][c] = True
+                q.append((r, c))
+    while q:
+        cr, cc = q.popleft()
+        for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            nr, nc = cr + dr, cc + dc
+            if 0 <= nr < h and 0 <= nc < w and not visited[nr][nc] and g[nr][nc] == 0:
+                visited[nr][nc] = True
+                q.append((nr, nc))
+    return sum(1 for r in range(h) for c in range(w) if g[r][c] == 0 and not visited[r][c])
+
+
+def _nonzero_cc_count(g: Grid) -> int:
+    h, w = grid_shape(g)
+    seen = [[False] * w for _ in range(h)]
+    comps = 0
+    for r in range(h):
+        for c in range(w):
+            if g[r][c] == 0 or seen[r][c]:
+                continue
+            comps += 1
+            seen[r][c] = True
+            q: deque[tuple[int, int]] = deque([(r, c)])
+            while q:
+                cr, cc = q.popleft()
+                for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    nr, nc = cr + dr, cc + dc
+                    if 0 <= nr < h and 0 <= nc < w and not seen[nr][nc] and g[nr][nc] != 0:
+                        seen[nr][nc] = True
+                        q.append((nr, nc))
+    return comps
+
+
+def _interior_nonzero_count(g: Grid) -> int:
+    h, w = grid_shape(g)
+    cnt = 0
+    for r in range(1, h - 1):
+        for c in range(1, w - 1):
+            if (
+                g[r][c] != 0
+                and g[r - 1][c] != 0
+                and g[r + 1][c] != 0
+                and g[r][c - 1] != 0
+                and g[r][c + 1] != 0
+            ):
+                cnt += 1
+    return cnt
+
+
+def _packed_walls(g: Grid) -> tuple[bool, bool, bool, bool]:
+    """Return ``(down, up, left, right)`` indicating whether all nonzero cells are flush to that wall."""
+    h, w = grid_shape(g)
+    down = all(
+        all(g[r][c] != 0 for r in range(h - sum(1 for k in range(h) if g[k][c] != 0), h))
+        for c in range(w)
+    )
+    up = all(
+        all(g[r][c] != 0 for r in range(sum(1 for k in range(h) if g[k][c] != 0)))
+        for c in range(w)
+    )
+    left = all(
+        all(g[r][c] != 0 for c in range(sum(1 for k in range(w) if g[r][k] != 0)))
+        for r in range(h)
+    )
+    right = all(
+        all(g[r][c] != 0 for c in range(w - sum(1 for k in range(w) if g[r][k] != 0), w))
+        for r in range(h)
+    )
+    return (down, up, left, right)
+
+
+def _abstract_shape_propagate(
+    h_in: int,
+    w_in: int,
+    bh_in: int,
+    bw_in: int,
+    expanded_ops: Sequence[str],
+) -> tuple[int, int, int, int, int, int]:
+    """Sound abstract interpretation of grid dimensions ``(h_lo, h_hi, w_lo, w_hi, h_div, w_div)``."""
+    h_lo = h_hi = h_in
+    w_lo = w_hi = w_in
+    h_div = w_div = 1
+    exact_bh: int | None = bh_in if bh_in > 0 else h_in
+    exact_bw: int | None = bw_in if bw_in > 0 else w_in
+
+    for op in expanded_ops:
+        if op in GRID_STRICT_SHAPE_PRESERVING:
+            if op not in GRID_BBOX_DIM_PRESERVING:
+                exact_bh = None
+                exact_bw = None
+        elif op in GRID_DIM_SWAP_OPS:
+            h_lo, h_hi, w_lo, w_hi = w_lo, w_hi, h_lo, h_hi
+            h_div, w_div = w_div, h_div
+            if exact_bh is not None and exact_bw is not None:
+                exact_bh, exact_bw = exact_bw, exact_bh
+        elif op == "mirror_h_concat":
+            w_lo *= 2
+            w_hi *= 2
+            w_div = min(16, w_div * 2)
+            exact_bh = None
+            exact_bw = None
+        elif op == "mirror_v_concat":
+            h_lo *= 2
+            h_hi *= 2
+            h_div = min(16, h_div * 2)
+            exact_bh = None
+            exact_bw = None
+        elif op in ("tile_2x2", "upsample_2x"):
+            h_lo *= 2
+            h_hi *= 2
+            w_lo *= 2
+            w_hi *= 2
+            h_div = min(16, h_div * 2)
+            w_div = min(16, w_div * 2)
+            exact_bh = None
+            exact_bw = None
+        elif op == "downsample_2x":
+            if h_hi >= 2 and w_hi >= 2:
+                if h_lo >= 2 and w_lo >= 2:
+                    h_lo = (h_lo + 1) // 2
+                    h_hi = (h_hi + 1) // 2
+                    w_lo = (w_lo + 1) // 2
+                    w_hi = (w_hi + 1) // 2
+                else:
+                    h_lo = min(h_lo, (max(2, h_lo) + 1) // 2)
+                    w_lo = min(w_lo, (max(2, w_lo) + 1) // 2)
+                h_div = 1
+                w_div = 1
+            exact_bh = None
+            exact_bw = None
+        elif op == "crop_nonzero":
+            if exact_bh is not None and exact_bw is not None:
+                h_lo = h_hi = exact_bh
+                w_lo = w_hi = exact_bw
+                h_div = 1
+                w_div = 1
+            else:
+                h_lo = 1
+                w_lo = 1
+                h_div = 1
+                w_div = 1
+        else:
+            # Unknown custom op: stay sound by widening conservatively
+            return (1, 1024, 1, 1024, 1, 1)
+    return (h_lo, h_hi, w_lo, w_hi, h_div, w_div)
+
+
 @dataclass
 class GridConstraintProfile:
-    """Exact domain invariants extracted from training grid examples for lossless pruning."""
+    """Exact domain invariants extracted from training grid examples for lossless pruning & prior ranking."""
 
     shape_always_same: bool = False
     shape_changes: bool = False
     area_changes: bool = False
     colorset_changes: bool = False
     nonzero_count_changes: bool = False
+    color_hist_changes: bool = False
+    multiset_changes: bool = False
     target_h_ratio: float | None = None
     target_w_ratio: float | None = None
+    # Per-example exact dimensions: (h_in, w_in, bh_in, bw_in, h_out, w_out)
+    example_dims: tuple[tuple[int, int, int, int, int, int], ...] = ()
+    # General output-grid geometric invariants (soft prior features — never unsoundly pruned)
+    out_tiled_2x2: bool = False
+    out_block_2x2: bool = False
+    out_h_palindrome: bool = False
+    out_v_palindrome: bool = False
+    out_tight_bbox: bool = False
+    out_palette_plus1: bool = False
+    out_color_swapped: bool = False
+    out_enclosed_filled: bool = False
+    out_cc_reduced: bool = False
+    out_hollow_only: bool = False
+    out_border_framed: bool = False
+    out_binary_only: bool = False
+    out_dim_swap_only: bool = False
+    out_packed_walls: tuple[bool, bool, bool, bool] = (False, False, False, False)
+    in_packed_any: bool = False
 
     @classmethod
     def from_examples(
@@ -1745,19 +2017,108 @@ class GridConstraintProfile:
             (grid_shape(a)[0] * grid_shape(a)[1]) != (grid_shape(b)[0] * grid_shape(b)[1])
             for a, b in norm
         )
-        any_color_chg = any(_nonzero_colors(a) != _nonzero_colors(b) for a, b in norm)
-        any_nz_chg = any(_nonzero_count(a) != _nonzero_count(b) for a, b in norm)
+        hists = [(_color_hist(a), _color_hist(b)) for a, b in norm]
+        any_color_chg = any(set(ha.keys()) != set(hb.keys()) for ha, hb in hists)
+        any_nz_chg = any(sum(ha.values()) != sum(hb.values()) for ha, hb in hists)
+        any_hist_chg = any(ha != hb for ha, hb in hists)
+        any_mset_chg = any(sorted(ha.values()) != sorted(hb.values()) for ha, hb in hists)
         h_ratios = {round(grid_shape(b)[0] / float(grid_shape(a)[0]), 3) for a, b in norm}
         w_ratios = {round(grid_shape(b)[1] / float(grid_shape(a)[1]), 3) for a, b in norm}
+
+        ex_dims: list[tuple[int, int, int, int, int, int]] = []
+        for a, b in norm:
+            hi, wi = grid_shape(a)
+            ho, wo = grid_shape(b)
+            _r0, _c0, bh, bw = _nonzero_bbox(a)
+            ex_dims.append((hi, wi, bh, bw, ho, wo))
+
+        out_tiled = all(_is_tiled_2x2(b) for _, b in norm) and any(not _is_tiled_2x2(a) for a, _ in norm)
+        out_block = all(_is_block_2x2(b) for _, b in norm) and any(not _is_block_2x2(a) for a, _ in norm)
+        out_h_pal = all(_is_h_palindrome(b) for _, b in norm) and any(not _is_h_palindrome(a) for a, _ in norm)
+        out_v_pal = all(_is_v_palindrome(b) for _, b in norm) and any(not _is_v_palindrome(a) for a, _ in norm)
+        out_tight = all(_has_tight_bbox(b) for _, b in norm) and any(not _has_tight_bbox(a) for a, _ in norm)
+        out_pal_p1 = any_color_chg and all(
+            bool(ha) and set(hb.keys()) == {((c % 9) + 1) for c in ha.keys()}
+            for ha, hb in hists
+        )
+        # Subset version for pipelines that drop a minor CC or fill enclosed before/after recolor_plus1
+        if not out_pal_p1 and any_color_chg:
+            out_pal_p1 = all(
+                bool(ha) and bool(hb) and set(hb.keys()).issubset({((c % 9) + 1) for c in ha.keys()})
+                and set(hb.keys()) != set(ha.keys())
+                for ha, hb in hists
+            )
+        out_col_swap = (
+            not any_color_chg
+            and not any_nz_chg
+            and any_hist_chg
+            and not any_mset_chg
+        )
+        in_enc = [_enclosed_zero_count(a) for a, _ in norm]
+        out_enc = [_enclosed_zero_count(b) for _, b in norm]
+        out_enc_filled = any(ie > 0 for ie in in_enc) and all(oe == 0 for oe in out_enc)
+        in_cc = [_nonzero_cc_count(a) for a, _ in norm]
+        out_cc = [_nonzero_cc_count(b) for _, b in norm]
+        out_cc_red = any(ic > 1 for ic in in_cc) and all(oc <= 2 for oc in out_cc) and any(oc < ic for ic, oc in zip(in_cc, out_cc, strict=True))
+        out_hollow = any(_interior_nonzero_count(a) > 0 for a, _ in norm) and all(_interior_nonzero_count(b) == 0 for _, b in norm)
+        out_border = all(_has_solid_border(b) for _, b in norm) and any(not _has_solid_border(a) for a, _ in norm)
+        out_binary = all(set(hb.keys()).issubset({1}) for _, hb in hists)
+        out_dim_swap = any_shape_chg and not any_area_chg and all(
+            grid_shape(b) == (grid_shape(a)[1], grid_shape(a)[0]) for a, b in norm
+        )
+        out_pw_list = [_packed_walls(b) for _, b in norm]
+        out_pw = tuple(all(pw[k] for pw in out_pw_list) for k in range(4))
+        in_pw_any = all(any(_packed_walls(a)) for a, _ in norm)
+
         return cls(
             shape_always_same=same_shape,
             shape_changes=any_shape_chg,
             area_changes=any_area_chg,
             colorset_changes=any_color_chg,
             nonzero_count_changes=any_nz_chg,
+            color_hist_changes=any_hist_chg,
+            multiset_changes=any_mset_chg,
             target_h_ratio=next(iter(h_ratios)) if len(h_ratios) == 1 else None,
             target_w_ratio=next(iter(w_ratios)) if len(w_ratios) == 1 else None,
+            example_dims=tuple(ex_dims),
+            out_tiled_2x2=out_tiled,
+            out_block_2x2=out_block,
+            out_h_palindrome=out_h_pal,
+            out_v_palindrome=out_v_pal,
+            out_tight_bbox=out_tight,
+            out_palette_plus1=out_pal_p1,
+            out_color_swapped=out_col_swap,
+            out_enclosed_filled=out_enc_filled,
+            out_cc_reduced=out_cc_red,
+            out_hollow_only=out_hollow,
+            out_border_framed=out_border,
+            out_binary_only=out_binary,
+            out_dim_swap_only=out_dim_swap,
+            out_packed_walls=(out_pw[0], out_pw[1], out_pw[2], out_pw[3]),
+            in_packed_any=in_pw_any,
         )
+
+    def signature(self) -> str:
+        """Compact canonical structural signature for Episode-VSA / episodic prior matching."""
+        parts = [
+            f"sh:{'eq' if self.shape_always_same else ('swap' if self.out_dim_swap_only else 'chg')}",
+            f"ar:{int(self.area_changes)}",
+            f"cs:{int(self.colorset_changes)}",
+            f"nz:{int(self.nonzero_count_changes)}",
+            f"ch:{int(self.color_hist_changes)}",
+            f"t2:{int(self.out_tiled_2x2)}",
+            f"b2:{int(self.out_block_2x2)}",
+            f"hp:{int(self.out_h_palindrome)}",
+            f"vp:{int(self.out_v_palindrome)}",
+            f"tb:{int(self.out_tight_bbox)}",
+            f"p1:{int(self.out_palette_plus1)}",
+            f"sw:{int(self.out_color_swapped)}",
+            f"ef:{int(self.out_enclosed_filled)}",
+            f"cc:{int(self.out_cc_reduced)}",
+            f"hl:{int(self.out_hollow_only)}",
+            f"bf:{int(self.out_border_framed)}",
+        ]
+        return "|".join(parts)
 
     def can_prune_expanded_ops(self, expanded_ops: Sequence[str]) -> str | None:
         """Return a pruning reason if ``expanded_ops`` provably cannot satisfy the examples."""
@@ -1778,7 +2139,154 @@ class GridConstraintProfile:
             return "colorset_preserved_when_colors_must_change"
         if self.nonzero_count_changes and all(op in GRID_NONZERO_COUNT_PRESERVING for op in expanded_ops):
             return "nonzero_count_preserved_when_count_must_change"
+        if self.color_hist_changes and all(op in GRID_COLOR_HIST_PRESERVING for op in expanded_ops):
+            return "color_hist_preserved_when_hist_must_change"
+        if self.multiset_changes and all(op in GRID_NONZERO_MULTISET_PRESERVING for op in expanded_ops):
+            return "multiset_preserved_when_multiset_must_change"
+        # Sound abstract shape interval + divisor reachability check per example
+        for hi, wi, bh, bw, ho, wo in self.example_dims:
+            h_lo, h_hi, w_lo, w_hi, h_div, w_div = _abstract_shape_propagate(hi, wi, bh, bw, expanded_ops)
+            if not (h_lo <= ho <= h_hi and w_lo <= wo <= w_hi):
+                return "abstract_shape_unreachable"
+            if (ho % h_div) != 0 or (wo % w_div) != 0:
+                return "abstract_shape_parity_mismatch"
         return None
+
+    def structural_prior_score(self, expanded_ops: Sequence[str]) -> float:
+        """Compute domain-general alignment score between example invariants and operator semantics."""
+        if not expanded_ops:
+            return -2.0
+        op_set = set(expanded_ops)
+        score = 0.0
+
+        # 1) Exact vs interval abstract shape alignment
+        if self.example_dims:
+            exact_hits = 0
+            reachable = 0
+            for hi, wi, bh, bw, ho, wo in self.example_dims:
+                h_lo, h_hi, w_lo, w_hi, h_div, w_div = _abstract_shape_propagate(hi, wi, bh, bw, expanded_ops)
+                if h_lo <= ho <= h_hi and w_lo <= wo <= w_hi and (ho % h_div) == 0 and (wo % w_div) == 0:
+                    reachable += 1
+                    if h_lo == h_hi == ho and w_lo == w_hi == wo:
+                        exact_hits += 1
+            if reachable == len(self.example_dims):
+                score += 1.05 if exact_hits == len(self.example_dims) else 0.30
+            else:
+                score -= 2.5
+
+        # 2) Shape-change vs shape-preserving alignment
+        n_shape_chg = sum(1 for op in expanded_ops if op in GRID_SHAPE_CHANGING_OPS)
+        if self.shape_changes:
+            if n_shape_chg >= 1:
+                score += 0.35
+            else:
+                score -= 1.2
+        elif self.shape_always_same and n_shape_chg > 0:
+            score -= 0.45 * n_shape_chg
+
+        if self.out_dim_swap_only:
+            swaps = sum(1 for op in expanded_ops if op in GRID_DIM_SWAP_OPS)
+            if swaps % 2 == 1:
+                score += 0.55
+
+        # 3) Output symmetry & scaling signatures
+        if self.out_tiled_2x2:
+            if "tile_2x2" in op_set:
+                score += 1.55
+            if "upsample_2x" in op_set and not self.out_block_2x2:
+                score -= 0.55
+        elif "tile_2x2" in op_set and not self.out_block_2x2:
+            score -= 0.45
+
+        if self.out_block_2x2:
+            if "upsample_2x" in op_set:
+                score += 1.55
+            if "tile_2x2" in op_set and not self.out_tiled_2x2:
+                score -= 0.55
+        elif "upsample_2x" in op_set and not self.out_tiled_2x2:
+            score -= 0.45
+
+        if self.out_h_palindrome:
+            if "mirror_h_concat" in op_set or "overlay_flip_h" in op_set:
+                score += 1.05
+        elif "mirror_h_concat" in op_set:
+            # Mirror concat yields horizontal palindrome unless rotated 90/270 or transposed
+            if not (op_set & GRID_DIM_SWAP_OPS):
+                score -= 0.50
+
+        if self.out_v_palindrome:
+            if "mirror_v_concat" in op_set or "overlay_flip_v" in op_set:
+                score += 1.05
+        elif "mirror_v_concat" in op_set:
+            if not (op_set & GRID_DIM_SWAP_OPS):
+                score -= 0.50
+
+        if self.out_tight_bbox:
+            if "crop_nonzero" in op_set:
+                score += 0.95
+            if expanded_ops[0] == "crop_nonzero" and self.target_h_ratio is None:
+                score += 0.20
+
+        # 4) Palette, histogram, topology & packing signatures
+        if self.out_palette_plus1:
+            if "recolor_plus1" in op_set:
+                score += 1.35
+        elif "recolor_plus1" in op_set and not self.colorset_changes:
+            score -= 0.65
+
+        if self.out_color_swapped:
+            if "swap_min_max_color" in op_set:
+                score += 1.40
+        elif "swap_min_max_color" in op_set and not self.color_hist_changes:
+            score -= 0.45
+
+        if self.out_enclosed_filled:
+            if "fill_enclosed" in op_set:
+                score += 1.05
+        elif "fill_enclosed" in op_set and not self.nonzero_count_changes:
+            score -= 0.35
+
+        if self.out_cc_reduced:
+            if "keep_largest_cc" in op_set:
+                score += 0.95
+
+        if self.out_hollow_only:
+            if "outline_nonzero" in op_set:
+                score += 1.25
+        elif "outline_nonzero" in op_set and not self.nonzero_count_changes and not self.out_hollow_only:
+            score -= 0.25
+
+        if self.out_border_framed:
+            if "border_frame" in op_set:
+                score += 1.10
+        elif "border_frame" in op_set:
+            score -= 0.60
+
+        if "invert_binary" in op_set and not self.out_binary_only:
+            score -= 0.85
+
+        if any(self.out_packed_walls) and not self.in_packed_any:
+            if op_set & {"gravity_down", "gravity_up", "gravity_left", "gravity_right"}:
+                score += 0.85
+                # If gravity runs before rot90, down->left, up->right, left->up, right->down
+                if len(expanded_ops) == 2 and expanded_ops[1] == "rot90":
+                    g_map = {"gravity_down": 2, "gravity_up": 3, "gravity_left": 1, "gravity_right": 0}
+                    if expanded_ops[0] in g_map and self.out_packed_walls[g_map[expanded_ops[0]]]:
+                        score += 0.55
+                elif len(expanded_ops) == 2 and expanded_ops[1] == "rot270":
+                    g_map = {"gravity_down": 3, "gravity_up": 2, "gravity_left": 0, "gravity_right": 1}
+                    if expanded_ops[0] in g_map and self.out_packed_walls[g_map[expanded_ops[0]]]:
+                        score += 0.55
+
+        # Prefer ops whose action explains nonzero_count_changes / colorset_changes
+        if self.target_h_ratio == 1.0 and self.target_w_ratio == 2.0 and "mirror_h_concat" in op_set:
+            score += 0.55
+        if self.target_h_ratio == 2.0 and self.target_w_ratio == 1.0 and "mirror_v_concat" in op_set:
+            score += 0.55
+        if self.target_h_ratio == 2.0 and self.target_w_ratio == 2.0 and (op_set & {"tile_2x2", "upsample_2x"}):
+            score += 0.35
+
+        return round(score, 5)
 
 
 class SymbolicVerifierLoop:
@@ -1911,11 +2419,10 @@ class SymbolicVerifierLoop:
                 "passed": bool(res.passed),
                 "score": round(float(res.score), 6),
             }
-            signed_obj = sign_payload(ident, body)
-            trust = Allowlist({ident.did}) if Allowlist is not None else None
-            if trust is None:
+            if Allowlist is None or not getattr(ident, "did", ""):
                 return None
-            ok_sig, signer_did = verify_payload(signed_obj, allowlist=trust)
+            signed_obj = sign_payload(ident, body)
+            ok_sig, signer_did = verify_payload(signed_obj, allowlist=Allowlist({ident.did}))
             sig = str(signed_obj.get("sig", "")) if isinstance(signed_obj, dict) else str(signed_obj)
             return SignedBranchVerdict(
                 node_id=nid,
@@ -2039,11 +2546,16 @@ class SymbolicVerifierLoop:
 __all__ = [
     "FORBIDDEN_CALL_NAMES",
     "GRID_AREA_PRESERVING",
+    "GRID_BBOX_DIM_PRESERVING",
     "GRID_CANCEL_PAIRS",
+    "GRID_COLOR_HIST_PRESERVING",
+    "GRID_DIM_SWAP_OPS",
     "GRID_IDEMPOTENT_OPS",
     "GRID_NONZERO_COLORSET_PRESERVING",
     "GRID_NONZERO_COUNT_PRESERVING",
+    "GRID_NONZERO_MULTISET_PRESERVING",
     "GRID_PRIMITIVES",
+    "GRID_SHAPE_CHANGING_OPS",
     "GRID_STRICT_SHAPE_PRESERVING",
     "RESIDUAL_VEC_DIM",
     "SAFE_FORMAL_FUNCS",

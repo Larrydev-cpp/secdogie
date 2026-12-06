@@ -598,9 +598,9 @@ class Node:
             return None
         if res.verified and res.answer:
             return res.answer, "frontier-verified"
-        if res.memory_hits:
+        if res.solved and res.memory_hits:
             top = res.memory_hits[0]
-            if float(top.get("similarity", 0.0)) >= 0.42:
+            if float(top.get("similarity", 0.0)) >= 0.35:
                 snippet = str(res.answer or top.get("summary") or "").strip()
                 concept = str(top.get("concept_id") or "").strip()
                 if snippet:
