@@ -74,6 +74,7 @@ from secdogie_citadel import socratic
 from secdogie_citadel.consolidate import confirm_and_promote, retract_memory
 from secdogie_citadel.cortex.core import Cortex
 from secdogie_citadel.cortex.curriculum import Lesson, defaults
+from secdogie_citadel.cortex.frontier_reasoner import UnifiedFrontierReasoner
 from secdogie_citadel.cortex.sememe_vsa import (
     ROLE_ACT,
     ROLE_OBJ,
@@ -237,6 +238,7 @@ class Node:
         self._pending_oov_display: str = ""
         self._pending_oov_lang: str = "zh"
         self.life_daemon: Any = None
+        self._local_reasoner: UnifiedFrontierReasoner | None = None
         self.channel = UDPChannel(*cfg.listen)
         try:
             self.transport = DirectUDPTransport(cfg.identity, self.channel, allowlist=self.apps,
@@ -564,6 +566,47 @@ class Node:
         label = f"SDMEM:{concept}" if concept else "SDMEM"
         return snippet[:320], label
 
+    def _get_frontier_reasoner(self) -> UnifiedFrontierReasoner:
+        """Return the attached ``LifeDaemon`` reasoner or a lazily initialized local instance."""
+        with self._lock:
+            daemon = self.life_daemon
+            daemon_reasoner = getattr(daemon, "reasoner", None) if daemon is not None else None
+            if isinstance(daemon_reasoner, UnifiedFrontierReasoner):
+                return daemon_reasoner
+            pool = getattr(daemon, "memory_pool", None) if daemon is not None else None
+            if pool is None and daemon is not None:
+                genesis = getattr(daemon, "genesis", None)
+                pool = getattr(genesis, "pool", None) if genesis is not None else None
+            if self._local_reasoner is None:
+                self._local_reasoner = UnifiedFrontierReasoner(
+                    memory_pool=pool,
+                    node_id=self.identity.did[:24],
+                )
+            elif pool is not None:
+                self._local_reasoner.memory_pool = pool
+            return self._local_reasoner
+
+    def _reason_locally(self, query: str, *, lang: str) -> tuple[str, str] | None:
+        """Run ``UnifiedFrontierReasoner`` for deterministic symbolic verification & SDMEM+PPR recall."""
+        try:
+            reasoner = self._get_frontier_reasoner()
+            res = reasoner.reason_query(
+                query,
+                locale="en" if lang == "en" else "zh",
+            )
+        except Exception:  # noqa: BLE001
+            return None
+        if res.verified and res.answer:
+            return res.answer, "frontier-verified"
+        if res.memory_hits:
+            top = res.memory_hits[0]
+            if float(top.get("similarity", 0.0)) >= 0.42:
+                snippet = str(res.answer or top.get("summary") or "").strip()
+                concept = str(top.get("concept_id") or "").strip()
+                if snippet:
+                    return snippet[:320], (f"SDMEM:{concept}" if concept else "SDMEM")
+        return None
+
     def _agent_executor_ready(self) -> tuple[bool, str]:
         """Non-destructively verify whether the configured goal runner can actually execute."""
         if self.supervisor.run_task is not agent_run_task:
@@ -590,6 +633,7 @@ class Node:
         a misleading ``begin`` immediately followed by ``exit 1``."""
         anchor_note = ""
         recalled_text = ""
+        daemon_verified_answer = ""
         with self._lock:
             daemon = self.life_daemon
         if daemon is not None and hasattr(daemon, "respond_dialogue"):
@@ -606,61 +650,72 @@ class Node:
                 ahits = lres.get("anchor_hits") or []
                 if ahits and isinstance(ahits[0], dict):
                     recalled_text = str(ahits[0].get("text") or "").strip()[:120]
+                rinfo = lres.get("reasoning")
+                if isinstance(rinfo, dict) and rinfo.get("verified") and rinfo.get("answer"):
+                    daemon_verified_answer = str(rinfo["answer"]).strip()
             except Exception:  # noqa: BLE001
                 log.debug("local life_daemon anchor skipped for goal %s", goal_id)
 
         if d.says and d.source == "teacher":
             says = d.says
             reply_source = "teacher"
+        elif daemon_verified_answer:
+            says = f"{daemon_verified_answer}{anchor_note}"
+            reply_source = "frontier-verified"
         else:
-            mem_hit = self._query_life_memory(title)
-            if mem_hit is not None:
-                mem_summary, mem_src = mem_hit
-                says = self._planner.compose_answer(
-                    title, mem_summary, source_label=mem_src, lang=user_lang,
-                )
-                reply_source = "sdmem"
+            frontier_hit = self._reason_locally(title, lang=user_lang)
+            if frontier_hit is not None and frontier_hit[1] == "frontier-verified":
+                says = f"{frontier_hit[0]}{anchor_note}"
+                reply_source = "frontier-verified"
             else:
-                recall_hint = ""
-                if recalled_text:
-                    recall_hint = (
-                        f" Related memory: “{recalled_text}”."
-                        if user_lang == "en"
-                        else f" 我联想到你之前提过「{recalled_text}」。"
+                mem_hit = self._query_life_memory(title) or frontier_hit
+                if mem_hit is not None:
+                    mem_summary, mem_src = mem_hit
+                    says = self._planner.compose_answer(
+                        title, mem_summary, source_label=mem_src, lang=user_lang,
                     )
-                if reason == "no_api_key":
-                    says = (
-                        f"I've saved “{title}” locally{anchor_note}.{recall_hint} "
-                        "Automated desktop execution needs an external model API key (none is configured yet), "
-                        "so I didn't launch a run that would immediately fail. "
-                        "Add a key in Settings, or share details here and we can work through it together."
-                        if user_lang == "en"
-                        else f"我已把「{title}」记在本地{anchor_note}。{recall_hint}"
-                        "自动执行需要模型 API Key（当前尚未配置），所以先没有盲目开始；"
-                        "你可以在右上角钥匙图标中填入 API Key，或把具体内容发给我一起拆解。"
-                    )
-                elif reason == "no_grants":
-                    says = (
-                        f"I've saved “{title}” locally{anchor_note}.{recall_hint} "
-                        "This node has no operator-signed capability grants yet (zero-trust default), "
-                        "so I didn't touch the OS automatically. Ask if you'd like steps or planning help."
-                        if user_lang == "en"
-                        else f"我已把「{title}」记在本地{anchor_note}。{recall_hint}"
-                        "本机节点尚未获得操作员签发的能力授权（零信任默认拒绝修改本机），所以没有自动操作；"
-                        "如果需要我先给出步骤或方案，直接告诉我即可。"
-                    )
+                    reply_source = "sdmem"
                 else:
-                    says = (
-                        f"I've saved “{title}” locally{anchor_note}.{recall_hint} "
-                        "This desktop build runs in zero-pixel local companion mode without a bundled desktop actuator, "
-                        "so I didn't falsely start an automated run. "
-                        "Share the details to break it down together, or add an API key via the key icon for deeper help."
-                        if user_lang == "en"
-                        else f"我已把「{title}」记在本地{anchor_note}。{recall_hint}"
-                        "当前桌面版处于零像素本地伴侣模式（未内置外部桌面执行器），所以没有盲目启动自动操作；"
-                        "你可以把具体内容发给我一起拆解，或在右上角钥匙图标中填入 API Key 获得更深入的协助。"
-                    )
-                reply_source = "local-companion"
+                    recall_hint = ""
+                    if recalled_text:
+                        recall_hint = (
+                            f" Related memory: “{recalled_text}”."
+                            if user_lang == "en"
+                            else f" 我联想到你之前提过「{recalled_text}」。"
+                        )
+                    if reason == "no_api_key":
+                        says = (
+                            f"I've saved “{title}” locally{anchor_note}.{recall_hint} "
+                            "Automated desktop execution needs an external model API key (none is configured yet), "
+                            "so I didn't launch a run that would immediately fail. "
+                            "Add a key in Settings, or share details here and we can work through it together."
+                            if user_lang == "en"
+                            else f"我已把「{title}」记在本地{anchor_note}。{recall_hint}"
+                            "自动执行需要模型 API Key（当前尚未配置），所以先没有盲目开始；"
+                            "你可以在右上角钥匙图标中填入 API Key，或把具体内容发给我一起拆解。"
+                        )
+                    elif reason == "no_grants":
+                        says = (
+                            f"I've saved “{title}” locally{anchor_note}.{recall_hint} "
+                            "This node has no operator-signed capability grants yet (zero-trust default), "
+                            "so I didn't touch the OS automatically. Ask if you'd like steps or planning help."
+                            if user_lang == "en"
+                            else f"我已把「{title}」记在本地{anchor_note}。{recall_hint}"
+                            "本机节点尚未获得操作员签发的能力授权（零信任默认拒绝修改本机），所以没有自动操作；"
+                            "如果需要我先给出步骤或方案，直接告诉我即可。"
+                        )
+                    else:
+                        says = (
+                            f"I've saved “{title}” locally{anchor_note}.{recall_hint} "
+                            "This desktop build runs in zero-pixel local companion mode without a bundled desktop actuator, "
+                            "so I didn't falsely start an automated run. "
+                            "Share the details to break it down together, or add an API key via the key icon for deeper help."
+                            if user_lang == "en"
+                            else f"我已把「{title}」记在本地{anchor_note}。{recall_hint}"
+                            "当前桌面版处于零像素本地伴侣模式（未内置外部桌面执行器），所以没有盲目启动自动操作；"
+                            "你可以把具体内容发给我一起拆解，或在右上角钥匙图标中填入 API Key 获得更深入的协助。"
+                        )
+                    reply_source = "local-companion"
 
         self._read(title, d, source_override=reply_source)
         self._say(says)
@@ -691,13 +746,17 @@ class Node:
             if not says:
                 kind_ans = (d.answers.get("kind") or ("ask",))[0] if d.answers else "ask"
                 if kind_ans == "ask":
-                    mem_hit = self._query_life_memory(title)
-                    if mem_hit is not None:
-                        mem_summary, mem_src = mem_hit
-                        says = self._planner.compose_answer(
-                            title, mem_summary, source_label=mem_src, lang=user_lang,
-                        )
-                        reply_source = "sdmem"
+                    frontier_hit = self._reason_locally(title, lang=user_lang)
+                    if frontier_hit is not None and frontier_hit[1] == "frontier-verified":
+                        says, reply_source = frontier_hit
+                    else:
+                        mem_hit = self._query_life_memory(title) or frontier_hit
+                        if mem_hit is not None:
+                            mem_summary, mem_src = mem_hit
+                            says = self._planner.compose_answer(
+                                title, mem_summary, source_label=mem_src, lang=user_lang,
+                            )
+                            reply_source = "sdmem"
                 if not says:
                     says, reply_source = answer_without_key(
                         title,
@@ -730,6 +789,13 @@ class Node:
             self._read(title, d)
             self._queue(goal_id, title, d.says)
             return f"accepted: goal {goal_id} queued"
+        effect_ans = (d.answers.get("effect") or ("",))[0] if getattr(d, "answers", None) else ""
+        if effect_ans == "nothing":
+            frontier_hit = self._reason_locally(title, lang=user_lang)
+            if frontier_hit is not None and frontier_hit[1] == "frontier-verified":
+                self._read(title, d, source_override="frontier-verified")
+                self._say(frontier_hit[0])
+                return f"answered: goal {goal_id}: symbolic"
         self._read(title, d)
         return None
 

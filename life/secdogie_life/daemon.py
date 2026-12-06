@@ -19,19 +19,31 @@ import signal
 import sys
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from secdogie_citadel.cortex import (
     MODALITY_EPISODE,
     MODALITY_SLEEP_CONSOLIDATED,
+    AutonomousDiscoveryEngine,
+    CandidateConjecture,
+    DiscoverySeed,
+    DiscoveryTickReport,
+    FrontierReasoningResult,
+    FrontierTask,
     HippocampalAnchor,
     HippocampalAnchorStore,
+    HippoPPRGraph,
+    MeshDiscoveryReport,
     MultiShardMemoryPool,
     RecurrentPeerCortex,
     RVQ16KQuantizer,
+    UnifiedFrontierReasoner,
     crc16_ccitt,
+    format_discovery_proactive_message,
     pack_header_flags,
+    run_specialized_mesh_cycle,
 )
 from secdogie_citadel.mind import AbstractionLibrary, SleepAbstractionReport
 from secdogie_identity import Identity
@@ -88,6 +100,7 @@ class MicroCycleReport:
     elapsed_ms: float = 0.0
     proactive_event: ProactiveEvent | None = None
     sleep_abstraction: SleepAbstractionReport | None = None
+    discovery_report: DiscoveryTickReport | None = None
 
 
 @dataclass
@@ -111,6 +124,10 @@ class LifeConfig:
     local_api_strict_port: bool = False
     local_api_allowed_origins: tuple[str, ...] = ()
     hub_url: str = ""
+    enable_autonomous_discovery: bool = True
+    discovery_budget_sec: float = 0.75
+    discovery_max_candidates: int = 10
+    discovery_mine_when_no_seed: bool = False
 
 
 class LifeDaemon:
@@ -163,6 +180,7 @@ class LifeDaemon:
         self.anchor_store = HippocampalAnchorStore(quantizer=self.quantizer)
         self.abstractions = abstractions or AbstractionLibrary(node_id=self.cfg.node_id)
         self.memory_pool = memory_pool if memory_pool is not None else MultiShardMemoryPool()
+        self.ppr_graph = HippoPPRGraph()
 
         self.mode: CognitiveMode = CognitiveMode.DMN
         self.cycle_count: int = 0
@@ -177,6 +195,21 @@ class LifeDaemon:
         self.genesis: GenesisBootstrapper | None = None
         self.local_api: LocalLifeBridge | None = None
         self._load_last_record()
+        self.reasoner = UnifiedFrontierReasoner(
+            memory_pool=self.memory_pool,
+            ppr_graph=self.ppr_graph,
+            abstractions=self.abstractions,
+            node_id=self.cfg.node_id,
+        )
+        self.discovery_engine = AutonomousDiscoveryEngine(
+            node_id=self.cfg.node_id,
+            archive_dir=self.discovery_dir,
+            memory_pool=self.memory_pool,
+            abstractions=self.abstractions,
+            quantizer=self.quantizer,
+            ppr_graph=self.ppr_graph,
+            identity=self.identity,
+        )
 
         if self.cfg.genesis_config is not None or self.cfg.auto_genesis:
             gcfg = self.cfg.genesis_config or GenesisBootstrapConfig(
@@ -238,6 +271,10 @@ class LifeDaemon:
     @property
     def abstractions_path(self) -> Path:
         return self.cfg.state_dir / "abstractions.json"
+
+    @property
+    def discovery_dir(self) -> Path:
+        return self.cfg.state_dir / "discovery"
 
     def _load_last_record(self) -> None:
         """Resume seamlessly from Last Record + 30 B anchor slab (enables offline Node 4 relay)."""
@@ -406,6 +443,9 @@ class LifeDaemon:
                 "abstraction_count": len(self.abstractions),
                 "abstraction_merkle_root": self.abstractions.merkle_root_hex(),
                 "abstraction_sha256": abs_sha,
+                "discovery_count": len(self.discovery_engine.archive),
+                "discovery_negatives": self.discovery_engine.archive.negative_count,
+                "discovery_chain_head": self.discovery_engine.archive.chain_head,
                 "encoding_mode": self.quantizer.encoding_mode.value,
                 "genesis_status": g_stat,
                 "offline_mode": self.cfg.offline_mode,
@@ -517,6 +557,16 @@ class LifeDaemon:
                             }
                         )
 
+            # Default local reasoning path: UnifiedFrontierReasoner (SDMEM001 -> HippoRAG PPR
+            # -> DreamCoder -> HRM dual-clock -> Episode-VSA 128B -> Agentic-TTT + symbolic verifier)
+            self.reasoner.memory_pool = self.memory_pool
+            self.reasoner.abstractions = self.abstractions
+            reason_res = self.reasoner.reason_query(
+                cleaned,
+                task_id=f"dlg-{self.cycle_count + 1}",
+                locale=loc,
+            )
+
             self.anchor_store.register_cortical_concept(cleaned)
             rep = self.tick(human_input=cleaned, persist=True)
             aid = rep.new_anchor_id
@@ -525,6 +575,15 @@ class LifeDaemon:
             ordered = self.dag.ordered_anchors()
             latest_raw = ordered[-1].to_bytes() if ordered else b""
             g_stat = self.genesis_status()
+            deep_ppr = [p for p in reason_res.ppr_hits if int(p.get("min_hops", 0)) >= 2]
+            ppr_note = ""
+            if deep_ppr:
+                chain = " -> ".join(deep_ppr[0]["path"])
+                ppr_note = (
+                    f" HippoRAG PPR: {chain}."
+                    if loc == "en"
+                    else (f" HippoRAG 多跳関連：{chain}。" if loc == "ja" else f" HippoRAG 多跳关联：{chain}。")
+                )
 
             if low in _GREETING_TOKENS:
                 if loc == "en":
@@ -558,56 +617,72 @@ class LifeDaemon:
                         else f"好的，关闭网页后 {self.cfg.node_id} 仍会在后台继续演进与巩固 30B 锚点。"
                     )
                 )
+            elif reason_res.verified and reason_res.answer:
+                if loc == "en":
+                    reply = (
+                        f"{reason_res.answer}{ppr_note} "
+                        f"HRM settled in {reason_res.hrm_steps} steps; persisted 30B anchor {aid[:8]}."
+                    )
+                elif loc == "ja":
+                    reply = (
+                        f"{reason_res.answer}{ppr_note}"
+                        f"HRM {reason_res.hrm_steps} ステップで収束し、30B アンカー {aid[:8]} を保存しました。"
+                    )
+                else:
+                    reply = (
+                        f"{reason_res.answer}{ppr_note}"
+                        f"经 HRM {reason_res.hrm_steps} 步双时钟收敛并写入 30B 锚点 {aid[:8]}。"
+                    )
             elif shard_hits:
                 top_s = shard_hits[0]
                 if loc == "en":
                     reply = (
                         f"Recalled from mounted SDMEM001 shard: {top_s['summary']} "
-                        f"(concept={top_s['concept_id']}, sim={top_s['similarity']:.2f}). "
-                        f"Bound new 30B anchor {aid[:8]} in {rep.recurrent_steps} recurrent steps."
+                        f"(concept={top_s['concept_id']}, sim={top_s['similarity']:.2f}).{ppr_note} "
+                        f"Bound new 30B anchor {aid[:8]} in {reason_res.hrm_steps} HRM steps."
                     )
                 elif loc == "ja":
                     reply = (
                         f"マウント済み SDMEM001 シャードから関連記憶を取得しました：{top_s['summary']}"
-                        f"（sim={top_s['similarity']:.2f}）。新規 30B アンカー {aid[:8]} を {rep.recurrent_steps} ステップで記録しました。"
+                        f"（sim={top_s['similarity']:.2f}）。{ppr_note}新規 30B アンカー {aid[:8]} を HRM {reason_res.hrm_steps} ステップで記録しました。"
                     )
                 else:
                     reply = (
                         f"从本机 SDMEM001 记忆分片检索到相关条目：{top_s['summary']}"
-                        f"（相似度 {top_s['similarity']:.2f}）；同时完成 {rep.recurrent_steps} 步稀疏回路收敛并写入 30B 锚点 {aid[:8]}。"
+                        f"（相似度 {top_s['similarity']:.2f}）；{ppr_note}同时完成 HRM {reason_res.hrm_steps} 步双时钟收敛并写入 30B 锚点 {aid[:8]}。"
                     )
             elif anchor_hits:
                 top_a = anchor_hits[0]
                 if loc == "en":
                     reply = (
                         f"Linked with prior 30B anchor {top_a['anchor_id'][:8]} (sim={top_a['similarity']:.2f}): "
-                        f"“{top_a['text']}”. Wrote anchor {aid[:8]} after {rep.recurrent_steps} recurrent steps."
+                        f"“{top_a['text']}”.{ppr_note} Wrote anchor {aid[:8]} after {reason_res.hrm_steps} HRM steps."
                     )
                 elif loc == "ja":
                     reply = (
                         f"過去の 30B アンカー {top_a['anchor_id'][:8]}（sim={top_a['similarity']:.2f}）と接続しました：「{top_a['text']}」。"
-                        f"{rep.recurrent_steps} ステップで新規アンカー {aid[:8]} を保存しました。"
+                        f"{ppr_note}HRM {reason_res.hrm_steps} ステップで新規アンカー {aid[:8]} を保存しました。"
                     )
                 else:
                     reply = (
                         f"与历史 30B 锚点 {top_a['anchor_id'][:8]}（相似度 {top_a['similarity']:.2f}）建立关联：「{top_a['text']}」。"
-                        f"经 {rep.recurrent_steps} 步循环收敛，已落盘新锚点 {aid[:8]}（共 {len(self.dag)} 条）。"
+                        f"{ppr_note}经 HRM {reason_res.hrm_steps} 步双时钟收敛，已落盘新锚点 {aid[:8]}（共 {len(self.dag)} 条）。"
                     )
             else:
                 if loc == "en":
                     reply = (
-                        f"Encoded on {self.cfg.node_id}: {rep.recurrent_steps}-step sparse recurrent convergence, "
+                        f"Reasoned locally on {self.cfg.node_id}: HRM {reason_res.hrm_steps}-step convergence + 128B VSA binding,{ppr_note} "
                         f"persisted 30B anchor {aid[:8]} (total {len(self.dag)} · {g_stat.mounted_shards} shard(s))."
                     )
                 elif loc == "ja":
                     reply = (
-                        f"{self.cfg.node_id} で {rep.recurrent_steps} ステップの疎回帰収束を完了し、"
+                        f"{self.cfg.node_id} で HRM {reason_res.hrm_steps} ステップ収束と 128B VSA 束縛を完了し、{ppr_note}"
                         f"30B アンカー {aid[:8]} を永続化しました（累計 {len(self.dag)} 件）。"
                     )
                 else:
                     reply = (
-                        f"已由本机 {self.cfg.node_id} 完成 {rep.recurrent_steps} 轮稀疏回路收敛并写入 30B 锚点 {aid[:8]}"
-                        f"（累计 {len(self.dag)} 条 · {len(self.dag) * 30} B，已挂载 {g_stat.mounted_shards} 个分片）。"
+                        f"已由本机 {self.cfg.node_id} 完成 HRM {reason_res.hrm_steps} 步双时钟推理与 128B VSA 绑定，{ppr_note}"
+                        f"并写入 30B 锚点 {aid[:8]}（累计 {len(self.dag)} 条 · {len(self.dag) * 30} B，已挂载 {g_stat.mounted_shards} 个分片）。"
                     )
 
             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -624,6 +699,7 @@ class LifeDaemon:
                     "title": "30B Merkle-DAG Slab",
                     "detail": f"anchors={len(self.dag)} ({self.dag.total_bytes} B) · root={self.dag.root_hash_hex()[:16]}",
                 },
+                *list(reason_res.traces),
             ]
             if shard_hits:
                 traces.append(
@@ -677,10 +753,231 @@ class LifeDaemon:
                 "elapsed_ms": elapsed_ms,
                 "shard_hits": shard_hits,
                 "anchor_hits": anchor_hits,
+                "reasoning": reason_res.to_dict(),
                 "traces": traces,
                 "user_entry": user_entry,
                 "ali_entry": ali_entry,
             }
+
+    def solve_frontier_task(
+        self,
+        task: FrontierTask,
+        *,
+        peers: Sequence[LifeDaemon] = (),
+        enable_verifier_loop: bool = True,
+        enable_dreamcoder: bool = True,
+        enable_ttt: bool = True,
+    ) -> FrontierReasoningResult:
+        """Run ``UnifiedFrontierReasoner`` across this daemon and optional owned mesh peers.
+
+        Disjoint hypothesis branches execute across ``[self, *peers]`` with Ed25519 DID
+        branch verdict signatures; ONLY verified solutions and ``DreamCoder`` Merkle
+        abstraction bundles are merged back across the participating nodes.
+        """
+        with self._lock:
+            participants = [self, *[p for p in peers if p is not self]]
+            node_ids = tuple(dict.fromkeys(p.cfg.node_id for p in participants))
+            peer_ids = {p.cfg.node_id: p.identity for p in participants}
+            peer_abs = {p.cfg.node_id: p.abstractions for p in participants}
+            self.reasoner.memory_pool = self.memory_pool
+            self.reasoner.abstractions = self.abstractions
+            mesh_task = FrontierTask(
+                task_id=task.task_id,
+                domain=task.domain,
+                prompt=task.prompt,
+                examples=task.examples,
+                held_out_examples=task.held_out_examples,
+                allowed_ops=task.allowed_ops,
+                max_depth=task.max_depth,
+                repo_dir=task.repo_dir,
+                test_paths=task.test_paths,
+                hidden_test_paths=task.hidden_test_paths,
+                candidate_files=task.candidate_files,
+                invariants=task.invariants,
+                free_vars=task.free_vars,
+                domain_values=task.domain_values,
+                domain_cases=task.domain_cases,
+                held_out_cases=task.held_out_cases,
+                seed_concepts=task.seed_concepts,
+                budget=task.budget,
+                node_ids=node_ids,
+                locale=task.locale,
+            )
+            res = self.reasoner.solve(
+                mesh_task,
+                enable_verifier_loop=enable_verifier_loop,
+                enable_dreamcoder=enable_dreamcoder,
+                enable_ttt=enable_ttt,
+                record_trace=True,
+                peer_identities=peer_ids,
+                peer_abstractions=peer_abs,
+            )
+            if res.solved:
+                # Commutatively propagate verified DreamCoder abstractions & PPR links to peers
+                bundle = self.abstractions.export_merkle_bundle()
+                edges = self.ppr_graph.export_edges()
+                for peer in participants[1:]:
+                    peer.abstractions.merge_merkle_bundle(bundle)
+                    peer.ppr_graph.merge_edges(edges)
+                self.tick(human_input=f"verified:{task.task_id}:{res.answer[:96]}", persist=True)
+            return res
+
+    def enqueue_discovery_seed(self, seed: DiscoverySeed) -> None:
+        """Queue a research seed problem for idle ``DMN`` / ``SYNTHETIC_SLEEP`` discovery."""
+        with self._lock:
+            self.discovery_engine.enqueue_seed(seed)
+
+    def discovery_snapshot(self) -> dict[str, object]:
+        """Return read-only summary of verified autonomous discoveries & negative constraints."""
+        with self._lock:
+            arch = self.discovery_engine.archive
+            return {
+                "node_id": self.cfg.node_id,
+                "verified_count": len(arch),
+                "negative_count": arch.negative_count,
+                "pending_seeds": len(self.discovery_engine.pending_seeds),
+                "chain_head": arch.chain_head,
+                "chain_valid": arch.verify_chain(),
+                "ttt_negative_updates": self.discovery_engine.ttt_negative_updates,
+                "discoveries": [r.to_dict() for r in arch.all_records()],
+            }
+
+    def _ingest_discovery_anchors(self, records: Sequence[object]) -> list[str]:
+        """Register real 30-byte CRC-16 discovery anchors inside the daemon's Merkle DAG."""
+        ids: list[str] = []
+        for rec in records:
+            raw_hex = getattr(rec, "anchor_30b_hex", "")
+            if not raw_hex:
+                continue
+            anc = HippocampalAnchor.from_bytes(bytes.fromhex(raw_hex))
+            aid, _ = self.dag.add_anchor(anc)
+            self.anchor_store.append_anchor(anc)
+            self._anchor_texts[aid] = f"discovery:{getattr(rec, 'title', '')}:{getattr(rec, 'expression', '')}"
+            ids.append(aid)
+        return ids
+
+    def run_discovery_tick(
+        self,
+        *,
+        seed: DiscoverySeed | None = None,
+        time_budget_sec: float | None = None,
+        max_candidates: int | None = None,
+        custom_candidates: Sequence[CandidateConjecture] = (),
+        emit_proactive: bool = True,
+        locale: str = "zh",
+        persist: bool = True,
+    ) -> tuple[DiscoveryTickReport, list[ProactiveEvent]]:
+        """Run a bounded autonomous discovery cycle and emit proactive events ONLY on verified proof."""
+        with self._lock:
+            self.discovery_engine.memory_pool = self.memory_pool
+            self.discovery_engine.abstractions = self.abstractions
+            budget = self.cfg.discovery_budget_sec if time_budget_sec is None else float(time_budget_sec)
+            cap = self.cfg.discovery_max_candidates if max_candidates is None else int(max_candidates)
+            rep = self.discovery_engine.run_discovery_tick(
+                seed=seed,
+                time_budget_sec=budget,
+                max_candidates=cap,
+                custom_candidates=custom_candidates,
+                mine_when_empty=self.cfg.discovery_mine_when_no_seed,
+            )
+            emitted: list[ProactiveEvent] = []
+            if rep.published:
+                dag_ids = self._ingest_discovery_anchors(rep.published)
+                if emit_proactive:
+                    for idx, rec in enumerate(rep.published):
+                        msg, prov = format_discovery_proactive_message(rec, locale=locale)
+                        a_id = dag_ids[idx] if idx < len(dag_ids) else rec.anchor_id
+                        _, ev = self.scheduler.consider(
+                            candidate_text=msg,
+                            verified_discovery=True,
+                            surprise_score=rec.surprise_score,
+                            from_sleep=(self.mode is CognitiveMode.SYNTHETIC_SLEEP),
+                            provenance=prov,
+                            anchor_ids=(a_id,),
+                            metadata={
+                                "cycle": self.cycle_count,
+                                "mode": self.mode.value,
+                                "discovery_id": rec.discovery_id,
+                                "seed_id": rec.seed_id,
+                                "domain": rec.domain,
+                                "expression": rec.expression,
+                                "formula_expr": rec.formula_expr,
+                                "proof_hash": rec.proof_hash,
+                                "proof_method": rec.proof_method,
+                                "backend": rec.backend,
+                                "cases_verified": rec.cases_verified,
+                                "promoted_primitive_id": rec.promoted_primitive_id,
+                                "anchor_30b_hex": rec.anchor_30b_hex,
+                                "witness": rec.witness,
+                            },
+                        )
+                        if ev is not None:
+                            emitted.append(ev)
+                            if persist:
+                                self._append_proactive_log(ev)
+                if persist:
+                    self.save_last_record()
+            return rep, emitted
+
+    def run_specialized_discovery_mesh(
+        self,
+        seed: DiscoverySeed,
+        *,
+        falsifier_peer: LifeDaemon,
+        verifier_peer: LifeDaemon,
+        time_budget_sec: float = 3.0,
+        max_candidates: int = 12,
+        custom_candidates: Sequence[CandidateConjecture] = (),
+        emit_proactive: bool = True,
+        locale: str = "zh",
+        persist: bool = True,
+    ) -> tuple[MeshDiscoveryReport, list[ProactiveEvent]]:
+        """Run 3-node specialized discovery: self=Proposer, ``falsifier_peer``=Falsifier, ``verifier_peer``=Verifier."""
+        with self._lock:
+            for node in (self, falsifier_peer, verifier_peer):
+                node.discovery_engine.memory_pool = node.memory_pool
+                node.discovery_engine.abstractions = node.abstractions
+            mesh_rep = run_specialized_mesh_cycle(
+                seed,
+                proposer=self.discovery_engine,
+                falsifier=falsifier_peer.discovery_engine,
+                verifier=verifier_peer.discovery_engine,
+                time_budget_sec=time_budget_sec,
+                max_candidates=max_candidates,
+                custom_candidates=custom_candidates,
+                require_did_signatures=True,
+            )
+            emitted: list[ProactiveEvent] = []
+            if mesh_rep.published:
+                for node in (self, falsifier_peer, verifier_peer):
+                    node._ingest_discovery_anchors(mesh_rep.published)
+                    if persist:
+                        node.save_last_record()
+                if emit_proactive:
+                    for rec in mesh_rep.published:
+                        msg, prov = format_discovery_proactive_message(rec, locale=locale)
+                        _, ev = self.scheduler.consider(
+                            candidate_text=msg,
+                            verified_discovery=True,
+                            surprise_score=rec.surprise_score,
+                            provenance=prov,
+                            anchor_ids=(rec.anchor_id,),
+                            metadata={
+                                "discovery_id": rec.discovery_id,
+                                "proof_hash": rec.proof_hash,
+                                "expression": rec.expression,
+                                "proposer_node": rec.proposer_node,
+                                "falsifier_node": rec.falsifier_node,
+                                "verifier_node": rec.verifier_node,
+                                "promoted_primitive_id": rec.promoted_primitive_id,
+                                "mesh_roles": True,
+                            },
+                        )
+                        if ev is not None:
+                            emitted.append(ev)
+                            if persist:
+                                self._append_proactive_log(ev)
+            return mesh_rep, emitted
 
     def set_user_focus(self, state: UserFocusState) -> list[ProactiveEvent]:
         with self._lock:
@@ -790,11 +1087,14 @@ class LifeDaemon:
         human_called = bool(human_input.strip())
         risk_score = 0.0
         verified_milestone = False
+        verified_discovery = False
         goal_fork_pending = False
         from_sleep = False
         provenance = ""
         eff_surprise = float(surprise_score)
         sleep_rep: SleepAbstractionReport | None = None
+        disc_rep: DiscoveryTickReport | None = None
+        primary_disc = None
 
         if force_sleep or (not human_called and not self.pending_goals and self.idle_ticks >= self.cfg.sleep_after_idle_ticks):
             # SYNTHETIC SLEEP: offline memory consolidation + DreamCoder Abstraction Sleep
@@ -811,9 +1111,28 @@ class LifeDaemon:
                 modality=MODALITY_SLEEP_CONSOLIDATED,
                 consolidation=min(15, 4 + self.sleep_cycles),
             )
+            if self.cfg.enable_autonomous_discovery and (
+                self.discovery_engine.pending_seeds or self.cfg.discovery_mine_when_no_seed
+            ):
+                self.discovery_engine.memory_pool = self.memory_pool
+                self.discovery_engine.abstractions = self.abstractions
+                disc_rep = self.discovery_engine.run_discovery_tick(
+                    time_budget_sec=self.cfg.discovery_budget_sec,
+                    max_candidates=self.cfg.discovery_max_candidates,
+                    mine_when_empty=self.cfg.discovery_mine_when_no_seed,
+                )
+                if disc_rep.published:
+                    dag_ids = self._ingest_discovery_anchors(disc_rep.published)
+                    primary_disc = disc_rep.published[0]
+                    if dag_ids:
+                        new_anchor_id = dag_ids[0]
             if eff_surprise >= self.gate.surprise_threshold and surprise_insight.strip():
                 candidate_speech = surprise_insight.strip()
                 provenance = f"夜间合成睡眠 · 关联 {len(self.dag)} 条 30B 锚点"
+            elif primary_disc is not None:
+                candidate_speech, provenance = format_discovery_proactive_message(primary_disc, locale="zh")
+                verified_discovery = True
+                eff_surprise = max(eff_surprise, primary_disc.surprise_score)
             elif sleep_rep.new_primitives:
                 names = ", ".join(p.prim_id for p in sleep_rep.new_primitives[:3])
                 candidate_speech = (
@@ -862,15 +1181,34 @@ class LifeDaemon:
                     candidate_speech = f"目标 {goal.goal_id} 已验证通过：{summary}"
                     provenance = f"已验证里程碑 · {goal.goal_id}"
         else:
-            # DEFAULT MODE NETWORK (DMN): silent introspection; proactively speaks on high surprise
+            # DEFAULT MODE NETWORK (DMN): silent introspection; bounded autonomous discovery when seeded
             self.mode = CognitiveMode.DMN
             self.idle_ticks += 1
             sensory = self.quantizer.project_text_16k(f"dmn-introspect:{self.cfg.node_id}:{self.cycle_count}")
             rec = self.cortex.think_recurrent(sensory, initial_state=self._cortical_state, max_steps=4)
             self._cortical_state = rec.state
+            if self.cfg.enable_autonomous_discovery and (
+                self.discovery_engine.pending_seeds or self.cfg.discovery_mine_when_no_seed
+            ):
+                self.discovery_engine.memory_pool = self.memory_pool
+                self.discovery_engine.abstractions = self.abstractions
+                disc_rep = self.discovery_engine.run_discovery_tick(
+                    time_budget_sec=self.cfg.discovery_budget_sec,
+                    max_candidates=self.cfg.discovery_max_candidates,
+                    mine_when_empty=self.cfg.discovery_mine_when_no_seed,
+                )
+                if disc_rep.published:
+                    dag_ids = self._ingest_discovery_anchors(disc_rep.published)
+                    primary_disc = disc_rep.published[0]
+                    if dag_ids:
+                        new_anchor_id = dag_ids[0]
             if eff_surprise >= self.gate.surprise_threshold and surprise_insight.strip():
                 candidate_speech = surprise_insight.strip()
                 provenance = f"DMN 自省 · 惊奇度 {eff_surprise:.2f}"
+            elif primary_disc is not None:
+                candidate_speech, provenance = format_discovery_proactive_message(primary_disc, locale="zh")
+                verified_discovery = True
+                eff_surprise = max(eff_surprise, primary_disc.surprise_score)
 
         meta: dict[str, object] = {"cycle": self.cycle_count, "mode": self.mode.value}
         if sleep_rep is not None and sleep_rep.new_primitives:
@@ -878,12 +1216,26 @@ class LifeDaemon:
             meta["mdl_before"] = sleep_rep.mdl_before
             meta["mdl_after"] = sleep_rep.mdl_after
             meta["compression_ratio"] = sleep_rep.compression_ratio
+        if primary_disc is not None:
+            meta["discovery_id"] = primary_disc.discovery_id
+            meta["seed_id"] = primary_disc.seed_id
+            meta["domain"] = primary_disc.domain
+            meta["expression"] = primary_disc.expression
+            meta["formula_expr"] = primary_disc.formula_expr
+            meta["proof_hash"] = primary_disc.proof_hash
+            meta["proof_method"] = primary_disc.proof_method
+            meta["backend"] = primary_disc.backend
+            meta["cases_verified"] = primary_disc.cases_verified
+            meta["promoted_primitive_id"] = primary_disc.promoted_primitive_id
+            meta["anchor_30b_hex"] = primary_disc.anchor_30b_hex
+            meta["witness"] = primary_disc.witness
 
         decision, event = self.scheduler.consider(
             candidate_text=candidate_speech,
             human_called=human_called,
             risk_score=risk_score,
             verified_milestone=verified_milestone,
+            verified_discovery=verified_discovery,
             surprise_score=eff_surprise,
             goal_fork_pending=goal_fork_pending,
             from_sleep=from_sleep,
@@ -923,6 +1275,7 @@ class LifeDaemon:
             elapsed_ms=round(elapsed_ms, 3),
             proactive_event=event,
             sleep_abstraction=sleep_rep,
+            discovery_report=disc_rep,
         )
 
     def merge_remote_slab(

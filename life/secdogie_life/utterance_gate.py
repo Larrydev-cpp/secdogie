@@ -36,6 +36,7 @@ class SpeakTrigger(str, Enum):
     SLEEP_INSIGHT = "sleep_insight"
     OFFLINE_RELAY_REPORT = "offline_relay_report"
     GOAL_FORK_CONFIRM = "goal_fork_confirm"
+    VERIFIED_DISCOVERY = "verified_discovery"
 
 
 class UserFocusState(str, Enum):
@@ -160,6 +161,7 @@ class UtteranceGate:
         human_called: bool = False,
         risk_score: float = 0.0,
         verified_milestone: bool = False,
+        verified_discovery: bool = False,
         surprise_score: float = 0.0,
         offline_merged_count: int = 0,
         goal_fork_pending: bool = False,
@@ -177,6 +179,8 @@ class UtteranceGate:
             trigger = SpeakTrigger.OFFLINE_RELAY_REPORT
         elif goal_fork_pending:
             trigger = SpeakTrigger.GOAL_FORK_CONFIRM
+        elif verified_discovery:
+            trigger = SpeakTrigger.VERIFIED_DISCOVERY
         elif surprise_score >= self.surprise_threshold:
             trigger = SpeakTrigger.SLEEP_INSIGHT if from_sleep else SpeakTrigger.DMN_ASSOCIATION
         elif verified_milestone:
@@ -274,6 +278,7 @@ class ProactiveUtteranceScheduler:
         human_called: bool = False,
         risk_score: float = 0.0,
         verified_milestone: bool = False,
+        verified_discovery: bool = False,
         surprise_score: float = 0.0,
         offline_merged_count: int = 0,
         goal_fork_pending: bool = False,
@@ -288,6 +293,7 @@ class ProactiveUtteranceScheduler:
             human_called=human_called,
             risk_score=risk_score,
             verified_milestone=verified_milestone,
+            verified_discovery=verified_discovery,
             surprise_score=surprise_score,
             offline_merged_count=offline_merged_count,
             goal_fork_pending=goal_fork_pending,

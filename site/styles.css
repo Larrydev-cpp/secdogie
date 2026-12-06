@@ -355,10 +355,126 @@ a:focus-visible {
   box-shadow: var(--lg-shadow-float);
 }
 
+/* Real-Time WebGL2 Liquid Glass Optical Compositor Layering & Overrides */
+.liquid-glass-gl-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  display: block;
+  opacity: 1;
+  transition: opacity 0.2s ease;
+}
+
+html.lg-webgl-paused .liquid-glass-gl-canvas,
+html:not(.lg-webgl-active) .liquid-glass-gl-canvas {
+  opacity: 0;
+  visibility: hidden;
+}
+
+html.lg-webgl-active:not(.lg-webgl-paused) .paper-washes {
+  visibility: hidden;
+}
+
+html.lg-webgl-active:not(.lg-webgl-paused) .paper-washes *,
+html.lg-webgl-active:not(.lg-webgl-paused) .paper-washes::after {
+  animation-play-state: paused !important;
+}
+
+html.lg-webgl-active:not(.lg-webgl-paused) .liquid-glass[data-liquid-glass],
+html.lg-webgl-active:not(.lg-webgl-paused) .glass-action-chip[data-liquid-glass] {
+  background-color: transparent;
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .liquid-glass[data-liquid-glass],
+:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .glass-action-chip[data-liquid-glass] {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+html.lg-webgl-active:not(.lg-webgl-paused) .liquid-glass[data-liquid-glass]::after {
+  opacity: 0;
+}
+
+html.lg-webgl-active:not(.lg-webgl-paused) .topology-paper-card.tidal-merge::after {
+  opacity: 1;
+}
+
+html.lg-webgl-active:not(.lg-webgl-paused) .liquid-glass-btn[data-liquid-glass]:hover,
+html.lg-webgl-active:not(.lg-webgl-paused) .stream-card-ali[data-liquid-glass]:hover,
+html.lg-webgl-active:not(.lg-webgl-paused) .composer-pill[data-liquid-glass]:focus-within {
+  background-color: transparent;
+  border-color: rgba(255, 255, 255, 0.36);
+}
+
+html.lg-webgl-active:not(.lg-webgl-paused) .glass-action-chip[data-liquid-glass]:hover,
+html.lg-webgl-active:not(.lg-webgl-paused) .send-circle-btn[data-liquid-glass]:hover,
+html.lg-webgl-active:not(.lg-webgl-paused) .composer-row:focus-within .send-circle-btn[data-liquid-glass],
+html.lg-webgl-active:not(.lg-webgl-paused) .workspace-menu-btn[data-liquid-glass][aria-expanded="true"],
+html.lg-webgl-active:not(.lg-webgl-paused) .stream-card-ali.is-risk[data-liquid-glass] {
+  background-color: transparent;
+  border-color: var(--coral-border);
+}
+
+/* Elevated overlays crossing other HTML text keep a crisp translucent CSS veil
+ * + subtle backdrop-filter so DOM text underneath never bleeds sharply through. */
+html.lg-webgl-active:not(.lg-webgl-paused) .workspace-popover[data-liquid-glass],
+html.lg-webgl-active:not(.lg-webgl-paused) .connect-glass-sheet[data-liquid-glass],
+html.lg-webgl-active:not(.lg-webgl-paused) .modal-sheet[data-liquid-glass],
+html.lg-webgl-active:not(.lg-webgl-paused) .trace-drawer[data-liquid-glass] {
+  background-color: rgba(244, 251, 250, 0.72);
+  -webkit-backdrop-filter: blur(18px) saturate(168%);
+  backdrop-filter: blur(18px) saturate(168%);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .workspace-popover[data-liquid-glass],
+:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .connect-glass-sheet[data-liquid-glass],
+:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .modal-sheet[data-liquid-glass],
+:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .trace-drawer[data-liquid-glass] {
+  background-color: rgba(7, 21, 31, 0.78);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+/* Sticky floating chrome (top nav pills + bottom composer) scrolls over live DOM cards,
+ * so soften any HTML text passing underneath without hiding WebGL2 rim refraction. */
+html.lg-webgl-active:not(.lg-webgl-paused) .nb-tabs[data-liquid-glass],
+html.lg-webgl-active:not(.lg-webgl-paused) .nb-header .liquid-glass-btn[data-liquid-glass],
+html.lg-webgl-active:not(.lg-webgl-paused) .composer-pill[data-liquid-glass],
+html.lg-webgl-active:not(.lg-webgl-paused) .send-circle-btn[data-liquid-glass] {
+  background-color: rgba(232, 248, 247, 0.44);
+  -webkit-backdrop-filter: blur(12px) saturate(155%);
+  backdrop-filter: blur(12px) saturate(155%);
+}
+
+:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .nb-tabs[data-liquid-glass],
+:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .nb-header .liquid-glass-btn[data-liquid-glass],
+:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .composer-pill[data-liquid-glass],
+:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .send-circle-btn[data-liquid-glass] {
+  background-color: rgba(8, 34, 46, 0.48);
+  -webkit-backdrop-filter: blur(12px) saturate(155%);
+  backdrop-filter: blur(12px) saturate(155%);
+}
+
+:root[data-theme="light"].lg-webgl-active:not(.lg-webgl-paused) .nb-tab-indicator {
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 1px rgba(8, 52, 62, 0.10),
+    0 2px 8px rgba(8, 52, 62, 0.14);
+}
+
 /* Live App Viewport — receives lightweight GPU transform ONLY while vortex runs (60fps on iOS Safari & Chromium) */
 .app-viewport {
   position: relative;
   min-height: 100vh;
+  min-height: 100dvh;
   transform-origin: 50% 50%;
 }
 
@@ -1684,6 +1800,7 @@ a:focus-visible {
   position: relative;
   z-index: 2;
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -1700,7 +1817,11 @@ a:focus-visible {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 12px;
-  padding: max(16px, env(safe-area-inset-top)) 24px 10px;
+  padding:
+    calc(max(12px, env(safe-area-inset-top)) + 4px)
+    max(24px, calc(env(safe-area-inset-right) + 16px))
+    14px
+    max(24px, calc(env(safe-area-inset-left) + 16px));
   background: transparent;
   border: none;
   pointer-events: none;
@@ -2041,7 +2162,11 @@ a:focus-visible {
   width: 100%;
   max-width: 780px;
   margin: 0 auto;
-  padding: 16px 24px 116px;
+  padding:
+    22px
+    max(24px, calc(env(safe-area-inset-right) + 16px))
+    calc(128px + env(safe-area-inset-bottom))
+    max(24px, calc(env(safe-area-inset-left) + 16px));
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -2372,7 +2497,8 @@ a:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin: 4px auto 22px;
+  margin: 6px auto 22px;
+  scroll-margin-top: calc(max(12px, env(safe-area-inset-top)) + 74px);
   min-height: 28px;
   max-width: 100%;
 }
@@ -2599,7 +2725,7 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding-bottom: 108px;
+  padding-bottom: 36px;
 }
 
 .stream-card-ali {
@@ -2736,7 +2862,11 @@ a:focus-visible {
   right: 0;
   bottom: 0;
   z-index: 25;
-  padding: 12px 20px max(22px, env(safe-area-inset-bottom));
+  padding:
+    12px
+    max(20px, calc(env(safe-area-inset-right) + 14px))
+    max(20px, calc(env(safe-area-inset-bottom) + 12px))
+    max(20px, calc(env(safe-area-inset-left) + 14px));
   background: linear-gradient(to top, rgba(164, 212, 212, 0.16) 0%, transparent 100%);
   pointer-events: none;
 }
@@ -2895,7 +3025,11 @@ a:focus-visible {
   border-right: none;
   border-top: none;
   border-bottom: none;
-  padding: 28px 26px;
+  padding:
+    max(28px, calc(env(safe-area-inset-top) + 16px))
+    max(26px, calc(env(safe-area-inset-right) + 18px))
+    max(28px, calc(env(safe-area-inset-bottom) + 18px))
+    26px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -2949,8 +3083,9 @@ a:focus-visible {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 14px;
-  padding: 10px 2px 18px;
+  padding: 12px 2px 18px;
   margin-bottom: 20px;
+  scroll-margin-top: calc(max(12px, env(safe-area-inset-top)) + 74px);
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -3185,7 +3320,11 @@ a:focus-visible {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: max(12px, env(safe-area-inset-top)) 12px 8px;
+    padding:
+      calc(max(12px, env(safe-area-inset-top)) + 4px)
+      max(12px, calc(env(safe-area-inset-right) + 10px))
+      12px
+      max(12px, calc(env(safe-area-inset-left) + 10px));
     gap: 8px;
   }
 
@@ -3240,11 +3379,15 @@ a:focus-visible {
   }
 
   .nb-main {
-    padding: 10px 14px 104px;
+    padding:
+      16px
+      max(14px, calc(env(safe-area-inset-right) + 12px))
+      calc(128px + env(safe-area-inset-bottom))
+      max(14px, calc(env(safe-area-inset-left) + 12px));
   }
 
   .dialogue-whisper-wrap {
-    margin: 2px auto 16px;
+    margin: 4px auto 16px;
   }
 
   .dialogue-whisper-trigger {
@@ -3273,7 +3416,7 @@ a:focus-visible {
 
   .proactive-stream {
     gap: 14px;
-    padding-bottom: 98px;
+    padding-bottom: 32px;
   }
 
   .stream-card-ali {
@@ -3293,7 +3436,11 @@ a:focus-visible {
   }
 
   .composer-dock {
-    padding: 10px 14px max(18px, env(safe-area-inset-bottom));
+    padding:
+      10px
+      max(14px, calc(env(safe-area-inset-right) + 12px))
+      max(20px, calc(env(safe-area-inset-bottom) + 12px))
+      max(14px, calc(env(safe-area-inset-left) + 12px));
   }
 
   .composer-row {
@@ -3315,6 +3462,22 @@ a:focus-visible {
     gap: 10px;
   }
 
+  .editorial-head {
+    padding: 6px 2px 13px;
+    margin-bottom: 14px;
+    gap: 10px;
+  }
+
+  .pulse-ribbon {
+    padding: 14px 17px;
+    margin-bottom: 12px;
+  }
+
+  .genesis-card {
+    padding: 14px 17px;
+    margin-bottom: 16px;
+  }
+
   .glass-list-panel {
     padding: 2px 15px;
     border-radius: 20px;
@@ -3333,16 +3496,26 @@ a:focus-visible {
   .trace-drawer {
     max-width: 100%;
     height: 68vh;
+    height: 68dvh;
     border-left: none;
     border-top: 1px solid var(--lg-border);
     border-radius: 26px 26px 0 0;
+    padding:
+      22px
+      max(20px, calc(env(safe-area-inset-right) + 14px))
+      max(24px, calc(env(safe-area-inset-bottom) + 16px))
+      max(20px, calc(env(safe-area-inset-left) + 14px));
   }
 }
 
 /* Comfortable 360px micro-screen fit with airy Liquid Glass tap targets and zero wrap */
 @media (max-width: 380px) {
   .nb-header {
-    padding: max(12px, env(safe-area-inset-top)) 10px 8px;
+    padding:
+      calc(max(12px, env(safe-area-inset-top)) + 4px)
+      max(10px, calc(env(safe-area-inset-right) + 8px))
+      12px
+      max(10px, calc(env(safe-area-inset-left) + 8px));
     gap: 6px;
   }
 
