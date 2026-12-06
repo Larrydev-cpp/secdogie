@@ -259,50 +259,257 @@ test("Coral Edge Engine: 1.58-bit mul-free kernel, hug... -> Higgsfield recall, 
   assert.equal(sparseIntersectionCount(sparse16k, sparse16k), 128);
 });
 
-test("Regression: 'hi' never hits Higgsfield and '你有病吗' never falls into fake '记下了' fallback", async () => {
-  const { isEligibleFuzzyQuery, respondLocalTurn } = await import("../coral-engine.js");
+test("Structural purity: zero hardcoded Q&A lookup tables, chatbot stubs, or DB-write receipt templates in site/", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { isEligibleFuzzyQuery } = await import("../coral-engine.js");
   const { I18N } = await import("../i18n.js");
+  const { LocalBrowserBrain } = await import("../worker-brain.js");
 
-  // 1. Clean placeholder — no demo hint text like "(试试 hug... / 1.58 / vte)"
+  // 1. Clean placeholder & short-word fuzzy guard preserved
   assert.equal(I18N.zh.chatPlaceholder, "写点什么…");
   assert.ok(!I18N.zh.chatPlaceholder.includes("hug"));
   assert.ok(!I18N.en.chatPlaceholder.includes("hug"));
-
-  // 2. Greetings and short English words must NEVER match Higgsfield even with AI video context cues
   for (const w of ["hi", "hi...", "hey", "hello", "ok", "yes", "no", "thanks", "bye", "ab"]) {
     assert.equal(isEligibleFuzzyQuery(w), false, `expected ${w} ineligible`);
     assert.deepEqual(fuzzyRecall(w, ["AI视频", "视频生成"]), []);
   }
-  const hiTurn = respondLocalTurn("hi", { locale: "zh", contextCues: ["AI视频", "视频生成"] });
-  assert.equal(hiTurn.intent, "greeting");
-  assert.ok(!hiTurn.reply.includes("Higgsfield"));
-  assert.ok(!hiTurn.reply.includes("记下"));
+
+  // 2. Assert ZERO hardcoded conversational lookup tables or DB-receipt / API-key templates in responders
+  const workerSrc = readFileSync(new URL("../worker-brain.js", import.meta.url), "utf8");
+  const coralSrc = readFileSync(new URL("../coral-engine.js", import.meta.url), "utf8");
+  const appSrc = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const combinedResponders = `${workerSrc}\n${coralSrc}`;
+
+  const forbiddenIdentifiers = [
+    "GREETING_SET",
+    "GREETING_EXACT",
+    "THANKS_SET",
+    "THANKS_EXACT",
+    "BYE_SET",
+    "FAREWELL_EXACT",
+    "PUSHBACK_MARKERS",
+    "FEEDBACK_MARKERS",
+    "respondLocalTurn",
+  ];
+  for (const id of forbiddenIdentifiers) {
+    assert.equal(combinedResponders.includes(id), false, `Forbidden hardcoded table/stub "${id}" found`);
+    assert.equal(appSrc.includes(id), false, `Forbidden reference "${id}" found in app.js`);
+  }
+
+  const forbiddenPhrases = [
+    "你好，我在",
+    "已写入浏览器本地 16K 记忆引擎",
+    "Persisted in browser local brain",
+    "配置仅存本机的 API Key",
+    "You're welcome",
+    "不客气，",
+    "offline preview mode",
+    "离线预览模式",
+    "我已经在本机记下了",
+  ];
+  for (const phrase of forbiddenPhrases) {
+    assert.equal(combinedResponders.includes(phrase), false, `Forbidden canned reply/receipt "${phrase}" found`);
+  }
+  assert.equal(/\beval\s*\(|new\s+Function\s*\(/.test(workerSrc), false, "worker-brain.js must never call eval/Function");
+
+  // 3. Unmounted brain reports honest knowledge_gap for ungrounded queries (never a fake greeting or DB receipt)
+  const brain = new LocalBrowserBrain();
+  await brain.init();
+  const hiTurn = await brain.processTurn("hi", { locale: "zh", contextCues: ["AI视频", "视频生成"] });
+  assert.equal(hiTurn.intent, "knowledge_gap");
   assert.equal(hiTurn.fuzzyCandidate, null);
+  assert.ok(!hiTurn.reply.includes("Higgsfield"));
+  assert.ok(!hiTurn.reply.includes("已写入浏览器本地"));
+  assert.ok(hiTurn.gap && hiTurn.gap.id.startsWith("gap-"));
 
-  // 3. Frustration/pushback ("你有病吗") must respond honestly, NEVER fall into "记下了" filler
-  const angryTurn = respondLocalTurn("你有病吗", { locale: "zh", contextCues: [] });
-  assert.equal(angryTurn.intent, "feedback");
-  assert.ok(!angryTurn.reply.includes("记下了"));
-  assert.ok(!angryTurn.reply.includes("工作记忆"));
-  assert.equal(angryTurn.fuzzyCandidate, null);
-
-  // 4. General knowledge / reasoning query while offline must honestly disclose offline preview mode
-  const qTurn = respondLocalTurn("帮我分析下今天科技新闻并写份总结", {
-    locale: "zh",
-    contextCues: [],
-    hasApiKey: false,
-    hasLiveNode: false,
-  });
-  assert.equal(qTurn.intent, "offline_preview");
-  assert.ok(qTurn.reply.includes("离线预览模式"));
-  assert.ok(!qTurn.reply.includes("记下了"));
-
-  // 5. Legitimate fuzzy match ("hug..." with video context) asks for confirmation instead of silently saving
-  const fuzzyTurn = respondLocalTurn("hug...", { locale: "zh", contextCues: ["AI视频", "视频生成"] });
+  // 4. Legitimate guarded fuzzy recall ("hug..." with video context) still asks explicit confirmation
+  const fuzzyTurn = await brain.processTurn("hug...", { locale: "zh", contextCues: ["AI视频", "视频生成"] });
   assert.equal(fuzzyTurn.intent, "fuzzy_suggest");
   assert.equal(fuzzyTurn.fuzzyCandidate.canonical, "Higgsfield");
   assert.ok(fuzzyTurn.reply.includes("确认后"));
-  assert.ok(!fuzzyTurn.reply.includes("我已经在本机记下了"));
+});
+
+test("SDMEM001 v2 binary parity, OPFS streaming + tamper rejection, AST verifier, and honest gap -> background resolution", async () => {
+  const { readFileSync } = await import("node:fs");
+  const {
+    blake2b,
+    encodeSdmemV2Shard,
+    hashVecSDMEM,
+    OpfsShardStore,
+    SdmemV2Shard,
+    sha256HexBytes,
+  } = await import("../sdmem-v2.js");
+  const { LocalBrowserBrain, verifySymbolicQuery } = await import("../worker-brain.js");
+
+  // 1. Bit-exact RFC 7693 BLAKE2b-128 & _hash_vec parity against Python memory_layer.py
+  const bHex = Array.from(blake2b("coral", { digestSize: 16, person: "sd-pkkey" }), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  assert.equal(bHex, "9a8881b721b65d9e19bc8eebe6d57a17");
+  const hv = hashVecSDMEM("coral memory", 32, "sd-pkkey");
+  assert.deepEqual(Array.from(hv.slice(0, 8)), [-0.25, 0, 0, 0, 0, -0.25, 0, 0]);
+
+  // 2. Read canonical cross-platform golden_v2.sdmem fixture
+  const goldenBytes = readFileSync(
+    new URL("../../ios/SecDogieLife/Tests/SecDogieLifeTests/Resources/golden_v2.sdmem", import.meta.url),
+  );
+  const golden = new SdmemV2Shard(goldenBytes, { id: "golden" });
+  assert.equal(golden.version, 2);
+  assert.equal(golden.recordCount, 6);
+  assert.equal(golden.readMeta(0).c, "ali:anchor30b");
+
+  // 3. Read & verify SHA-256 of shipped first-party site/assets/genesis-core.sdmem
+  const manifest = JSON.parse(readFileSync(new URL("../assets/genesis-manifest.json", import.meta.url), "utf8"));
+  const coreEntry = manifest.shards.find((s) => s.id === "genesis-core");
+  assert.ok(coreEntry && coreEntry.records > 0 && coreEntry.sha256.length === 64);
+  const coreBytes = readFileSync(new URL("../assets/genesis-core.sdmem", import.meta.url));
+  const coreShard = await SdmemV2Shard.fromVerifiedBytes(coreBytes, {
+    id: "genesis-core",
+    expectedSha256: coreEntry.sha256,
+  });
+  assert.equal(coreShard.recordCount, coreEntry.records);
+
+  // Tampered shard MUST fail SHA-256 verification fail-closed
+  const tampered = new Uint8Array(coreBytes);
+  tampered[tampered.length - 1] ^= 0xff;
+  await assert.rejects(
+    () => SdmemV2Shard.fromVerifiedBytes(tampered, { id: "genesis-core", expectedSha256: coreEntry.sha256 }),
+    /SHA-256 mismatch/,
+  );
+
+  // 4. Pure-JS encodeSdmemV2Shard round-trip
+  const customBytes = encodeSdmemV2Shard([
+    {
+      conceptId: "custom:quasar",
+      keyText: "relativistic quasar jet synchrotron radiation",
+      valueText: "Active galactic nuclei emit beamed synchrotron radiation.",
+      metadata: {
+        title: "Quasar Synchrotron Jet",
+        summary: "Relativistic jets in quasars emit polarized synchrotron radiation across radio to gamma bands.",
+        tags: ["quasar", "synchrotron", "astrophysics"],
+      },
+    },
+  ]);
+  const customSha = await sha256HexBytes(customBytes);
+  const customParsed = await SdmemV2Shard.fromVerifiedBytes(customBytes, { id: "custom", expectedSha256: customSha });
+  assert.equal(customParsed.recordCount, 1);
+  assert.equal(customParsed.queryText("quasar synchrotron radiation", { minScore: 0.42 }).hits[0].conceptId, "custom:quasar");
+
+  // 5. Real OPFS streaming persistence & tamper fail-closed via injectable FileSystemDirectoryHandle
+  const fakeFs = new Map();
+  const makeDirHandle = (prefix = "") => ({
+    async getDirectoryHandle(name) {
+      return makeDirHandle(`${prefix}${name}/`);
+    },
+    async getFileHandle(name, { create = false } = {}) {
+      const key = `${prefix}${name}`;
+      if (!fakeFs.has(key)) {
+        if (!create) throw new Error(`NotFoundError: ${key}`);
+        fakeFs.set(key, new Uint8Array(0));
+      }
+      return {
+        async getFile() {
+          const data = fakeFs.get(key);
+          return {
+            async arrayBuffer() { return data.slice().buffer; },
+            async text() { return new TextDecoder().decode(data); },
+          };
+        },
+        async createWritable() {
+          const chunks = [];
+          return {
+            async write(chunk) {
+              chunks.push(chunk instanceof Uint8Array ? chunk.slice() : new Uint8Array(chunk));
+            },
+            async close() {
+              const total = chunks.reduce((s, c) => s + c.byteLength, 0);
+              const merged = new Uint8Array(total);
+              let off = 0;
+              for (const c of chunks) { merged.set(c, off); off += c.byteLength; }
+              fakeFs.set(key, merged);
+            },
+          };
+        },
+      };
+    },
+  });
+  const opfsRoot = makeDirHandle("");
+  const store1 = new OpfsShardStore({ storageRoot: opfsRoot });
+  await store1.init();
+  assert.equal(store1.backend, "opfs");
+  await store1.putShard("genesis-core", coreBytes, { expectedSha256: coreEntry.sha256, source: "genesis" });
+  assert.equal(store1.totalRecords(), coreEntry.records);
+
+  // Re-open OPFS store -> shard survives reload
+  const store2 = new OpfsShardStore({ storageRoot: opfsRoot });
+  await store2.init();
+  assert.equal(store2.shardCount ?? store2.shards.size, 1);
+  assert.equal(store2.totalRecords(), coreEntry.records);
+
+  // Corrupt OPFS file on disk -> fail-closed rejection on next mount
+  const storedRaw = fakeFs.get("secdogie-sdmem-v2/genesis-core.sdmem");
+  storedRaw[50] ^= 0x01;
+  const store3 = new OpfsShardStore({ storageRoot: opfsRoot });
+  await store3.init();
+  assert.equal(store3.shards.size, 0);
+
+  // 6. Recursive-descent AST symbolic verifier (zero eval)
+  assert.equal(verifySymbolicQuery("2^100 + 7").answer, (2n ** 100n + 7n).toString());
+  assert.equal(verifySymbolicQuery("modinv(3, 11)").answer, "4");
+  assert.equal(verifySymbolicQuery("powmod(2, 10, 1000)").answer, "24");
+  assert.equal(verifySymbolicQuery("crc16('123456789')").answer, "0x29B1");
+  const quad = verifySymbolicQuery("solve x^2 - 5x + 6 = 0");
+  assert.deepEqual(quad.solutions, ["2", "3"]);
+  assert.equal(quad.residual, "0");
+  const seq = verifySymbolicQuery("2, 6, 12, 20, 30, ?");
+  assert.equal(seq.answer, "42");
+  const euler = verifySymbolicQuery("forall n in [0, 50]: is_prime(n^2 + n + 41)");
+  assert.equal(euler.status, "falsified");
+  assert.equal(euler.counterexample.n, 40);
+  assert.ok(euler.answer.includes("1681"));
+  const gauss = verifySymbolicQuery("forall n in [0, 80]: (n + 1)^2 - n^2 == 2n + 1");
+  assert.equal(gauss.status, "verified");
+  assert.equal(gauss.checkedCount, 81);
+
+  // 7. End-to-end honest knowledge_gap -> background OPFS ingestion -> proactive gap_resolved
+  const freshOpfs = makeDirHandle("fresh/");
+  const brain = new LocalBrowserBrain({ storageRoot: freshOpfs });
+  await brain.init();
+  const gapTurn = await brain.processTurn("Explain SDMEM001 binary shard format", { locale: "en" });
+  assert.equal(gapTurn.intent, "knowledge_gap");
+  assert.equal(brain.status().pendingGaps, 1);
+
+  const unrelatedTurn = await brain.processTurn("zyxwvut unknown martian flavor", { locale: "en" });
+  assert.equal(unrelatedTurn.intent, "knowledge_gap");
+  assert.equal(brain.status().pendingGaps, 2);
+
+  // Background learning cycle streams genesis-core.sdmem via fake fetch -> resolves SDMEM001 gap ONLY!
+  const cycle = await brain.runLearningCycle({
+    manifestUrl: "https://secdogie.com/assets/genesis-manifest.json",
+    fetchImpl: async (url) => {
+      if (String(url) === "https://secdogie.com/assets/genesis-manifest.json") {
+        return new Response(JSON.stringify(manifest), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (String(url) === "https://secdogie.com/assets/genesis-core.sdmem") {
+        return new Response(coreBytes, { status: 200, headers: { "Content-Type": "application/octet-stream" } });
+      }
+      return new Response(`unexpected url: ${url}`, { status: 404 });
+    },
+  });
+  assert.equal(cycle.ingested.length, 1);
+  assert.equal(brain.status().shardCount, 1);
+  assert.equal(brain.status().shardBackend, "opfs");
+  assert.equal(cycle.resolved.length, 1);
+  assert.equal(cycle.resolved[0].type, "gap_resolved");
+  assert.equal(cycle.resolved[0].gapId, gapTurn.gap.id);
+  assert.ok(cycle.resolved[0].reply.includes("Base-3"));
+  assert.equal(cycle.pendingCount, 1); // unrelated martian flavor stays honestly unresolved!
+
+  // Subsequent grounded query resolves directly via SDMEM001 v2 + HippoRAG PPR
+  const grounded = await brain.processTurn("SecDogie 是谁 架构", { locale: "zh" });
+  assert.equal(grounded.intent, "grounded_recall");
+  assert.equal(grounded.shardHits[0].conceptId, "secdogie:identity");
+  assert.ok(grounded.reply.includes("人工生命智能"));
 });
 
 test("ALI Stage 1/2: 30B HippocampalAnchor CRC-16 parity, super-additive topology, Silent-by-Default gate, <=256B StatePulse & TestFlight manifest", async () => {
@@ -878,8 +1085,10 @@ test("WebGL2 Liquid Glass compositor: valid GLSL ES 3.00 Snell shaders, gating, 
   assert.ok(html.includes('data-liquid-glass="card"'), "Missing card data-liquid-glass surfaces");
   assert.ok(html.includes('data-liquid-glass="strong"'), "Missing strong data-liquid-glass surfaces");
   const sw = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("secdogie-coral-v2.3.0-gl"), "Missing updated sw.js CACHE_NAME");
+  assert.ok(sw.includes("secdogie-coral-v2.3.1-sdmem"), "Missing updated sw.js CACHE_NAME");
   assert.ok(sw.includes("./liquid_glass_gl.js"), "Missing ./liquid_glass_gl.js in sw.js PRECACHE_URLS");
+  assert.ok(sw.includes("./sdmem-v2.js"), "Missing ./sdmem-v2.js in sw.js PRECACHE_URLS");
+  assert.ok(sw.includes("./assets/genesis-core.sdmem"), "Missing ./assets/genesis-core.sdmem in sw.js PRECACHE_URLS");
 });
 
 

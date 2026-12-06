@@ -20,7 +20,6 @@ import {
   evaluateUtteranceGate,
   generateOrImportLocalKey,
   packAnchor30B,
-  respondLocalTurn,
   unpackAnchor30B,
 } from "./coral-engine.js";
 import { initLiquidGlassCompositor } from "./liquid_glass_gl.js";
@@ -35,8 +34,10 @@ const STORAGE_HISTORY = "secdogie_e2ee_history_v1";
 const STORAGE_ALIASES = "secdogie_confirmed_aliases_v1";
 const STORAGE_USERNAME = "secdogie_username_v1";
 const STORAGE_ENTERED = "secdogie_workspace_entered_v1";
+const STORAGE_LOCAL_PORT = "secdogie_local_port_v1";
 
 const DEFAULT_LOCAL_PORT = 47158;
+const LOCAL_PORT_CANDIDATES = [47158, 47159, 47160];
 const LOCAL_PROBE_TIMEOUT_MS = 1200;
 const DEFAULT_HUB_DISPLAY = "https://ai.am000.dpdns.org";
 
@@ -57,10 +58,47 @@ function resolveLocalApiBase() {
         return `http://127.0.0.1:${p}`;
       }
     }
+    const saved = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_LOCAL_PORT) : "";
+    if (saved) {
+      const sp = Number(saved);
+      if (Number.isInteger(sp) && sp >= 1 && sp <= 65535) {
+        return `http://127.0.0.1:${sp}`;
+      }
+    }
   } catch {
     // ignore
   }
   return `http://127.0.0.1:${DEFAULT_LOCAL_PORT}`;
+}
+
+function localLoopbackCandidates() {
+  const seen = new Set();
+  const list = [];
+  const add = (url) => {
+    if (url && !seen.has(url)) {
+      seen.add(url);
+      list.push(url);
+    }
+  };
+  add(state?.localApiBase || resolveLocalApiBase());
+  try {
+    const raw = new URLSearchParams(window.location.search).get("local_port");
+    if (raw) {
+      const p = Number(raw);
+      if (Number.isInteger(p) && p >= 1 && p <= 65535) {
+        add(`http://127.0.0.1:${p}`);
+        add(`http://localhost:${p}`);
+        return list; // explicit ?local_port= pins target
+      }
+    }
+  } catch {
+    // ignore
+  }
+  for (const p of LOCAL_PORT_CANDIDATES) {
+    add(`http://127.0.0.1:${p}`);
+  }
+  add(`http://localhost:${DEFAULT_LOCAL_PORT}`);
+  return list;
 }
 
 export function isIOSDevice() {
@@ -1314,6 +1352,14 @@ async function callBrain(type, payload = {}) {
     }
     case "turn":
       return fb.processTurn(payload.text, payload);
+    case "ingest_shard":
+      return fb.ingestShardBytes(payload.id, payload.bytes, payload);
+    case "ingest_manifest":
+      return fb.ingestManifest(payload);
+    case "learning_cycle":
+      return fb.runLearningCycle(payload);
+    case "learning_queue":
+      return { queue: fb.learningQueue, status: fb.status() };
     case "append_dialogue":
       return fb.appendDialogue(payload.entry);
     case "clear_dialogue":
@@ -1357,7 +1403,7 @@ function hexToUint8(hex) {
 function applyBrainStatus(st) {
   if (!st) return;
   state.brainStatus = st;
-  if (state.runtimeMode === "BROWSER_STANDALONE" && !state.demo) {
+  if (state.runtimeMode === "BROWSER_STANDALONE") {
     state.anchorCount = Number(st.anchorCount || 0);
     state.worldModelVer = Number(st.worldModelVer || 1);
     state.hlcCounter = Number(st.hlcCounter || 0);
@@ -1365,25 +1411,32 @@ function applyBrainStatus(st) {
       const parsed = hexToUint8(st.latestAnchorHex);
       if (parsed) state.latestAnchorBytes = parsed;
     }
+    const storeTag = st.shardBackend === "opfs" ? "OPFS" : st.storageMode === "indexeddb" ? "IndexedDB" : "RAM";
     state.nodes = [
       {
         node_id: "browser-local",
         short: state.isIOS ? "iPhone" : "Browser",
-        label: state.isIOS ? "iOS Safari · Local Brain" : `Web Worker · ${st.storageMode === "indexeddb" ? "IndexedDB" : "RAM"}`,
+        label: state.isIOS ? `iOS Safari · ${storeTag}` : `Web Worker · ${storeTag}`,
         did: st.did || "did:key:local",
-        link_tier: st.storageMode === "indexeddb" ? "IndexedDB" : "Local RAM",
+        link_tier: storeTag,
         latency_ms: 0.4,
         online: true,
         offlineAutonomous: true,
         pendingAnchors: 0,
       },
     ];
+    const totalBytes = Number(st.shardBytes || 0) + Number(st.anchorSlabBytes || 0);
     state.genesis = {
       tier: "standard",
-      mountedShards: 0,
-      totalMb: Number(((st.anchorSlabBytes || 0) / (1024 * 1024)).toFixed(3)),
+      mountedShards: Number(st.shardCount || 0),
+      totalMb: Number((totalBytes / (1024 * 1024)).toFixed(3)),
       budgetGb: 3.0,
-      activeDomain: st.slotCount > 0 ? `${st.slotCount} 16K slots` : "idle",
+      activeDomain:
+        Number(st.shardRecords || 0) > 0
+          ? `${st.shardRecords} SDMEM001 slots (${storeTag})`
+          : st.slotCount > 0
+            ? `${st.slotCount} 16K slots`
+            : "streaming",
       corticalTrained: false,
       paused: false,
     };
@@ -1491,23 +1544,171 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = LOCAL_PROBE_TIMEO
   }
 }
 
-async function probeLocalDaemon() {
+let peerBrainChannel = null;
+const peerBrainPending = new Map();
+let learningCycleInFlight = null;
+let autoAttachInstalled = false;
+
+function attachPeerBrainChannel(dc) {
+  if (!dc) return;
+  peerBrainChannel = dc;
+  dc.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(typeof ev.data === "string" ? ev.data : "");
+      if (msg && msg.id && peerBrainPending.has(msg.id)) {
+        const entry = peerBrainPending.get(msg.id);
+        peerBrainPending.delete(msg.id);
+        clearTimeout(entry.timer);
+        entry.resolve(msg);
+      }
+    } catch {
+      // Ignore non-JSON frames on peer channel
+    }
+  };
+  dc.onclose = () => {
+    if (peerBrainChannel === dc) peerBrainChannel = null;
+  };
+}
+
+function tryWebRtcPeerTurn(text, locale, timeoutMs = 5000) {
+  if (!peerBrainChannel || peerBrainChannel.readyState !== "open") return Promise.resolve(null);
+  const reqId = `rtc-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      peerBrainPending.delete(reqId);
+      resolve(null);
+    }, timeoutMs);
+    peerBrainPending.set(reqId, { resolve, timer });
+    try {
+      peerBrainChannel.send(JSON.stringify({ type: "turn", id: reqId, text, locale }));
+    } catch {
+      clearTimeout(timer);
+      peerBrainPending.delete(reqId);
+      resolve(null);
+    }
+  });
+}
+
+async function probeSingleDaemonBase(base, timeoutMs) {
+  try {
+    const resp = await fetchWithTimeout(
+      `${base}/api/local/health`,
+      { method: "GET", mode: "cors", cache: "no-store" },
+      timeoutMs,
+    );
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    return data && data.ok ? { base, health: data } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function probeLocalDaemon({ timeoutMs = LOCAL_PROBE_TIMEOUT_MS } = {}) {
   if (state.isIOS) {
     state.localProbeSkippedIOS = true;
     return null;
   }
+  const candidates = localLoopbackCandidates();
+  // First check primary configured/saved endpoint; race alternates in parallel so startup stays fast
+  const checks = candidates.map((base) => probeSingleDaemonBase(base, timeoutMs));
+  const settled = await new Promise((resolve) => {
+    let remaining = checks.length;
+    let done = false;
+    if (!remaining) { resolve(null); return; }
+    for (const p of checks) {
+      p.then((hit) => {
+        if (!done && hit) {
+          done = true;
+          resolve(hit);
+          return;
+        }
+        remaining -= 1;
+        if (!done && remaining === 0) resolve(null);
+      });
+    }
+  });
+  if (!settled) return null;
+  state.localApiBase = settled.base;
   try {
-    const resp = await fetchWithTimeout(
-      `${state.localApiBase}/api/local/health`,
-      { method: "GET", mode: "cors", cache: "no-store" },
-      LOCAL_PROBE_TIMEOUT_MS,
-    );
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    return data && data.ok ? data : null;
+    const u = new URL(settled.base);
+    if (u.port) safeSetStorage(STORAGE_LOCAL_PORT, u.port);
   } catch {
-    return null;
+    // ignore
   }
+  return settled.health;
+}
+
+async function triggerBackgroundLearningCycle({ includeDaemon = false } = {}) {
+  if (learningCycleInFlight) return learningCycleInFlight;
+  learningCycleInFlight = (async () => {
+    try {
+      await initBrainOnce();
+      const isFile = typeof window !== "undefined" && window.location?.protocol === "file:";
+      const inlineGenesis = typeof globalThis !== "undefined" ? globalThis.__INLINE_GENESIS__ || null : null;
+      const payload = {
+        manifestUrl: !isFile && !inlineGenesis ? new URL("./assets/genesis-manifest.json", window.location.href).toString() : "",
+        manifestData: inlineGenesis?.manifest || null,
+        inlineShards: inlineGenesis?.shards || null,
+        localDaemonBase: includeDaemon && state.runtimeMode === "LIVE_LOCAL" ? state.localApiBase : "",
+      };
+      const res = await callBrain("learning_cycle", payload);
+      if (res?.status) {
+        applyBrainStatus(res.status);
+        renderPulseCanvas();
+        renderSyncInspector();
+      }
+      if (Array.isArray(res?.resolved) && res.resolved.length) {
+        for (const evt of res.resolved) {
+          if (!evt || !evt.reply) continue;
+          const dup = state.streamItems.some((x) => x.gapId && x.gapId === evt.gapId);
+          if (dup) continue;
+          const item = {
+            id: `gap-${evt.gapId}-${Date.now()}`,
+            gapId: evt.gapId,
+            role: "ali",
+            kind: "sleep",
+            provenance: state.isIOS ? "SecDogie · iOS 后台发现" : "SecDogie · Genesis OPFS",
+            text: evt.reply,
+            ts: nowTimeLabel(),
+            ts_ms: Date.now(),
+            traces: Array.isArray(evt.traces) ? evt.traces : [],
+          };
+          state.freshStreamId = item.id;
+          state.streamItems.push(item);
+          await callBrain("append_dialogue", { entry: item }).catch(() => {});
+        }
+        renderDialogueStream();
+      }
+      return res;
+    } catch {
+      return null;
+    } finally {
+      learningCycleInFlight = null;
+    }
+  })();
+  return learningCycleInFlight;
+}
+
+function installAutoAttachListeners() {
+  if (autoAttachInstalled || typeof window === "undefined") return;
+  autoAttachInstalled = true;
+  const tryReattach = () => {
+    if (state.isIOS || state.runtimeMode === "LIVE_LOCAL" || document.hidden) return;
+    probeLocalDaemon({ timeoutMs: 450 })
+      .then((h) => {
+        if (h && state.runtimeMode !== "LIVE_LOCAL") {
+          detectRuntimeMode().catch(() => {});
+        }
+      })
+      .catch(() => {});
+  };
+  window.addEventListener("focus", tryReattach, { passive: true });
+  window.addEventListener("online", tryReattach, { passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) tryReattach();
+  });
+  setInterval(tryReattach, 15000);
 }
 
 async function pullLocalDialogue(initial = false) {
@@ -1767,7 +1968,7 @@ export async function detectRuntimeMode() {
     return state.runtimeMode;
   }
 
-  // Tier 1: Probe loopback secdogie-life daemon (1.2s timeout, Chrome/Edge PNA compatible)
+  // Tier 1: Probe loopback secdogie-life daemon across candidate ports (Chrome/Edge PNA compatible)
   const [health] = await Promise.all([probeLocalDaemon(), initBrainOnce()]);
   if (health) {
     const switched = state.runtimeMode !== "LIVE_LOCAL";
@@ -1777,6 +1978,7 @@ export async function detectRuntimeMode() {
     if (!state.localWs || state.localWs.readyState > 1) {
       connectLocalSocket(health.ws_url);
     }
+    triggerBackgroundLearningCycle({ includeDaemon: true }).catch(() => {});
     renderAllPanels();
     return state.runtimeMode;
   }
@@ -1787,12 +1989,14 @@ export async function detectRuntimeMode() {
   // Tier 2: Probe remote UserEdgeHub topology via Worker signaling
   const meshOk = await probeRemoteMesh();
   if (meshOk) {
+    triggerBackgroundLearningCycle({ includeDaemon: false }).catch(() => {});
     renderAllPanels();
     return state.runtimeMode;
   }
 
-  // Tier 3: Genuine Browser-Standalone Web Worker + IndexedDB engine
+  // Tier 3: Unified Browser-Standalone Web Worker + OPFS SDMEM001 v2 engine
   await enterStandaloneMode();
+  triggerBackgroundLearningCycle({ includeDaemon: false }).catch(() => {});
   renderAllPanels();
   return state.runtimeMode;
 }
@@ -3194,8 +3398,19 @@ async function handleHumanReply(raw) {
     let traces = [];
     let fuzzyCandidate = null;
 
-    // Path 1: Real LIVE_LOCAL daemon over loopback 127.0.0.1:47158
-    if (state.runtimeMode === "LIVE_LOCAL" && !state.demo) {
+    // Pre-send fast auto-attach if a local secdogie-life daemon came online recently (desktop only)
+    if (state.runtimeMode !== "LIVE_LOCAL" && !state.isIOS) {
+      const quick = await probeLocalDaemon({ timeoutMs: 280 });
+      if (quick) {
+        state.runtimeMode = "LIVE_LOCAL";
+        applyLocalHealth(quick);
+        if (!state.localWs || state.localWs.readyState > 1) connectLocalSocket(quick.ws_url);
+        triggerBackgroundLearningCycle({ includeDaemon: true }).catch(() => {});
+      }
+    }
+
+    // Path 1: Real LIVE_LOCAL daemon over loopback (UnifiedFrontierReasoner + VerifierLoop + Discovery)
+    if (state.runtimeMode === "LIVE_LOCAL") {
       try {
         const resp = await fetchWithTimeout(
           `${state.localApiBase}/api/local/dialogue`,
@@ -3220,29 +3435,25 @@ async function handleHumanReply(raw) {
         provenance = `SecDogie · ${data.node_id || state.localHealth?.node_id || "local"}`;
         traces = Array.isArray(data.traces) ? data.traces : [];
       } catch {
-        // Local daemon stopped mid-session -> seamlessly downgrade to Web Worker + IndexedDB!
+        // Local daemon stopped mid-session -> seamlessly downgrade to Web Worker + OPFS shards
         await downgradeFromLocalDaemon();
       }
     }
 
-    // Path 2: Demo sandbox (?demo=1 explicit flag)
-    if (!replyText && state.demo) {
-      const hasApiKey = Boolean(safeGetStorage(STORAGE_APIKEY_ENC, ""));
-      const res = respondLocalTurn(text, {
-        locale: state.locale,
-        contextCues: state.contextCues,
-        onlineNodes: state.nodes,
-        hasApiKey,
-        hasLiveNode: state.hasLiveNode,
-        confirmedAliases: state.confirmedAliases,
-      });
-      state.contextCues = res.updatedCues;
-      replyText = res.reply;
-      fuzzyCandidate = res.fuzzyCandidate;
-      traces = res.traces || [];
+    // Path 2: Paired WebRTC RTCDataChannel ("secdogie-brain") peer brain when in LIVE_MESH
+    if (!replyText && state.runtimeMode === "LIVE_MESH") {
+      const peerRes = await tryWebRtcPeerTurn(text, state.locale, 5500);
+      if (peerRes && peerRes.reply) {
+        replyText = String(peerRes.reply);
+        provenance = `SecDogie · ${peerRes.node_id || "WebRTC Peer"}`;
+        traces = Array.isArray(peerRes.traces)
+          ? peerRes.traces
+          : [{ title: "WebRTC P2P Brain", detail: "RTCDataChannel secdogie-brain (E2EE)" }];
+      }
     }
 
-    // Path 3: Real Browser-Standalone Web Worker + IndexedDB (+ optional client-local API key call)
+    // Path 3: Unified Browser-Standalone Cognitive Pipeline (SDMEM001 v2 OPFS + 16K VSA + HippoRAG PPR + AST Verifier)
+    let enqueuedGap = false;
     if (!replyText) {
       await initBrainOnce();
       const apiCfg = await loadLocalApiKeyConfig();
@@ -3251,7 +3462,6 @@ async function handleHumanReply(raw) {
         locale: state.locale,
         contextCues: state.contextCues,
         confirmedAliases: state.confirmedAliases,
-        hasExternalKey: Boolean(apiCfg),
       });
       if (workerRes.status) applyBrainStatus(workerRes.status);
       if (workerRes.anchor?.raw_hex?.length === 60) {
@@ -3264,12 +3474,14 @@ async function handleHumanReply(raw) {
       traces = Array.isArray(workerRes.traces) ? [...workerRes.traces] : [];
       replyText = workerRes.reply;
       provenance = state.isIOS ? "SecDogie · iOS 本地脑" : "SecDogie · Web Worker";
+      enqueuedGap = workerRes.intent === "knowledge_gap";
 
-      if (apiCfg && workerRes.intent === "local_vsa") {
+      if (apiCfg && (workerRes.intent === "knowledge_gap" || workerRes.intent === "grounded_recall")) {
         try {
           const ext = await callExternalModelDirect(apiCfg, text, workerRes.hits || []);
           replyText = ext.text;
           provenance = `SecDogie · ${ext.provider}`;
+          enqueuedGap = false;
           traces.unshift({
             title: "Direct Client-Local Model Call",
             detail: `${ext.provider}/${ext.model} · key decrypted via WebCrypto AES-GCM (zero cloud relay)`,
@@ -3277,13 +3489,19 @@ async function handleHumanReply(raw) {
         } catch (err) {
           traces.unshift({
             title: "External Model Fallback",
-            detail: `${err?.message || err} · fell back to real local 16K VSA recall`,
+            detail: `${err?.message || err} · preserved local cognitive pipeline output`,
           });
         }
       }
 
-      // Persist both turns in IndexedDB via Web Worker so reloads & offline launches keep full thread!
+      // Persist turn in IndexedDB via Web Worker so reloads & offline launches keep full thread
       await callBrain("append_dialogue", { entry: userItem }).catch(() => {});
+      if (enqueuedGap) {
+        // Autonomously stream unmounted Genesis / daemon SDMEM001 shards and re-check the gap
+        setTimeout(() => {
+          triggerBackgroundLearningCycle({ includeDaemon: false }).catch(() => {});
+        }, 60);
+      }
     }
 
     const elapsed = Math.max(0.4, Number((performance.now() - t0).toFixed(1)));
@@ -3906,8 +4124,22 @@ window.__secdogieRuntime = {
     localApiBase: state.localApiBase,
     localHealth: state.localHealth,
     brainStatus: state.brainStatus,
+    shardCount: Number(state.brainStatus?.shardCount || 0),
+    shardRecords: Number(state.brainStatus?.shardRecords || 0),
+    shardBackend: state.brainStatus?.shardBackend || "memory",
+    pendingGaps: Number(state.brainStatus?.pendingGaps || 0),
     streamCount: state.streamItems.length,
+    peerBrainReady: Boolean(peerBrainChannel && peerBrainChannel.readyState === "open"),
   }),
+  getShardSummary: () => ({
+    backend: state.brainStatus?.shardBackend || "memory",
+    shardCount: Number(state.brainStatus?.shardCount || 0),
+    shardRecords: Number(state.brainStatus?.shardRecords || 0),
+    shardBytes: Number(state.brainStatus?.shardBytes || 0),
+    shards: state.brainStatus?.shards || [],
+  }),
+  runLearningCycle: (opts = {}) => triggerBackgroundLearningCycle(opts),
+  registerPeerBrainChannel: (dc) => attachPeerBrainChannel(dc),
   detectRuntimeMode,
 };
 
@@ -3915,6 +4147,7 @@ async function boot() {
   applyTheme(state.theme, false);
   glassCompositor = initLiquidGlassCompositor();
   registerServiceWorker();
+  installAutoAttachListeners();
 
   if (window.matchMedia) {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");

@@ -1,0 +1,33 @@
+{
+  "schema": "secdogie.genesis.manifest.v1",
+  "format": "SDMEM001",
+  "format_version": 2,
+  "shards": [
+    {
+      "id": "genesis-core",
+      "url": "./genesis-core.sdmem",
+      "bytes": 19012,
+      "sha256": "590da93600bf9578e92158c217736ff37a11bb4f87cfa809e5c66c250e93a13f",
+      "records": 25,
+      "num_subkeys": 8,
+      "key_dim": 64,
+      "value_dim": 64,
+      "domains": [
+        "algorithms",
+        "architecture",
+        "code_quadruple",
+        "cognition",
+        "cryptography",
+        "dense_aphorism",
+        "first_principles",
+        "formal_math",
+        "mathematics",
+        "memory",
+        "physics",
+        "runtime",
+        "security"
+      ],
+      "description": "Compact first-party SDMEM001 v2 seed shard (SEED_HIGH_DENSITY_CORPUS + architecture/STEM invariants)."
+    }
+  ]
+}

@@ -1,15 +1,26 @@
 /**
- * SecDogie Browser-Standalone Web Worker Brain (`worker-brain.js`).
+ * SecDogie Browser-Standalone Cognitive Web Worker (`worker-brain.js`).
  *
- * Runs genuine local computation off the UI thread with real IndexedDB persistence
- * (survives page reloads & works 100% offline on desktop & iOS Safari PWA):
- *   1. 16,384-dim lightweight sparse VSA projection (K=128 sorted uint16 + Delta-Varint).
- *   2. Exact 30-byte CRC-16-CCITT HippocampalAnchor encoding, export & zero-conflict merge.
- *   3. Lightweight HippoRAG Personalized PageRank (PPR) multi-hop concept co-occurrence graph.
- *   4. Local recurrent predictive-coding settling + SYNTHETIC_SLEEP consolidation.
- *   5. Device-local persistent Ed25519 DID keypair (pure-JS fallback on iOS Safari).
+ * Strictly non-repetitive, zero hardcoded conversational reply lookup tables,
+ * zero DB-write receipt templates, and zero `eval` / `new Function`.
  *
- * Also exports pure functions so Node `node --test` can unit-test every kernel directly.
+ * Every response is produced strictly by one of three genuine local pipelines:
+ *   1. `verified_symbolic`: recursive-descent AST verifier (exact BigInt/float
+ *      arithmetic, number-theory functions, equality/congruence residuals,
+ *      bounded universal integer falsify-first invariant checking, 1-variable
+ *      linear & quadratic equation solver with back-substitution, and
+ *      finite-difference polynomial sequence extrapolation).
+ *   2. `grounded_recall`: high-confidence recall over real OPFS-mounted
+ *      `SDMEM001` v2 binary shards (`sim >= 0.42`) or prior non-self 16K sparse
+ *      VSA episodic memory (`sim >= 0.48`), enriched by HippoRAG Personalized
+ *      PageRank (PPR) multi-hop evidence paths (plus explicit user-confirmed
+ *      local aliases and guarded phonetic fuzzy confirmation).
+ *   3. `knowledge_gap`: when query concepts fall below strict confidence
+ *      thresholds across currently mounted shards & episodic slots, states the
+ *      exact ungrounded concepts and mounted capacity honestly, records the 30B
+ *      anchor silently in `traces` only, and enqueues an autonomous background
+ *      Genesis / daemon shard-ingestion cycle that proactively emits
+ *      `gap_resolved` ONLY when newly grounded or verified.
  */
 import {
   ANCHOR_BYTES,
@@ -18,7 +29,6 @@ import {
   encodeDeltaVarint,
   fuzzyRecall,
   packAnchor30B,
-  runTernaryBenchmark,
   sparseIntersectionCount,
   unpackAnchor30B,
 } from "./coral-engine.js";
@@ -29,11 +39,16 @@ import {
   generateEd25519Identity,
   signEd25519,
 } from "./ed25519.js";
+import { OpfsShardStore } from "./sdmem-v2.js";
 
 export const VSA_DIM = 16384;
 export const VSA_ACTIVE_K = 128;
+export const DEFAULT_MIN_SHARD_SCORE = 0.42;
+export const DEFAULT_MIN_EPISODIC_SCORE = 0.48;
+export const DEFAULT_MIN_EPISODIC_BITS = 10;
+
 const IDB_NAME = "secdogie_brain_v2";
-const IDB_VERSION = 1;
+const IDB_VERSION = 2;
 
 // ---------------------------------------------------------------------------
 // 1. Tokenization & 16,384-dim Lightweight Sparse VSA Projection
@@ -51,7 +66,11 @@ export function tokenizeCoord(text) {
   };
   for (const ch of String(text || "")) {
     const code = ch.codePointAt(0);
-    if ((code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf)) {
+    if (
+      (code >= 0x4e00 && code <= 0x9fff) ||
+      (code >= 0x3400 && code <= 0x4dbf) ||
+      (code >= 0x3040 && code <= 0x30ff)
+    ) {
       flush();
       toks.push(ch);
     } else if (/[\p{L}\p{N}_]/u.test(ch)) {
@@ -100,7 +119,7 @@ export function projectTextVSA16K(text) {
   for (let i = 0; i < toks.length; i++) {
     const tok = toks[i];
     tf.set(tok, (tf.get(tok) || 0) + 1);
-    const isConcept = tok.length >= 2 || tok.codePointAt(0) > 127;
+    const isConcept = tok.length >= 2 || (tok.codePointAt(0) || 0) > 127;
     if (isConcept && !seenC.has(tok) && concepts.length < 24) {
       seenC.add(tok);
       concepts.push(tok);
@@ -111,17 +130,15 @@ export function projectTextVSA16K(text) {
     }
   }
 
-  // Sparse accumulator over 16,384 dims via compact map (avoids 64KB zeroing per short query)
   const acc = new Map();
   const proj64 = new Float32Array(64);
 
   for (const [feat, count] of tf.entries()) {
-    const isCjk = feat.codePointAt(0) > 127;
+    const isCjk = (feat.codePointAt(0) || 0) > 127;
     const baseW = feat.includes("~") ? 0.9 : feat.length >= 4 || isCjk ? 1.6 : 0.45;
     const w = baseW * (1 + Math.log(Math.max(1, count)));
     let [s0, s1] = fnv1a64Pair(feat);
 
-    // 16 sparse signed slots in 16,384-dim Kanerva space per feature
     for (let k = 0; k < 16; k++) {
       s0 = (Math.imul(s0 ^ (s0 >>> 15), 0x85ebca6b) + s1 + k * 0x9e3779b1) >>> 0;
       s1 = (Math.imul(s1 ^ (s1 >>> 13), 0xc2b2ae35) ^ s0) >>> 0;
@@ -130,7 +147,6 @@ export function projectTextVSA16K(text) {
       acc.set(idx, (acc.get(idx) || 0) + sign * w);
     }
 
-    // 64-dim balanced projection for 8 x 8D RVQ sketch + recurrent settling
     let [p0, p1] = fnv1a64Pair(`rvq:${feat}`);
     for (let d = 0; d < 64; d++) {
       if ((d & 15) === 0) {
@@ -142,7 +158,6 @@ export function projectTextVSA16K(text) {
     }
   }
 
-  // Normalize proj64
   let normSq = 0;
   for (let d = 0; d < 64; d++) normSq += proj64[d] * proj64[d];
   const norm = Math.sqrt(normSq);
@@ -150,7 +165,6 @@ export function projectTextVSA16K(text) {
     for (let d = 0; d < 64; d++) proj64[d] /= norm;
   }
 
-  // Select top-K active positive/high-magnitude dimensions in 16,384-dim space
   const ranked = Array.from(acc.entries())
     .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]) || a[0] - b[0])
     .slice(0, VSA_ACTIVE_K)
@@ -159,7 +173,6 @@ export function projectTextVSA16K(text) {
   const activeIndices = new Uint16Array(ranked);
   const deltaVarint = encodeDeltaVarint(activeIndices);
 
-  // Pack 16-byte 8-subspace 2-stage sign+magnitude sketch matching 8 x uint16 layout
   const rvq16 = new Uint8Array(16);
   for (let sub = 0; sub < 8; sub++) {
     let coarse = 0;
@@ -238,8 +251,1005 @@ function shortDigestHex(bytes) {
   return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
 }
 
+function cleanTurn(text) {
+  return String(text || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^[\s.,!?;:()[\]{}<>"'“”‘’。，！？；：…~·_-]+/, "")
+    .replace(/[\s.,!?;:()[\]{}<>"'“”‘’。，！？；：…~·_-]+$/, "");
+}
+
+function extractMissingConceptLabels(text) {
+  const stop = new Set([
+    "the", "and", "for", "with", "that", "this", "from", "are", "was", "were", "what", "who",
+    "how", "why", "can", "you", "your", "about", "into", "tell", "explain", "is", "in", "of",
+    "to", "a", "an", "on", "at", "by", "or", "as", "it", "be", "do", "please",
+    "的", "了", "吗", "呢", "啊", "吧", "呀", "请", "问", "一", "下", "个", "和", "与", "在", "有", "这", "那",
+  ]);
+  const cleaned = String(text || "").trim();
+  const toks = tokenizeCoord(cleaned);
+  const labels = [];
+  const seen = new Set();
+  // Group adjacent non-ASCII runs into readable terms while keeping ASCII words intact
+  let cjkRun = "";
+  const flushCjk = () => {
+    if (cjkRun) {
+      const trimmed = cjkRun.replace(/[的了吗呢啊吧呀请问一下个]+$/g, "").replace(/^[请问]+/g, "");
+      const cand = trimmed || cjkRun;
+      if (cand && !seen.has(cand)) {
+        seen.add(cand);
+        labels.push(cand);
+      }
+      cjkRun = "";
+    }
+  };
+  for (const tok of toks) {
+    if ((tok.codePointAt(0) || 0) > 127) {
+      if (stop.has(tok) && cjkRun.length >= 2) {
+        flushCjk();
+      } else {
+        cjkRun += tok;
+      }
+    } else {
+      flushCjk();
+      if (tok.length >= 2 && !stop.has(tok) && !seen.has(tok)) {
+        seen.add(tok);
+        labels.push(tok);
+      }
+    }
+  }
+  flushCjk();
+  if (!labels.length && cleaned) labels.push(cleaned.slice(0, 32));
+  return labels.slice(0, 6);
+}
+
 // ---------------------------------------------------------------------------
-// 2. IndexedDB Persistence Layer (with graceful in-memory fallback)
+// 2. Deterministic Recursive-Descent Symbolic & Math Verifier (ZERO eval)
+// ---------------------------------------------------------------------------
+
+const MAX_AST_DEPTH = 32;
+const MAX_AST_STEPS = 4096;
+const MAX_FACTORIAL = 200n;
+const MAX_FIB = 500n;
+const MAX_POW_EXP = 2048n;
+const MAX_INVARIANT_SPAN = 2000;
+
+function bgAbs(x) { return x < 0n ? -x : x; }
+function bgGcd(a, b) {
+  let x = bgAbs(a);
+  let y = bgAbs(b);
+  while (y !== 0n) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+function bgLcm(a, b) {
+  if (a === 0n || b === 0n) return 0n;
+  return bgAbs((a / bgGcd(a, b)) * b);
+}
+function bgIsqrt(n) {
+  if (n < 0n) throw new Error("isqrt domain error (negative)");
+  if (n < 2n) return n;
+  let x = 1n << BigInt((n.toString(2).length + 1) >> 1);
+  while (true) {
+    const y = (x + n / x) >> 1n;
+    if (y >= x) return x;
+    x = y;
+  }
+}
+function bgPowMod(base, exp, mod) {
+  if (mod <= 0n) throw new Error("mod must be positive");
+  if (exp < 0n) {
+    const inv = bgModInv(base, mod);
+    return bgPowMod(inv, -exp, mod);
+  }
+  let res = 1n % mod;
+  let b = ((base % mod) + mod) % mod;
+  let e = exp;
+  while (e > 0n) {
+    if (e & 1n) res = (res * b) % mod;
+    b = (b * b) % mod;
+    e >>= 1n;
+  }
+  return res;
+}
+function bgModInv(a, m) {
+  if (m <= 0n) throw new Error("mod must be positive");
+  let oldR = ((a % m) + m) % m;
+  let r = m;
+  let oldS = 1n;
+  let s = 0n;
+  while (r !== 0n) {
+    const q = oldR / r;
+    [oldR, r] = [r, oldR - q * r];
+    [oldS, s] = [s, oldS - q * s];
+  }
+  if (oldR !== 1n) throw new Error(`no modular inverse: gcd(${a}, ${m}) = ${oldR}`);
+  return ((oldS % m) + m) % m;
+}
+function bgIsPrime(n) {
+  if (n < 2n) return false;
+  const small = [2n, 3n, 5n, 7n, 11n, 13n, 17n, 19n, 23n, 29n, 31n, 37n];
+  for (const p of small) {
+    if (n === p) return true;
+    if (n % p === 0n) return false;
+  }
+  if (n < 1681n) return true;
+  // Deterministic Miller-Rabin for all n < 3.317e24 using fixed bases
+  let d = n - 1n;
+  let s = 0;
+  while ((d & 1n) === 0n) {
+    d >>= 1n;
+    s++;
+  }
+  for (const a of small) {
+    if (a >= n) continue;
+    let x = bgPowMod(a, d, n);
+    if (x === 1n || x === n - 1n) continue;
+    let witness = true;
+    for (let r = 1; r < s; r++) {
+      x = (x * x) % n;
+      if (x === n - 1n) {
+        witness = false;
+        break;
+      }
+    }
+    if (witness) return false;
+  }
+  return true;
+}
+function bgSmallestFactor(n) {
+  const x = bgAbs(n);
+  if (x < 2n) return x;
+  if ((x & 1n) === 0n) return 2n;
+  const lim = bgIsqrt(x);
+  const cap = lim > 1000000n ? 1000000n : lim;
+  for (let d = 3n; d <= cap; d += 2n) {
+    if (x % d === 0n) return d;
+  }
+  return x;
+}
+function bgFactorize(n) {
+  let x = bgAbs(n);
+  if (x <= 1n) return [x];
+  const out = [];
+  while ((x & 1n) === 0n) { out.push(2n); x >>= 1n; }
+  let d = 3n;
+  while (d * d <= x && d <= 200000n) {
+    while (x % d === 0n) { out.push(d); x /= d; }
+    d += 2n;
+  }
+  if (x > 1n) out.push(x);
+  return out;
+}
+function bgFactorial(n) {
+  if (n < 0n || n > MAX_FACTORIAL) throw new Error(`factorial out of bounds [0, ${MAX_FACTORIAL}]`);
+  let r = 1n;
+  for (let i = 2n; i <= n; i++) r *= i;
+  return r;
+}
+function bgComb(n, k) {
+  if (n < 0n || k < 0n || k > n) return 0n;
+  if (n > 500n) throw new Error("comb n exceeds 500");
+  let kk = k > n - k ? n - k : k;
+  let num = 1n;
+  let den = 1n;
+  for (let i = 1n; i <= kk; i++) {
+    num *= n - kk + i;
+    den *= i;
+  }
+  return num / den;
+}
+function bgPerm(n, k) {
+  if (n < 0n || k < 0n || k > n) return 0n;
+  if (n > 300n) throw new Error("perm n exceeds 300");
+  let r = 1n;
+  for (let i = 0n; i < k; i++) r *= n - i;
+  return r;
+}
+function bgFib(n) {
+  if (n < 0n || n > MAX_FIB) throw new Error(`fib out of bounds [0, ${MAX_FIB}]`);
+  const fast = (k) => {
+    if (k === 0n) return [0n, 1n];
+    const [a, b] = fast(k >> 1n);
+    const c = a * (2n * b - a);
+    const d = a * a + b * b;
+    return (k & 1n) ? [d, c + d] : [c, d];
+  };
+  return fast(n)[0];
+}
+function bgBitCount(n) {
+  let x = bgAbs(n);
+  let c = 0n;
+  while (x > 0n) {
+    c += x & 1n;
+    x >>= 1n;
+  }
+  return c;
+}
+
+const KNOWN_MATH_FUNCS = new Set([
+  "gcd", "lcm", "isqrt", "sqrt", "abs", "min", "max",
+  "is_prime", "isprime", "factor", "prime_factors",
+  "modinv", "powmod", "factorial", "comb", "choose", "perm",
+  "fib", "sum_to", "crc16", "bit_count", "popcount",
+]);
+
+function normalizeMathChars(str) {
+  return String(str || "")
+    .replace(/[×✕✖·⋅]/g, "*")
+    .replace(/[÷]/g, "/")
+    .replace(/[−–—]/g, "-")
+    .replace(/（/g, "(")
+    .replace(/）/g, ")")
+    .replace(/，/g, ",")
+    .replace(/＝/g, "=")
+    .replace(/≠/g, "!=")
+    .replace(/≤/g, "<=")
+    .replace(/≥/g, ">=")
+    .replace(/²/g, "^2")
+    .replace(/³/g, "^3")
+    .replace(/⁴/g, "^4")
+    .replace(/√\s*\(/g, "sqrt(")
+    .replace(/√\s*(\d+)/g, "sqrt($1)");
+}
+
+function tokenizeMathExpr(src) {
+  const s = normalizeMathChars(src);
+  const raw = [];
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === "0" && (s[i + 1] === "x" || s[i + 1] === "X")) {
+      let j = i + 2;
+      while (j < s.length && /[0-9a-fA-F]/.test(s[j])) j++;
+      if (j === i + 2) return null;
+      raw.push({ type: "int", value: BigInt(s.slice(i, j)) });
+      i = j;
+      continue;
+    }
+    if (/[0-9]/.test(ch) || (ch === "." && /[0-9]/.test(s[i + 1] || ""))) {
+      let j = i;
+      let isFloat = false;
+      while (j < s.length && /[0-9]/.test(s[j])) j++;
+      if (s[j] === "." && /[0-9]/.test(s[j + 1] || "")) {
+        isFloat = true;
+        j++;
+        while (j < s.length && /[0-9]/.test(s[j])) j++;
+      }
+      if ((s[j] === "e" || s[j] === "E") && /[+-]?[0-9]/.test(s.slice(j + 1, j + 3))) {
+        isFloat = true;
+        j++;
+        if (s[j] === "+" || s[j] === "-") j++;
+        while (j < s.length && /[0-9]/.test(s[j])) j++;
+      }
+      const lit = s.slice(i, j);
+      raw.push(isFloat ? { type: "float", value: Number(lit) } : { type: "int", value: BigInt(lit) });
+      i = j;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      while (j < s.length && s[j] !== ch) j++;
+      if (j >= s.length) return null;
+      raw.push({ type: "str", value: s.slice(i + 1, j) });
+      i = j + 1;
+      continue;
+    }
+    if (/[a-zA-Z_]/.test(ch)) {
+      let j = i + 1;
+      while (j < s.length && /[a-zA-Z0-9_]/.test(s[j])) j++;
+      const ident = s.slice(i, j).toLowerCase();
+      if (ident === "mod") {
+        raw.push({ type: "op", value: "%" });
+      } else {
+        raw.push({ type: "ident", value: ident });
+      }
+      i = j;
+      continue;
+    }
+    const two = s.slice(i, i + 2);
+    if (two === "**" || two === "//" || two === "==" || two === "!=" || two === "<=" || two === ">=" || two === "<<" || two === ">>") {
+      raw.push({ type: "op", value: two });
+      i += 2;
+      continue;
+    }
+    if ("+-*/%^(),!&=<>|".includes(ch)) {
+      raw.push({ type: ch === "(" || ch === ")" || ch === "," ? ch : "op", value: ch });
+      i++;
+      continue;
+    }
+    return null;
+  }
+
+  // Insert implicit multiplication: `2x` -> `2*x`, `2(x+1)` -> `2*(x+1)`, `)x` -> `)*x`, `)(` -> `)*(`
+  const toks = [];
+  for (let k = 0; k < raw.length; k++) {
+    const cur = raw[k];
+    if (toks.length > 0) {
+      const prev = toks[toks.length - 1];
+      const prevIsVal = prev.type === "int" || prev.type === "float" || prev.type === ")" || (prev.type === "ident" && !KNOWN_MATH_FUNCS.has(prev.value));
+      const curStartsVal = cur.type === "(" || cur.type === "ident";
+      if (prevIsVal && curStartsVal && !(prev.type === "ident" && cur.type === "(")) {
+        toks.push({ type: "op", value: "*" });
+      }
+    }
+    toks.push(cur);
+  }
+  return toks;
+}
+
+function parseMathAst(tokens) {
+  let pos = 0;
+  const peek = () => tokens[pos] || null;
+  const consume = () => tokens[pos++];
+
+  function parseBitOr(depth) {
+    if (depth > MAX_AST_DEPTH) throw new Error("expression too deep");
+    let left = parseBitAnd(depth + 1);
+    while (peek()?.type === "op" && peek().value === "|") {
+      consume();
+      left = { kind: "bin", op: "|", left, right: parseBitAnd(depth + 1) };
+    }
+    return left;
+  }
+  function parseBitAnd(depth) {
+    let left = parseShift(depth + 1);
+    while (peek()?.type === "op" && peek().value === "&") {
+      consume();
+      left = { kind: "bin", op: "&", left, right: parseShift(depth + 1) };
+    }
+    return left;
+  }
+  function parseShift(depth) {
+    let left = parseAdd(depth + 1);
+    while (peek()?.type === "op" && (peek().value === "<<" || peek().value === ">>")) {
+      const op = consume().value;
+      left = { kind: "bin", op, left, right: parseAdd(depth + 1) };
+    }
+    return left;
+  }
+  function parseAdd(depth) {
+    if (depth > MAX_AST_DEPTH) throw new Error("expression too deep");
+    let left = parseMul(depth + 1);
+    while (peek()?.type === "op" && (peek().value === "+" || peek().value === "-")) {
+      const op = consume().value;
+      left = { kind: "bin", op, left, right: parseMul(depth + 1) };
+    }
+    return left;
+  }
+  function parseMul(depth) {
+    let left = parseUnary(depth + 1);
+    while (peek()?.type === "op" && (peek().value === "*" || peek().value === "/" || peek().value === "//" || peek().value === "%")) {
+      const op = consume().value;
+      left = { kind: "bin", op, left, right: parseUnary(depth + 1) };
+    }
+    return left;
+  }
+  function parseUnary(depth) {
+    if (peek()?.type === "op" && (peek().value === "+" || peek().value === "-")) {
+      const op = consume().value;
+      return { kind: "unary", op, arg: parseUnary(depth + 1) };
+    }
+    return parsePow(depth + 1);
+  }
+  function parsePow(depth) {
+    let base = parsePostfix(depth + 1);
+    if (peek()?.type === "op" && (peek().value === "^" || peek().value === "**")) {
+      consume();
+      const exp = parseUnary(depth + 1);
+      base = { kind: "bin", op: "**", left: base, right: exp };
+    }
+    return base;
+  }
+  function parsePostfix(depth) {
+    let node = parsePrimary(depth + 1);
+    while (peek()?.type === "op" && peek().value === "!") {
+      consume();
+      node = { kind: "call", name: "factorial", args: [node] };
+    }
+    return node;
+  }
+  function parsePrimary(depth) {
+    const tk = peek();
+    if (!tk) throw new Error("unexpected end of expression");
+    if (tk.type === "int") { consume(); return { kind: "num", isBig: true, v: tk.value }; }
+    if (tk.type === "float") { consume(); return { kind: "num", isBig: false, v: tk.value }; }
+    if (tk.type === "str") { consume(); return { kind: "str", v: tk.value }; }
+    if (tk.type === "ident") {
+      consume();
+      if (peek()?.type === "(") {
+        if (!KNOWN_MATH_FUNCS.has(tk.value)) throw new Error(`unknown function ${tk.value}`);
+        consume();
+        const args = [];
+        if (peek()?.type !== ")") {
+          args.push(parseBitOr(depth + 1));
+          while (peek()?.type === ",") {
+            consume();
+            args.push(parseBitOr(depth + 1));
+          }
+        }
+        if (consume()?.type !== ")") throw new Error("missing closing ')'");
+        return { kind: "call", name: tk.value, args };
+      }
+      if (tk.value === "pi") return { kind: "num", isBig: false, v: Math.PI };
+      if (tk.value === "e") return { kind: "num", isBig: false, v: Math.E };
+      if (tk.value === "true") return { kind: "bool", v: true };
+      if (tk.value === "false") return { kind: "bool", v: false };
+      if (/^[a-z]$/.test(tk.value)) return { kind: "var", name: tk.value };
+      throw new Error(`unknown identifier ${tk.value}`);
+    }
+    if (tk.type === "(") {
+      consume();
+      const inner = parseBitOr(depth + 1);
+      if (consume()?.type !== ")") throw new Error("missing closing ')'");
+      return inner;
+    }
+    throw new Error(`unexpected token ${tk.value}`);
+  }
+
+  const ast = parseBitOr(0);
+  if (pos !== tokens.length) throw new Error("trailing tokens");
+  return ast;
+}
+
+function collectAstVars(node, out = new Set()) {
+  if (!node) return out;
+  if (node.kind === "var") out.add(node.name);
+  else if (node.kind === "unary") collectAstVars(node.arg, out);
+  else if (node.kind === "bin") { collectAstVars(node.left, out); collectAstVars(node.right, out); }
+  else if (node.kind === "call") for (const a of node.args) collectAstVars(a, out);
+  return out;
+}
+
+function asBigInt(val) {
+  if (val.kind === "int") return val.v;
+  if (val.kind === "float" && Number.isInteger(val.v) && Number.isSafeInteger(val.v)) return BigInt(val.v);
+  throw new Error("expected exact integer argument");
+}
+function asFloat(val) {
+  if (val.kind === "float") return val.v;
+  if (val.kind === "int") return Number(val.v);
+  throw new Error("expected numeric argument");
+}
+
+function evalMathAst(node, env = {}, budget = { steps: 0 }) {
+  if (++budget.steps > MAX_AST_STEPS) throw new Error("AST evaluation step limit exceeded");
+  if (node.kind === "num") return node.isBig ? { kind: "int", v: node.v } : { kind: "float", v: node.v };
+  if (node.kind === "bool") return { kind: "bool", v: node.v };
+  if (node.kind === "str") return { kind: "str", v: node.v };
+  if (node.kind === "var") {
+    if (!(node.name in env)) throw new Error(`unbound variable ${node.name}`);
+    const v = env[node.name];
+    return typeof v === "bigint" ? { kind: "int", v } : { kind: "float", v: Number(v) };
+  }
+  if (node.kind === "unary") {
+    const a = evalMathAst(node.arg, env, budget);
+    if (node.op === "+") return a;
+    return a.kind === "int" ? { kind: "int", v: -a.v } : { kind: "float", v: -asFloat(a) };
+  }
+  if (node.kind === "bin") {
+    const l = evalMathAst(node.left, env, budget);
+    const r = evalMathAst(node.right, env, budget);
+    const bothInt = l.kind === "int" && r.kind === "int";
+    switch (node.op) {
+      case "+": return bothInt ? { kind: "int", v: l.v + r.v } : { kind: "float", v: asFloat(l) + asFloat(r) };
+      case "-": return bothInt ? { kind: "int", v: l.v - r.v } : { kind: "float", v: asFloat(l) - asFloat(r) };
+      case "*": return bothInt ? { kind: "int", v: l.v * r.v } : { kind: "float", v: asFloat(l) * asFloat(r) };
+      case "//": {
+        const a = asBigInt(l), b = asBigInt(r);
+        if (b === 0n) throw new Error("division by zero");
+        let q = a / b;
+        if ((a % b !== 0n) && ((a < 0n) !== (b < 0n))) q -= 1n;
+        return { kind: "int", v: q };
+      }
+      case "/": {
+        if (bothInt) {
+          if (r.v === 0n) throw new Error("division by zero");
+          if (l.v % r.v === 0n) return { kind: "int", v: l.v / r.v };
+        }
+        const rv = asFloat(r);
+        if (rv === 0) throw new Error("division by zero");
+        return { kind: "float", v: asFloat(l) / rv };
+      }
+      case "%": {
+        if (bothInt) {
+          if (r.v === 0n) throw new Error("modulo by zero");
+          return { kind: "int", v: ((l.v % r.v) + bgAbs(r.v)) % bgAbs(r.v) };
+        }
+        const rv = asFloat(r);
+        if (rv === 0) throw new Error("modulo by zero");
+        return { kind: "float", v: asFloat(l) % rv };
+      }
+      case "**": {
+        if (bothInt && r.v >= 0n) {
+          if (r.v > MAX_POW_EXP) throw new Error(`exponent exceeds bound ${MAX_POW_EXP}`);
+          return { kind: "int", v: l.v ** r.v };
+        }
+        const fv = Math.pow(asFloat(l), asFloat(r));
+        if (!Number.isFinite(fv)) throw new Error("non-finite power");
+        return { kind: "float", v: fv };
+      }
+      case "&": return { kind: "int", v: asBigInt(l) & asBigInt(r) };
+      case "|": return { kind: "int", v: asBigInt(l) | asBigInt(r) };
+      case "<<": {
+        const sh = asBigInt(r);
+        if (sh < 0n || sh > 512n) throw new Error("shift out of bounds");
+        return { kind: "int", v: asBigInt(l) << sh };
+      }
+      case ">>": {
+        const sh = asBigInt(r);
+        if (sh < 0n || sh > 512n) throw new Error("shift out of bounds");
+        return { kind: "int", v: asBigInt(l) >> sh };
+      }
+      default: throw new Error(`unsupported operator ${node.op}`);
+    }
+  }
+  if (node.kind === "call") {
+    const args = node.args.map((a) => evalMathAst(a, env, budget));
+    switch (node.name) {
+      case "gcd": return { kind: "int", v: args.reduce((acc, x) => bgGcd(acc, asBigInt(x)), 0n) };
+      case "lcm": return { kind: "int", v: args.reduce((acc, x) => bgLcm(acc, asBigInt(x)), 1n) };
+      case "isqrt": return { kind: "int", v: bgIsqrt(asBigInt(args[0])) };
+      case "sqrt": {
+        if (args[0].kind === "int" && args[0].v >= 0n) {
+          const r = bgIsqrt(args[0].v);
+          if (r * r === args[0].v) return { kind: "int", v: r };
+        }
+        const f = asFloat(args[0]);
+        if (f < 0) throw new Error("sqrt domain error");
+        return { kind: "float", v: Math.sqrt(f) };
+      }
+      case "abs": return args[0].kind === "int" ? { kind: "int", v: bgAbs(args[0].v) } : { kind: "float", v: Math.abs(asFloat(args[0])) };
+      case "min": return args.reduce((a, b) => (asFloat(b) < asFloat(a) ? b : a));
+      case "max": return args.reduce((a, b) => (asFloat(b) > asFloat(a) ? b : a));
+      case "is_prime":
+      case "isprime": return { kind: "bool", v: bgIsPrime(asBigInt(args[0])) };
+      case "factor":
+      case "prime_factors": {
+        const fs = bgFactorize(asBigInt(args[0]));
+        return { kind: "factors", v: fs };
+      }
+      case "modinv": return { kind: "int", v: bgModInv(asBigInt(args[0]), asBigInt(args[1])) };
+      case "powmod": return { kind: "int", v: bgPowMod(asBigInt(args[0]), asBigInt(args[1]), asBigInt(args[2])) };
+      case "factorial": return { kind: "int", v: bgFactorial(asBigInt(args[0])) };
+      case "comb":
+      case "choose": return { kind: "int", v: bgComb(asBigInt(args[0]), asBigInt(args[1])) };
+      case "perm": return { kind: "int", v: bgPerm(asBigInt(args[0]), asBigInt(args[1])) };
+      case "fib": return { kind: "int", v: bgFib(asBigInt(args[0])) };
+      case "sum_to": {
+        const n = asBigInt(args[0]);
+        if (n < 0n) throw new Error("sum_to requires n >= 0");
+        return { kind: "int", v: (n * (n + 1n)) / 2n };
+      }
+      case "crc16": {
+        const txt = args[0].kind === "str" ? args[0].v : formatEvalVal(args[0]);
+        const c = crc16CCITT(new TextEncoder().encode(txt));
+        return { kind: "hex16", v: c };
+      }
+      case "bit_count":
+      case "popcount": return { kind: "int", v: bgBitCount(asBigInt(args[0])) };
+      default: throw new Error(`unsupported function ${node.name}`);
+    }
+  }
+  throw new Error("invalid AST node");
+}
+
+function formatEvalVal(val) {
+  if (val.kind === "int") return val.v.toString();
+  if (val.kind === "bool") return val.v ? "true" : "false";
+  if (val.kind === "hex16") return `0x${val.v.toString(16).toUpperCase().padStart(4, "0")}`;
+  if (val.kind === "factors") return val.v.map((x) => x.toString()).join(" × ");
+  if (val.kind === "float") {
+    if (Number.isInteger(val.v) && Math.abs(val.v) < 1e15) return String(val.v);
+    return Number(val.v.toPrecision(12)).toString();
+  }
+  return String(val.v);
+}
+
+function compareValues(l, r, op) {
+  if (l.kind === "int" && r.kind === "int") {
+    const diff = l.v - r.v;
+    const holds =
+      op === "==" || op === "=" ? diff === 0n
+        : op === "!=" ? diff !== 0n
+          : op === "<" ? diff < 0n
+            : op === "<=" ? diff <= 0n
+              : op === ">" ? diff > 0n
+                : diff >= 0n;
+    return { holds, residual: diff.toString() };
+  }
+  if (l.kind === "bool" && r.kind === "bool") {
+    const holds = op === "!=" ? l.v !== r.v : l.v === r.v;
+    return { holds, residual: holds ? "0" : "1" };
+  }
+  const diff = asFloat(l) - asFloat(r);
+  const tol = 1e-9 * Math.max(1, Math.abs(asFloat(l)), Math.abs(asFloat(r)));
+  const holds =
+    op === "==" || op === "=" ? Math.abs(diff) <= tol
+      : op === "!=" ? Math.abs(diff) > tol
+        : op === "<" ? diff < -tol
+          : op === "<=" ? diff <= tol
+            : op === ">" ? diff > tol
+              : diff >= -tol;
+  return { holds, residual: Math.abs(diff) <= tol ? "0" : Number(diff.toPrecision(8)).toString() };
+}
+
+function trySolveSingleVarPolynomial(lhsAst, rhsAst, varName) {
+  // Sample f(v) = lhs(v) - rhs(v) at 5 distinct integers; verify degree <= 2 exactly!
+  const pts = [-2, -1, 0, 1, 2];
+  const ys = [];
+  for (const x of pts) {
+    const lv = evalMathAst(lhsAst, { [varName]: x });
+    const rv = evalMathAst(rhsAst, { [varName]: x });
+    const y = asFloat(lv) - asFloat(rv);
+    if (!Number.isFinite(y)) return null;
+    ys.push(y);
+  }
+  const d1 = [ys[1] - ys[0], ys[2] - ys[1], ys[3] - ys[2], ys[4] - ys[3]];
+  const d2 = [d1[1] - d1[0], d1[2] - d1[1], d1[3] - d1[2]];
+  const d3 = [d2[1] - d2[0], d2[2] - d2[1]];
+  if (Math.max(Math.abs(d3[0]), Math.abs(d3[1])) > 1e-7) return null;
+
+  const c = ys[2]; // f(0)
+  const a = d2[1] / 2;
+  const b = (ys[3] - ys[1]) / 2;
+
+  // Cross-check degree <= 2 on x = 7 so rational/non-polynomial expressions are rejected
+  const f7 = asFloat(evalMathAst(lhsAst, { [varName]: 7 })) - asFloat(evalMathAst(rhsAst, { [varName]: 7 }));
+  if (Math.abs(f7 - (a * 49 + b * 7 + c)) > 1e-6 * Math.max(1, Math.abs(f7))) return null;
+
+  const fmt = (num) => {
+    if (Math.abs(num - Math.round(num)) < 1e-9) return String(Math.round(num));
+    return Number(num.toPrecision(10)).toString();
+  };
+
+  if (Math.abs(a) < 1e-9) {
+    if (Math.abs(b) < 1e-9) {
+      return {
+        kind: Math.abs(c) < 1e-9 ? "identity" : "contradiction",
+        solutions: [],
+        residual: fmt(c),
+        degree: 0,
+      };
+    }
+    const root = -c / b;
+    const check = asFloat(evalMathAst(lhsAst, { [varName]: root })) - asFloat(evalMathAst(rhsAst, { [varName]: root }));
+    if (Math.abs(check) > 1e-7 * Math.max(1, Math.abs(c))) return null;
+    return { kind: "solved", degree: 1, solutions: [fmt(root)], residual: "0" };
+  }
+
+  const disc = b * b - 4 * a * c;
+  if (disc < -1e-9) {
+    return { kind: "no_real_roots", degree: 2, discriminant: fmt(disc), solutions: [], residual: "0" };
+  }
+  const sd = disc <= 0 ? 0 : Math.sqrt(disc);
+  const r1 = (-b - sd) / (2 * a);
+  const r2 = (-b + sd) / (2 * a);
+  const rawRoots = Math.abs(r1 - r2) < 1e-9 ? [r1] : [r1, r2].sort((u, v) => u - v);
+  let maxRes = 0;
+  for (const r of rawRoots) {
+    const res = Math.abs(asFloat(evalMathAst(lhsAst, { [varName]: r })) - asFloat(evalMathAst(rhsAst, { [varName]: r })));
+    maxRes = Math.max(maxRes, res);
+  }
+  if (maxRes > 1e-6 * Math.max(1, Math.abs(a), Math.abs(b), Math.abs(c))) return null;
+  return {
+    kind: "solved",
+    degree: 2,
+    discriminant: fmt(disc),
+    solutions: rawRoots.map(fmt),
+    residual: maxRes < 1e-9 ? "0" : maxRes.toExponential(2),
+  };
+}
+
+function tryExtrapolateSequence(text) {
+  const m = text.match(/^\s*(?:next|sequence|数列|找规律)?[:：\s]*(-?\d+(?:\s*[,，]\s*-?\d+){3,12})\s*[,，]?\s*(?:\?|？|\.{2,3})?\s*$/i);
+  if (!m) return null;
+  const nums = m[1].split(/\s*[,，]\s*/).map((x) => BigInt(x.trim()));
+  if (nums.length < 4) return null;
+  const layers = [nums];
+  const maxDeg = Math.min(4, nums.length - 2);
+  let foundDeg = -1;
+  for (let deg = 0; deg <= maxDeg; deg++) {
+    const cur = layers[layers.length - 1];
+    if (cur.every((v) => v === cur[0])) {
+      foundDeg = deg;
+      break;
+    }
+    const diff = [];
+    for (let i = 1; i < cur.length; i++) diff.push(cur[i] - cur[i - 1]);
+    layers.push(diff);
+  }
+  if (foundDeg < 0) return null;
+  let nextVal = layers[foundDeg][0];
+  for (let d = foundDeg - 1; d >= 0; d--) {
+    nextVal = layers[d][layers[d].length - 1] + nextVal;
+  }
+  return {
+    verified: true,
+    status: "verified",
+    kind: "sequence",
+    expression: nums.map((x) => x.toString()).join(", "),
+    answer: nextVal.toString(),
+    degree: foundDeg,
+    residual: "0",
+    detail: `finite-difference degree=${foundDeg} · constant_diff=${layers[foundDeg][0].toString()} · next=${nextVal.toString()}`,
+  };
+}
+
+function tryStripQuestionWrapper(text) {
+  let s = String(text || "").trim();
+  s = s.replace(/[？?。！!；;]+$/g, "").trim();
+  s = s.replace(/^(?:calculate|compute|eval|evaluate|solve|verify|check|prove|what\s+is|find|计算|求解|解方程|求|验证|证明|判断)\s*[:：]?\s*/i, "");
+  s = s.replace(/\s*(?:等于多少|等于几|是多少|的值|对吗|成立吗|是素数吗|是质数吗)$/i, "");
+  return s.trim();
+}
+
+/**
+ * Pure deterministic recursive-descent AST symbolic verifier (zero `eval`).
+ * Returns `null` if `rawText` is not a verifiable mathematical/symbolic query.
+ */
+export function verifySymbolicQuery(rawText) {
+  const raw = String(rawText || "").trim();
+  if (!raw || raw.length > 260) return null;
+
+  // 1. Bounded universal integer invariant (falsify-first!):
+  //    e.g. `forall n in [0, 50]: is_prime(n^2 + n + 41)` or `∀n ∈ [-45, 45]: (n+1)^2 - n^2 == 2n + 1`
+  const forallMatch = raw.match(
+    /^\s*(?:forall|for\s+all|∀|对所有|验证)\s*([a-zA-Z])\s*(?:in|∈)\s*\[\s*(-?\d+)\s*[,，.]+\s*(-?\d+)\s*\]\s*[:：]\s*(.+)$/i,
+  );
+  if (forallMatch) {
+    const vName = forallMatch[1].toLowerCase();
+    const lo = parseInt(forallMatch[2], 10);
+    const hi = parseInt(forallMatch[3], 10);
+    const body = normalizeMathChars(forallMatch[4].replace(/[？?。]+$/g, "").trim());
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi < lo || hi - lo > MAX_INVARIANT_SPAN) return null;
+
+    const cmpMatch = body.match(/^(.+?)(==|!=|<=|>=|=|<|>)(.+)$/);
+    try {
+      if (cmpMatch) {
+        const lToks = tokenizeMathExpr(cmpMatch[1]);
+        const rToks = tokenizeMathExpr(cmpMatch[3]);
+        if (!lToks || !rToks || !lToks.length || !rToks.length) return null;
+        const lAst = parseMathAst(lToks);
+        const rAst = parseMathAst(rToks);
+        const op = cmpMatch[2];
+        for (let x = lo; x <= hi; x++) {
+          const lv = evalMathAst(lAst, { [vName]: BigInt(x) });
+          const rv = evalMathAst(rAst, { [vName]: BigInt(x) });
+          const cmp = compareValues(lv, rv, op);
+          if (!cmp.holds) {
+            return {
+              verified: true,
+              status: "falsified",
+              kind: "universal_invariant",
+              expression: `∀${vName} ∈ [${lo}, ${hi}]: ${body}`,
+              counterexample: { [vName]: x, lhs: formatEvalVal(lv), rhs: formatEvalVal(rv), residual: cmp.residual },
+              checkedCount: x - lo + 1,
+              answer: `false (counterexample ${vName} = ${x}: ${formatEvalVal(lv)} vs ${formatEvalVal(rv)})`,
+              detail: `falsified at ${vName}=${x} after ${x - lo + 1} check(s) · residual=${cmp.residual}`,
+            };
+          }
+        }
+        return {
+          verified: true,
+          status: "verified",
+          kind: "universal_invariant",
+          expression: `∀${vName} ∈ [${lo}, ${hi}]: ${body}`,
+          counterexample: null,
+          checkedCount: hi - lo + 1,
+          answer: `true across all ${hi - lo + 1} integers in [${lo}, ${hi}]`,
+          detail: `verified ${hi - lo + 1} integer cases · 0 counterexamples`,
+        };
+      }
+      // Boolean predicate (e.g. `is_prime(n^2 + n + 41)`)
+      const bToks = tokenizeMathExpr(body);
+      if (!bToks || !bToks.length) return null;
+      const bAst = parseMathAst(bToks);
+      for (let x = lo; x <= hi; x++) {
+        const res = evalMathAst(bAst, { [vName]: BigInt(x) });
+        if (res.kind !== "bool") return null;
+        if (!res.v) {
+          let extra = "";
+          if (bAst.kind === "call" && (bAst.name === "is_prime" || bAst.name === "isprime") && bAst.args.length === 1) {
+            const inner = evalMathAst(bAst.args[0], { [vName]: BigInt(x) });
+            if (inner.kind === "int" && inner.v > 1n) {
+              const f = bgSmallestFactor(inner.v);
+              extra = ` (${inner.v} = ${f} × ${inner.v / f})`;
+            }
+          }
+          return {
+            verified: true,
+            status: "falsified",
+            kind: "universal_invariant",
+            expression: `∀${vName} ∈ [${lo}, ${hi}]: ${body}`,
+            counterexample: { [vName]: x, detail: extra.trim() },
+            checkedCount: x - lo + 1,
+            answer: `false (counterexample ${vName} = ${x}${extra})`,
+            detail: `falsified at ${vName}=${x}${extra} after ${x - lo + 1} check(s)`,
+          };
+        }
+      }
+      return {
+        verified: true,
+        status: "verified",
+        kind: "universal_invariant",
+        expression: `∀${vName} ∈ [${lo}, ${hi}]: ${body}`,
+        counterexample: null,
+        checkedCount: hi - lo + 1,
+        answer: `true across all ${hi - lo + 1} integers in [${lo}, ${hi}]`,
+        detail: `verified ${hi - lo + 1} integer cases · 0 counterexamples`,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  // 2. Finite-difference polynomial sequence extrapolation
+  const seq = tryExtrapolateSequence(raw);
+  if (seq) return seq;
+
+  // 3. Modular congruence `a ≡ b (mod m)`
+  const congMatch = normalizeMathChars(raw).match(/^(.+?)\s*≡\s*(.+?)\s*\(\s*mod\s+(.+?)\s*\)\s*[？?。]*$/i);
+  if (congMatch) {
+    try {
+      const a = asBigInt(evalMathAst(parseMathAst(tokenizeMathExpr(congMatch[1]))));
+      const b = asBigInt(evalMathAst(parseMathAst(tokenizeMathExpr(congMatch[2]))));
+      const m = asBigInt(evalMathAst(parseMathAst(tokenizeMathExpr(congMatch[3]))));
+      if (m <= 0n) return null;
+      const rem = ((a - b) % m + m) % m;
+      const holds = rem === 0n;
+      return {
+        verified: true,
+        status: holds ? "verified" : "falsified",
+        kind: "congruence",
+        expression: `${a} ≡ ${b} (mod ${m})`,
+        answer: holds ? "true (residual 0)" : `false (residual ${rem} mod ${m})`,
+        residual: rem.toString(),
+        detail: `(${a} - ${b}) mod ${m} = ${rem}`,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  // 4. Primality natural-language shorthand (`is 1681 prime?` / `1681 是素数吗`)
+  const primeQ = raw.match(/^(?:is\s+(\d+)\s+prime|(\d+)\s*(?:是素数吗|是质数吗|是否为素数))\s*[？?]?$/i);
+  if (primeQ) {
+    const n = BigInt(primeQ[1] || primeQ[2]);
+    const ok = bgIsPrime(n);
+    const fs = ok || n < 2n ? [] : bgFactorize(n);
+    return {
+      verified: true,
+      status: ok ? "verified" : "falsified",
+      kind: "primality",
+      expression: `is_prime(${n})`,
+      answer: ok ? `true (${n} is prime)` : `false (${n} = ${fs.join(" × ")})`,
+      residual: "0",
+      detail: ok ? "Miller-Rabin deterministic witness check passed" : `composite factorization: ${fs.join(" * ")}`,
+    };
+  }
+
+  // 5. General expression / comparison / 1-var equation solver
+  const stripped = tryStripQuestionWrapper(raw);
+  if (!stripped) return null;
+  const norm = normalizeMathChars(stripped);
+
+  const cmp = norm.match(/^(.+?)(==|!=|<=|>=|=|<|>)(.+)$/);
+  if (cmp) {
+    const lhsRaw = cmp[1].trim();
+    const op = cmp[2];
+    const rhsRaw = cmp[3].trim();
+    const lToks = tokenizeMathExpr(lhsRaw);
+    const rToks = tokenizeMathExpr(rhsRaw);
+    if (!lToks || !rToks || !lToks.length || !rToks.length) return null;
+    try {
+      const lAst = parseMathAst(lToks);
+      const rAst = parseMathAst(rToks);
+      const vars = collectAstVars(lAst);
+      collectAstVars(rAst, vars);
+
+      if (vars.size === 0) {
+        const lv = evalMathAst(lAst);
+        const rv = evalMathAst(rAst);
+        const res = compareValues(lv, rv, op);
+        return {
+          verified: true,
+          status: res.holds ? "verified" : "falsified",
+          kind: "comparison",
+          expression: `${lhsRaw} ${op} ${rhsRaw}`,
+          answer: res.holds
+            ? `true (${formatEvalVal(lv)} ${op} ${formatEvalVal(rv)})`
+            : `false (${formatEvalVal(lv)} vs ${formatEvalVal(rv)}, residual ${res.residual})`,
+          residual: res.residual,
+          detail: `lhs=${formatEvalVal(lv)} · rhs=${formatEvalVal(rv)} · residual=${res.residual}`,
+        };
+      }
+      if (vars.size === 1 && (op === "=" || op === "==")) {
+        const vName = Array.from(vars)[0];
+        const solved = trySolveSingleVarPolynomial(lAst, rAst, vName);
+        if (!solved) return null;
+        if (solved.kind === "identity") {
+          return {
+            verified: true,
+            status: "verified",
+            kind: "equation",
+            expression: `${lhsRaw} = ${rhsRaw}`,
+            answer: `identity (holds for all ${vName})`,
+            residual: "0",
+            detail: `polynomial difference identically 0`,
+          };
+        }
+        if (solved.kind === "contradiction") {
+          return {
+            verified: true,
+            status: "falsified",
+            kind: "equation",
+            expression: `${lhsRaw} = ${rhsRaw}`,
+            answer: `no solution (contradiction, residual ${solved.residual})`,
+            residual: solved.residual,
+            detail: `constant nonzero difference ${solved.residual}`,
+          };
+        }
+        if (solved.kind === "no_real_roots") {
+          return {
+            verified: true,
+            status: "verified",
+            kind: "equation",
+            expression: `${lhsRaw} = ${rhsRaw}`,
+            answer: `no real roots (discriminant Δ = ${solved.discriminant} < 0)`,
+            residual: "0",
+            detail: `quadratic Δ=${solved.discriminant}`,
+          };
+        }
+        const solText = solved.solutions.map((s) => `${vName} = ${s}`).join(", ");
+        return {
+          verified: true,
+          status: "verified",
+          kind: "equation",
+          expression: `${lhsRaw} = ${rhsRaw}`,
+          answer: solText,
+          solutions: solved.solutions,
+          residual: solved.residual,
+          detail: `degree-${solved.degree} solver · back-substitution residual=${solved.residual}`,
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Require at least one operator or known math function call so bare numbers/words stay out of verifier
+  const hasMathOp = /[+\-*/%^!&|<>]|\b(?:mod)\b/i.test(norm) || /[a-z_][a-z0-9_]*\s*\(/i.test(norm);
+  if (!hasMathOp) return null;
+  // Reject natural-language sentences containing leftover CJK/non-math tokens
+  const toks = tokenizeMathExpr(norm);
+  if (!toks || toks.length < 2) return null;
+  try {
+    const ast = parseMathAst(toks);
+    if (collectAstVars(ast).size > 0) return null;
+    const val = evalMathAst(ast);
+    const formatted = formatEvalVal(val);
+    return {
+      verified: true,
+      status: val.kind === "bool" ? (val.v ? "verified" : "falsified") : "verified",
+      kind: "arithmetic",
+      expression: norm,
+      answer: formatted,
+      residual: "0",
+      detail: `recursive-descent AST exact evaluation (${val.kind}) · zero eval`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3. IndexedDB Persistence Layer (with graceful in-memory fallback)
 // ---------------------------------------------------------------------------
 
 function openBrainDB() {
@@ -256,6 +1266,7 @@ function openBrainDB() {
       if (!db.objectStoreNames.contains("edges")) db.createObjectStore("edges", { keyPath: "node" });
       if (!db.objectStoreNames.contains("dialogue")) db.createObjectStore("dialogue", { keyPath: "id" });
       if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta", { keyPath: "key" });
+      if (!db.objectStoreNames.contains("sdmem_shards")) db.createObjectStore("sdmem_shards", { keyPath: "id" });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error || new Error("indexedDB open error"));
@@ -290,48 +1301,125 @@ function idbClear(db, storeName) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. LocalBrowserBrain Engine (runs inside Web Worker or Node unit tests)
+// 4. LocalBrowserBrain Cognitive Engine (runs in Web Worker or Node tests)
 // ---------------------------------------------------------------------------
 
-const GREETING_SET = new Set([
-  "hi", "hey", "hello", "hola", "yo", "sup", "good morning", "good evening",
-  "你好", "您好", "嗨", "哈喽", "早", "早上好", "下午好", "晚上好", "在吗",
-  "こんにちは", "おはよう", "おはようございます", "こんばんは",
-]);
-const THANKS_SET = new Set([
-  "thanks", "thank you", "thx", "ty", "谢谢", "多谢", "感谢", "ありがとう", "ありがとうございます",
-]);
-const BYE_SET = new Set([
-  "bye", "goodbye", "cya", "see you", "再见", "拜拜", "先走了", "さようなら", "またね",
-]);
-const PUSHBACK_MARKERS = [
-  "你有病", "有病吗", "傻逼", "智障", "答非所问", "胡说", "太差", "垃圾", "听不懂",
-  "are you crazy", "stupid", "nonsense", "useless", "broken", "bad answer",
-  "おかしい", "意味不明", "使えない",
-];
+function formatSymbolicReply(sym, loc) {
+  if (sym.kind === "universal_invariant") {
+    if (sym.status === "falsified") {
+      return loc === "en"
+        ? `Counterexample found for ${sym.expression}: ${sym.answer}.`
+        : loc === "ja"
+          ? `${sym.expression} の反例を検出しました：${sym.answer}。`
+          : `已证伪 ${sym.expression}：${sym.answer}。`;
+    }
+    return loc === "en"
+      ? `Verified ${sym.expression}: ${sym.answer}.`
+      : loc === "ja"
+        ? `${sym.expression} を検証済み：${sym.answer}。`
+        : `已验证 ${sym.expression}：在区间内全部 ${sym.checkedCount} 个整数上成立（0 反例）。`;
+  }
+  if (sym.kind === "sequence") {
+    return loc === "en"
+      ? `Next term for [${sym.expression}] is ${sym.answer} (verified degree-${sym.degree} finite-difference polynomial, residual 0).`
+      : loc === "ja"
+        ? `数列 [${sym.expression}] の次項は ${sym.answer}（${sym.degree} 次有限差分検証済み、残差 0）。`
+        : `数列 [${sym.expression}] 的下一项为 ${sym.answer}（${sym.degree} 阶有限差分验证通过，残差 0）。`;
+  }
+  if (sym.kind === "equation") {
+    return loc === "en"
+      ? `Verified solution for ${sym.expression}: ${sym.answer} (residual ${sym.residual}).`
+      : loc === "ja"
+        ? `${sym.expression} の検証済み解：${sym.answer}（残差 ${sym.residual}）。`
+        : `方程 ${sym.expression} 验证结果：${sym.answer}（回代残差 ${sym.residual}）。`;
+  }
+  if (sym.kind === "comparison" || sym.kind === "congruence" || sym.kind === "primality") {
+    return loc === "en"
+      ? `${sym.expression} → ${sym.answer}.`
+      : loc === "ja"
+        ? `${sym.expression} → ${sym.answer}。`
+        : `符号校验 ${sym.expression} → ${sym.answer}。`;
+  }
+  return `${sym.expression} = ${sym.answer}`;
+}
 
-function cleanTurn(text) {
-  return String(text || "")
-    .trim()
-    .toLowerCase()
-    .replace(/^[\s.,!?;:()[\]{}<>"'“”‘’。，！？；：…~·_-]+/, "")
-    .replace(/[\s.,!?;:()[\]{}<>"'“”‘’。，！？；：…~·_-]+$/, "");
+function formatGroundedShardReply(hits, ppr, loc) {
+  const top = hits[0];
+  const m = top.metadata || {};
+  const body =
+    loc === "zh" && m.summary_zh
+      ? String(m.summary_zh)
+      : String(m.summary || m.summary_zh || m.title || top.conceptId);
+  const title = m.title ? String(m.title) : top.conceptId;
+  const citation = `${top.shardId}/${top.conceptId} · sim=${top.similarity.toFixed(2)}`;
+  const secondary = hits
+    .slice(1, 3)
+    .filter((h) => h.similarity >= DEFAULT_MIN_SHARD_SCORE)
+    .map((h) => `${h.metadata?.title || h.conceptId} (${h.similarity.toFixed(2)})`);
+  const pprChain = ppr.slice(0, 4).map((p) => p.concept);
+
+  const lines = [body];
+  if (loc === "en") {
+    lines.push(`Source: ${title} [${citation}]`);
+    if (secondary.length) lines.push(`Related shards: ${secondary.join(" · ")}`);
+    if (pprChain.length) lines.push(`HippoRAG PPR multi-hop: ${pprChain.join(" → ")}`);
+  } else if (loc === "ja") {
+    lines.push(`根拠：${title} [${citation}]`);
+    if (secondary.length) lines.push(`関連エントリ：${secondary.join(" · ")}`);
+    if (pprChain.length) lines.push(`HippoRAG 多段拡散：${pprChain.join(" → ")}`);
+  } else {
+    lines.push(`依据：${title} [${citation}]`);
+    if (secondary.length) lines.push(`关联条目：${secondary.join(" · ")}`);
+    if (pprChain.length) lines.push(`HippoRAG 多跳扩展：${pprChain.join(" → ")}`);
+  }
+  return lines.join("\n");
+}
+
+function formatKnowledgeGapReply(missingConcepts, shardSummary, episodicCount, loc, gapId) {
+  const terms = missingConcepts.map((c) => `「${c}」`).join("、");
+  const termsEn = missingConcepts.map((c) => `“${c}”`).join(", ");
+  const sc = shardSummary.shardCount;
+  const rc = shardSummary.totalRecords;
+  if (loc === "en") {
+    return (
+      `Knowledge gap: no verified symbolic rule or high-confidence evidence covers ${termsEn} ` +
+      `(mounted ${sc} SDMEM001 shard${sc === 1 ? "" : "s"} / ${rc} slots, ${episodicCount} episodic slots). ` +
+      `Queued background Genesis shard ingestion & discovery cycle (${gapId}); this thread will update automatically once grounded.`
+    );
+  }
+  if (loc === "ja") {
+    return (
+      `知識ギャップ：${terms} を高信頼に裏付ける検証済み規則または記憶エントリが現在のマウント範囲に見つかりませんでした` +
+      `（マウント済み SDMEM001 ${sc} シャード / ${rc} スロット、エピソード ${episodicCount} 件）。` +
+      `バックグラウンドの Genesis シャード取得・探索キュー（${gapId}）へ登録済みです。根拠が揃い検証でき次第、自動で追記します。`
+    );
+  }
+  return (
+    `知识缺口：当前已挂载的 ${sc} 个 SDMEM001 分片（${rc} 条概念槽位）与 ${episodicCount} 条情景记忆中，` +
+    `尚无覆盖 ${terms} 的高置信度依据，也无法归约为可验证的符号命题。` +
+    `已将该缺口自动加入后台 Genesis 分片拉取与自省队列（${gapId}），待补齐并校验通过后会主动回填结果。`
+  );
 }
 
 export class LocalBrowserBrain {
-  constructor() {
+  constructor({ storageRoot = null } = {}) {
+    this._injectedStorageRoot = storageRoot;
     this.db = null;
     this.storageMode = "memory";
-    this.anchors = new Map(); // id -> record
-    this.slots = new Map(); // id -> { id, text, dv_b64, proj64_arr, concepts, salience, updated_at }
-    this.edges = new Map(); // concept -> Map<neighbor, weight>
+    this.anchors = new Map();
+    this.slots = new Map();
+    this.edges = new Map();
     this.dialogue = [];
+    this.learningQueue = []; // { id, query, locale, missingConcepts, enqueuedAt, attempts, status }
+    this.resolvedGaps = [];
     this.corticalState = new Float32Array(64);
+    this.shardStore = null;
     this.meta = {
       worldModelVer: 1,
       hlcCounter: 0,
       sleepCycles: 0,
       cycleCount: 0,
+      learningCycles: 0,
       startedAt: Date.now(),
       seedB64: "",
       userName: "",
@@ -353,15 +1441,18 @@ export class LocalBrowserBrain {
         idbGetAll(this.db, "meta"),
       ]);
       for (const m of metaRows) {
-        this.meta[m.key] = m.value;
+        if (m.key === "learningQueue" && Array.isArray(m.value)) {
+          this.learningQueue = m.value.slice(-32);
+        } else {
+          this.meta[m.key] = m.value;
+        }
       }
       for (const a of ancRows) {
-        // Verify CRC-16 integrity on load (fail-closed)
         try {
           unpackAnchor30B(base64ToBytes(a.raw_b64));
           this.anchors.set(a.id, a);
         } catch {
-          // Skip corrupted anchor
+          // Fail-closed: skip corrupted anchor
         }
       }
       for (const s of slotRows) this.slots.set(s.id, s);
@@ -372,6 +1463,16 @@ export class LocalBrowserBrain {
     } catch {
       this.db = null;
       this.storageMode = "memory";
+    }
+
+    this.shardStore = new OpfsShardStore({
+      storageRoot: this._injectedStorageRoot,
+      idbPutFn: this.db ? (row) => idbPut(this.db, "sdmem_shards", row) : null,
+      idbGetAllFn: this.db ? () => idbGetAll(this.db, "sdmem_shards") : null,
+    });
+    await this.shardStore.init();
+    for (const shard of this.shardStore.shards.values()) {
+      await this._indexShardIntoGraph(shard, false);
     }
 
     this.identity = generateEd25519Identity(this.meta.seedB64 || "");
@@ -388,10 +1489,21 @@ export class LocalBrowserBrain {
   }
 
   async _saveMeta(key, value) {
-    this.meta[key] = value;
+    if (key !== "learningQueue") this.meta[key] = value;
     if (this.db) {
       await idbPut(this.db, "meta", { key, value }).catch(() => {});
     }
+  }
+
+  async _indexShardIntoGraph(shard, persist = true) {
+    const groups = shard.extractConceptGroups(512);
+    let added = 0;
+    for (const grp of groups) {
+      const before = this.edgeCount();
+      await this._linkConcepts(grp, 0.75, persist);
+      added += Math.max(0, this.edgeCount() - before);
+    }
+    return added;
   }
 
   async setUserName(name) {
@@ -435,7 +1547,7 @@ export class LocalBrowserBrain {
     return { steps, converged, surprise };
   }
 
-  async _linkConcepts(concepts, weightDelta = 1.0) {
+  async _linkConcepts(concepts, weightDelta = 1.0, persist = true) {
     const touched = new Set();
     const limit = Math.min(concepts.length, 10);
     for (let i = 0; i < limit; i++) {
@@ -443,6 +1555,7 @@ export class LocalBrowserBrain {
       if (!this.edges.has(a)) this.edges.set(a, new Map());
       for (let j = i + 1; j < limit; j++) {
         const b = concepts[j];
+        if (a === b) continue;
         if (!this.edges.has(b)) this.edges.set(b, new Map());
         const ma = this.edges.get(a);
         const mb = this.edges.get(b);
@@ -452,7 +1565,7 @@ export class LocalBrowserBrain {
         touched.add(b);
       }
     }
-    if (this.db) {
+    if (persist && this.db) {
       for (const node of touched) {
         const neighbors = Object.fromEntries(this.edges.get(node).entries());
         await idbPut(this.db, "edges", { node, neighbors }).catch(() => {});
@@ -460,8 +1573,81 @@ export class LocalBrowserBrain {
     }
   }
 
-  /** Retrieve top-k matching 16K VSA memory slots + HippoRAG PPR multi-hop concepts. */
-  retrieve(queryText, { topK = 4, minScore = 0.14 } = {}) {
+  /** Verify SHA-256 + binary format, persist into OPFS/IDB, and index into HippoRAG graph. */
+  async ingestShardBytes(id, rawBytes, { expectedSha256 = "", source = "stream" } = {}) {
+    if (!this.initialized) await this.init();
+    const bytes = typeof rawBytes === "string" ? base64ToBytes(rawBytes) : rawBytes;
+    const { shard, entry } = await this.shardStore.putShard(id, bytes, { expectedSha256, source });
+    const graphEdgesAdded = await this._indexShardIntoGraph(shard, true);
+    return { ok: true, entry, graphEdgesAdded, status: this.status() };
+  }
+
+  /** Stream any unmounted shards listed in a Genesis or local-daemon manifest into OPFS. */
+  async ingestManifest({
+    manifestUrl = "",
+    manifestData = null,
+    fetchImpl = null,
+    inlineShards = null,
+    source = "genesis",
+  } = {}) {
+    if (!this.initialized) await this.init();
+    const fn = fetchImpl || (typeof fetch === "function" ? fetch : null);
+    let manifest = manifestData;
+    if (!manifest && manifestUrl && fn) {
+      const resp = await fn(manifestUrl, { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} loading shard manifest`);
+      manifest = await resp.json();
+    }
+    const list = Array.isArray(manifest?.shards) ? manifest.shards : [];
+    const ingested = [];
+    const skipped = [];
+    const errors = [];
+
+    for (const item of list) {
+      if (!item || !item.id) continue;
+      const expectedSha = String(item.sha256 || "");
+      if (this.shardStore.hasShard(item.id, expectedSha)) {
+        skipped.push(item.id);
+        continue;
+      }
+      try {
+        if (inlineShards && inlineShards[item.id]) {
+          const b = typeof inlineShards[item.id] === "string"
+            ? base64ToBytes(inlineShards[item.id])
+            : inlineShards[item.id];
+          const res = await this.ingestShardBytes(item.id, b, { expectedSha256: expectedSha, source });
+          ingested.push(res.entry);
+          continue;
+        }
+        const rawUrl = String(item.url || "");
+        if (!rawUrl || !fn) continue;
+        const resolvedUrl = manifestUrl && !/^https?:\/\//i.test(rawUrl)
+          ? new URL(rawUrl, manifestUrl).toString()
+          : rawUrl;
+        const { shard, entry } = await this.shardStore.streamFromUrl(item.id, resolvedUrl, {
+          expectedSha256: expectedSha,
+          source,
+          fetchImpl: fn,
+        });
+        await this._indexShardIntoGraph(shard, true);
+        ingested.push(entry);
+      } catch (err) {
+        errors.push({ id: item.id, error: err?.message || String(err) });
+      }
+    }
+    return { ok: true, ingested, skipped, errors, status: this.status() };
+  }
+
+  /** Retrieve top-k matching 16K VSA episodic slots, OPFS SDMEM001 v2 hits, and HippoRAG PPR paths. */
+  retrieve(
+    queryText,
+    {
+      topK = 4,
+      minScore = DEFAULT_MIN_EPISODIC_SCORE,
+      minShardScore = DEFAULT_MIN_SHARD_SCORE,
+      probeK = 16,
+    } = {},
+  ) {
     const q = projectTextVSA16K(queryText);
     const hits = [];
     if (q.activeIndices.length > 0) {
@@ -470,8 +1656,8 @@ export class LocalBrowserBrain {
         const inter = sparseIntersectionCount(q.activeIndices, idx);
         const jaccard = inter / Math.max(1, q.activeIndices.length + idx.length - inter);
         const cos = slot.proj64_arr ? cosine64(q.proj64, slot.proj64_arr) : 0;
-        const sim = Math.max(jaccard * 1.4, 0.55 * jaccard + 0.45 * Math.max(0, cos));
-        if (sim >= minScore) {
+        const sim = Math.max(jaccard * 1.25, 0.58 * jaccard + 0.42 * Math.max(0, cos));
+        if (sim >= minScore && inter >= DEFAULT_MIN_EPISODIC_BITS) {
           hits.push({
             id: slot.id,
             text: slot.text,
@@ -483,11 +1669,22 @@ export class LocalBrowserBrain {
       }
     }
     hits.sort((a, b) => b.similarity - a.similarity);
-    const ppr = runHippoPPR(q.concepts, this.edges, { topK: 5 });
-    return { query: q, hits: hits.slice(0, topK), ppr };
+
+    const shardRes = this.shardStore
+      ? this.shardStore.queryAll(queryText, { topK, probeK, minScore: minShardScore })
+      : { hits: [], slotsScanned: 0, totalVirtualSlots: 0, mountedShards: 0, totalRecords: 0 };
+
+    const seedConcepts = [...q.concepts];
+    for (const sh of shardRes.hits.slice(0, 2)) {
+      if (Array.isArray(sh.metadata?.tags)) {
+        for (const tg of sh.metadata.tags) seedConcepts.push(String(tg).toLowerCase());
+      }
+    }
+    const ppr = runHippoPPR(seedConcepts, this.edges, { topK: 5 });
+    return { query: q, hits: hits.slice(0, topK), shardHits: shardRes.hits, shardMeta: shardRes, ppr };
   }
 
-  /** Write a genuine 30B CRC-16 HippocampalAnchor + 16K sparse VSA slot to IndexedDB. */
+  /** Write a genuine 30B CRC-16 HippocampalAnchor + optional 16K sparse VSA slot to IndexedDB. */
   async remember(text, { modality = 0, consolidation = 1, saveSlot = true } = {}) {
     const clean = String(text || "").trim();
     const proj = projectTextVSA16K(clean);
@@ -543,6 +1740,26 @@ export class LocalBrowserBrain {
     return { anchor: anchorRec, proj };
   }
 
+  async _enqueueKnowledgeGap(query, missingConcepts, locale) {
+    const cleanQ = cleanTurn(query);
+    const existing = this.learningQueue.find((g) => g.status === "queued" && cleanTurn(g.query) === cleanQ);
+    if (existing) return existing;
+    const gapId = `gap-${shortDigestHex(new TextEncoder().encode(`${cleanQ}:${Date.now()}`)).slice(0, 6)}`;
+    const item = {
+      id: gapId,
+      query,
+      locale,
+      missingConcepts,
+      enqueuedAt: Date.now(),
+      attempts: 0,
+      status: "queued",
+    };
+    this.learningQueue.push(item);
+    if (this.learningQueue.length > 32) this.learningQueue = this.learningQueue.slice(-32);
+    await this._saveMeta("learningQueue", this.learningQueue);
+    return item;
+  }
+
   async appendDialogue(entry) {
     const rec = { ...entry, ts_ms: entry.ts_ms || Date.now() };
     this.dialogue.push(rec);
@@ -557,224 +1774,376 @@ export class LocalBrowserBrain {
     return this.status();
   }
 
-  /** Run a full genuine browser-local reasoning turn (zero fake canned responses). */
-  async processTurn(rawText, { locale = "zh", contextCues = [], confirmedAliases = {}, hasExternalKey = false } = {}) {
+  /**
+   * Execute one genuine cognitive turn (ZERO hardcoded Q&A phrase tables, ZERO DB-receipt stubs).
+   * Outcomes: `verified_symbolic` | `grounded_recall` | `alias_hit` | `fuzzy_suggest` | `knowledge_gap`.
+   */
+  async processTurn(
+    rawText,
+    {
+      locale = "zh",
+      contextCues = [],
+      confirmedAliases = {},
+      minShardScore = DEFAULT_MIN_SHARD_SCORE,
+      minEpisodicScore = DEFAULT_MIN_EPISODIC_SCORE,
+    } = {},
+  ) {
+    if (!this.initialized) await this.init();
     const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     const text = String(rawText || "").trim();
     const clean = cleanTurn(text);
-    const low = text.toLowerCase();
     const loc = locale === "en" || locale === "ja" ? locale : "zh";
 
-    // 1. Recall BEFORE writing current turn so we don't self-match the prompt
-    const recalled = this.retrieve(text, { topK: 3, minScore: 0.16 });
-    const filteredHits = recalled.hits.filter((h) => h.text.toLowerCase() !== text.toLowerCase());
-    const settle = this._settleRecurrent(recalled.query.proj64, 5);
+    // Stage 1: Deterministic recursive-descent AST symbolic & math verification
+    const sym = verifySymbolicQuery(text);
+    if (sym) {
+      const { anchor, proj } = await this.remember(
+        `${sym.expression} => ${sym.answer}`,
+        { modality: 2, consolidation: 3, saveSlot: true },
+      );
+      const elapsedMs = Number((((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)).toFixed(2));
+      const reply = formatSymbolicReply(sym, loc);
+      return {
+        intent: "verified_symbolic",
+        verified: true,
+        verification: sym,
+        reply,
+        fuzzyCandidate: null,
+        anchor,
+        hits: [],
+        shardHits: [],
+        ppr: [],
+        gap: null,
+        traces: [
+          { title: `Symbolic AST Verifier (${sym.kind})`, detail: `${sym.detail} · status=${sym.status} · ${elapsedMs} ms` },
+          {
+            title: "30B HippocampalAnchor",
+            detail: `id=${anchor.id} · CRC-16=0x${anchor.crc16.toString(16).padStart(4, "0").toUpperCase()} · active=${proj.activeIndices.length}/${VSA_DIM}`,
+          },
+        ],
+        status: this.status(),
+        elapsedMs,
+      };
+    }
 
-    const who = this.meta.userName ? (loc === "en" ? `, ${this.meta.userName}` : `，${this.meta.userName}`) : "";
-
-    // 2. Greetings / gratitude / farewells (skip noisy recall & don't pollute aliases)
-    if (GREETING_SET.has(clean)) {
-      const n = this.anchors.size;
+    // Stage 2: Explicit user-confirmed local alias lookup
+    if (clean && confirmedAliases[clean]) {
+      const target = confirmedAliases[clean];
       const reply =
         loc === "en"
-          ? `Hi${who}. Browser local brain is active (${n} persisted 30B anchor${n === 1 ? "" : "s"} in ${this.storageMode === "indexeddb" ? "IndexedDB" : "memory"}). What would you like to explore or save?`
+          ? `${text} → ${target.canonical}: ${target.description}`
           : loc === "ja"
-            ? `こんにちは${who}。ブラウザ内ローカル脳が稼働中です（${this.storageMode === "indexeddb" ? "IndexedDB" : "メモリ"}に 30B アンカー ${n} 件保存済み）。何か話しますか？`
-            : `你好${who}，我在。浏览器本地 16K 记忆引擎运行中（${this.storageMode === "indexeddb" ? "IndexedDB" : "内存"}已持久化 ${n} 条 30B 锚点），随时可以聊或记录想法。`;
+            ? `${text} → ${target.canonical}：${target.description}`
+            : `${text} → ${target.canonical}：${target.description}`;
       return {
-        intent: "greeting",
+        intent: "alias_hit",
+        verified: true,
         reply,
         fuzzyCandidate: null,
         anchor: null,
         hits: [],
+        shardHits: [],
         ppr: [],
-        traces: [
-          { title: "Web Worker · 16K VSA", detail: `storage=${this.storageMode} · anchors=${n} · greeting skipped fuzzy recall` },
-        ],
+        gap: null,
+        traces: [{ title: "Confirmed Local Alias", detail: `${clean} -> ${target.canonical}` }],
         status: this.status(),
         elapsedMs: Number((((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)).toFixed(2)),
       };
     }
 
-    if (THANKS_SET.has(clean)) {
-      const reply =
-        loc === "en" ? "You're welcome — everything stays local on your device."
-          : loc === "ja" ? "どういたしまして。すべて端末内に保存されています。"
-            : "不客气，所有记录都仅保留在你的当前设备。";
-      return { intent: "greeting", reply, fuzzyCandidate: null, anchor: null, hits: [], ppr: [], traces: [], status: this.status(), elapsedMs: 0.5 };
-    }
+    // Stage 3: Pre-write retrieval across OPFS SDMEM001 v2 shards + 16K VSA episodic slots + HippoRAG PPR
+    const recalled = this.retrieve(text, {
+      topK: 4,
+      minScore: minEpisodicScore,
+      minShardScore,
+    });
+    const episodicHits = recalled.hits.filter((h) => cleanTurn(h.text) !== clean);
+    const shardHits = recalled.shardHits.filter((h) => h.similarity >= minShardScore && h.matchedTokens >= 1);
+    const settle = this._settleRecurrent(recalled.query.proj64, 5);
+    const shardSummary = this.shardStore.summary();
 
-    if (BYE_SET.has(clean)) {
-      const reply =
-        loc === "en" ? "Saved cleanly in local IndexedDB. See you next time."
-          : loc === "ja" ? "IndexedDB に保存済みです。またいつでもどうぞ。"
-            : "所有 30B 锚点已保存在本机 IndexedDB，刷新或离线也不会丢失，下次见。";
-      return { intent: "greeting", reply, fuzzyCandidate: null, anchor: null, hits: [], ppr: [], traces: [], status: this.status(), elapsedMs: 0.5 };
-    }
-
-    // 3. Honest pushback handling (do NOT persist wrong association)
-    if (PUSHBACK_MARKERS.some((m) => low.includes(m))) {
-      const reply =
-        loc === "en"
-          ? "Sorry — my previous reply missed the mark. Tell me what went wrong; no incorrect anchor or alias was written."
-          : loc === "ja"
-            ? "すみません、うまく噛み合っていませんでした。誤ったアンカーや略称は保存していません。"
-            : "抱歉，刚才没接住你的意思。我没有写入任何错误联想，你可以直接告诉我哪里答偏了。";
+    // High-confidence SDMEM001 v2 grounded recall
+    if (shardHits.length > 0) {
+      const { anchor, proj } = await this.remember(text, { modality: 0, consolidation: 2, saveSlot: true });
+      const elapsedMs = Number((((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)).toFixed(2));
+      const reply = formatGroundedShardReply(shardHits, recalled.ppr, loc);
+      const traces = [
+        {
+          title: `SDMEM001 v2 Recall (${shardSummary.backend.toUpperCase()})`,
+          detail: shardHits.map((h) => `${h.shardId}/${h.conceptId}(sim=${h.similarity}, cos=${h.vectorCosine}, tok=${h.matchedTokens})`).join(" · "),
+        },
+        {
+          title: `16K VSA Settling (${this.storageMode})`,
+          detail: `active=${proj.activeIndices.length}/${VSA_DIM} · delta=${proj.deltaVarint.length} B · ${settle.steps} steps · ${elapsedMs} ms`,
+        },
+        {
+          title: "30B HippocampalAnchor",
+          detail: `id=${anchor.id} · CRC-16=0x${anchor.crc16.toString(16).padStart(4, "0").toUpperCase()}`,
+        },
+      ];
+      if (recalled.ppr.length) {
+        traces.push({
+          title: "HippoRAG PPR Multi-Hop",
+          detail: recalled.ppr.map((p) => `${p.concept}(${p.score})`).join(" · "),
+        });
+      }
       return {
-        intent: "feedback",
+        intent: "grounded_recall",
+        verified: false,
         reply,
         fuzzyCandidate: null,
-        anchor: null,
-        hits: [],
-        ppr: [],
-        traces: [{ title: "Correction Guard", detail: "Negative feedback detected · zero anchors or aliases mutated" }],
-        status: this.status(),
-        elapsedMs: 0.5,
-      };
-    }
-
-    // 4. Confirmed local alias
-    if (clean && confirmedAliases[clean]) {
-      const target = confirmedAliases[clean];
-      const reply =
-        loc === "en"
-          ? `Resolved local alias “${text}” → ${target.canonical} (${target.description}).`
-          : loc === "ja"
-            ? `確認済み略称「${text}」→ ${target.canonical}（${target.description}）です。`
-            : `按你确认过的本机简称识别为「${target.canonical}」（${target.description}）。`;
-      return {
-        intent: "alias_hit",
-        reply,
-        fuzzyCandidate: null,
-        anchor: null,
-        hits: filteredHits,
+        anchor,
+        hits: episodicHits,
+        shardHits,
         ppr: recalled.ppr,
-        traces: [{ title: "Confirmed Local Alias", detail: `${clean} -> ${target.canonical}` }],
+        gap: null,
+        traces,
         status: this.status(),
-        elapsedMs: 0.6,
+        elapsedMs,
       };
     }
 
-    // 5. Real local 1.58-bit multiplication-free ternary benchmark
-    if (low.includes("1.58") || low.includes("bitnet") || low.includes("benchmark") || low.includes("基准")) {
-      const bench = runTernaryBenchmark(128, 256, 32);
-      const reply =
+    // High-confidence non-self prior episodic memory recall
+    if (episodicHits.length > 0) {
+      const top = episodicHits[0];
+      const { anchor, proj } = await this.remember(text, { modality: 0, consolidation: 1, saveSlot: true });
+      const elapsedMs = Number((((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)).toFixed(2));
+      const pprChain = recalled.ppr.slice(0, 4).map((p) => p.concept);
+      const replyParts = [
         loc === "en"
-          ? `Web Worker ternary mat-vec completed in ${bench.elapsedMs} ms across ${bench.totalParams.toLocaleString()} weights (${bench.compressionRatio}× vs fp32, ${(bench.activationSparsity * 100).toFixed(1)}% sparse).`
-          : `已在独立 Web Worker 完成三值无乘法前向计算：${bench.elapsedMs} ms（${bench.totalParams.toLocaleString()} 权重压缩至 ${(bench.packedBytes / 1024).toFixed(1)} KB，激活稀疏度 ${(bench.activationSparsity * 100).toFixed(1)}%）。`;
+          ? `Grounded in prior local memory [episodic/${top.id.slice(0, 8)} · sim=${top.similarity.toFixed(2)}, ${top.overlapBits} shared 16K bits]: “${top.text.slice(0, 240)}”`
+          : loc === "ja"
+            ? `ローカル記憶の関連根拠 [episodic/${top.id.slice(0, 8)} · sim=${top.similarity.toFixed(2)}]：「${top.text.slice(0, 220)}」`
+            : `命中历史情景记忆依据 [episodic/${top.id.slice(0, 8)} · sim=${top.similarity.toFixed(2)}，共享 ${top.overlapBits} 维]：「${top.text.slice(0, 220)}」`,
+      ];
+      if (pprChain.length) {
+        replyParts.push(
+          loc === "en"
+            ? `HippoRAG PPR multi-hop: ${pprChain.join(" → ")}`
+            : loc === "ja"
+              ? `HippoRAG 多段拡散：${pprChain.join(" → ")}`
+              : `HippoRAG 多跳扩展：${pprChain.join(" → ")}`,
+        );
+      }
+      const traces = [
+        {
+          title: "16K Associative Recall",
+          detail: episodicHits.map((h) => `${h.id.slice(0, 8)}(sim=${h.similarity}, bits=${h.overlapBits})`).join(" · "),
+        },
+        {
+          title: `16K VSA Settling (${this.storageMode})`,
+          detail: `active=${proj.activeIndices.length}/${VSA_DIM} · ${settle.steps} steps · ${elapsedMs} ms`,
+        },
+        {
+          title: "30B HippocampalAnchor",
+          detail: `id=${anchor.id} · CRC-16=0x${anchor.crc16.toString(16).padStart(4, "0").toUpperCase()}`,
+        },
+      ];
       return {
-        intent: "benchmark",
-        reply,
+        intent: "grounded_recall",
+        verified: false,
+        reply: replyParts.join("\n"),
         fuzzyCandidate: null,
-        anchor: null,
-        hits: [],
-        ppr: [],
-        traces: [{ title: "1.58-Bit Ternary Worker Kernel", detail: `elapsed=${bench.elapsedMs} ms · ${bench.compressionRatio}x compression` }],
+        anchor,
+        hits: episodicHits,
+        shardHits: [],
+        ppr: recalled.ppr,
+        gap: null,
+        traces,
         status: this.status(),
-        elapsedMs: bench.elapsedMs,
+        elapsedMs,
       };
     }
 
-    // 6. Guarded fuzzy recall (asks confirmation before binding alias)
+    // Stage 4: Guarded 3-channel phonetic/subword/context fuzzy recall (only when ungrounded, requires user confirmation)
     const fuzzy = fuzzyRecall(text, contextCues);
     if (fuzzy.length) {
       const top = fuzzy[0];
       const reply =
         loc === "en"
-          ? `Did you mean ${top.canonical} (${top.description})? I'll only bind “${text}” locally if you confirm.`
+          ? `Uncertain reference “${text}” → candidate ${top.canonical} (${top.description}, score ${top.score}). Confirm to bind locally.`
           : loc === "ja"
-            ? `「${top.canonical}」（${top.description}）のことでしょうか？確認後にのみ端末へ記憶します。`
-            : `你指的是「${top.canonical}」（${top.description}）吗？确认后我才会在本机记住「${text}」。`;
+            ? `「${text}」の候補：${top.canonical}（${top.description}、score=${top.score}）。確認後にローカルへ紐付けます。`
+            : `待确认候选：「${text}」→ ${top.canonical}（${top.description}，score=${top.score}），确认后才会在本机绑定。`;
       return {
         intent: "fuzzy_suggest",
+        verified: false,
         reply,
         fuzzyCandidate: { query: clean, displayQuery: text, canonical: top.canonical, description: top.description },
         anchor: null,
-        hits: filteredHits,
-        ppr: recalled.ppr,
+        hits: [],
+        shardHits: [],
+        ppr: [],
+        gap: null,
         traces: fuzzy.map((c, idx) => ({
           title: `#${idx + 1} ${c.canonical} · ${c.score}`,
           detail: `Phonetic=${c.phonetic} · Subword=${c.subword} · Context=${c.context}`,
         })),
         status: this.status(),
-        elapsedMs: 1.0,
+        elapsedMs: Number((((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)).toFixed(2)),
       };
     }
 
-    // 7. Genuine One-Pass 16K VSA Write + 30B CRC-16 HippocampalAnchor Persistence
-    const { anchor, proj } = await this.remember(text, { modality: 0, consolidation: 1, saveSlot: true });
+    // Stage 5: Honest Knowledge Gap — record 30B anchor silently in traces, DO NOT emit a DB receipt,
+    // and enqueue an autonomous background shard-fetch / discovery learning cycle.
+    const missingConcepts = extractMissingConceptLabels(text);
+    const saveAsEpisode = text.length >= 16 && missingConcepts.length >= 2;
+    const { anchor, proj } = await this.remember(text, { modality: 0, consolidation: 1, saveSlot: saveAsEpisode });
+    const gap = await this._enqueueKnowledgeGap(text, missingConcepts, loc);
     const elapsedMs = Number((((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)).toFixed(2));
-    const totalAnchors = this.anchors.size;
-    const pprSummary = recalled.ppr.slice(0, 3).map((p) => p.concept).join(" · ");
-
-    let reply;
-    if (filteredHits.length > 0) {
-      const top = filteredHits[0];
-      const bridgeNote = pprSummary
-        ? (loc === "en" ? ` Multi-hop PPR links: ${pprSummary}.` : loc === "ja" ? ` 多段 PPR 連想：${pprSummary}。` : ` 多跳概念扩散：${pprSummary}。`)
-        : "";
-      reply =
-        loc === "en"
-          ? `Recalled a related local memory (16K VSA sim ${top.similarity.toFixed(2)}, ${top.overlapBits} shared bits): “${top.text.slice(0, 140)}”.${bridgeNote} Saved new 30B anchor ${anchor.id.slice(0, 8)} (total ${totalAnchors}).`
-          : loc === "ja"
-            ? `関連するローカル記憶を検出しました（16K VSA 類似度 ${top.similarity.toFixed(2)}）：「${top.text.slice(0, 120)}」。${bridgeNote} 新規 30B アンカー ${anchor.id.slice(0, 8)} を保存しました（累計 ${totalAnchors} 件）。`
-            : `从本机 16K 记忆检索到相关记录（相似度 ${top.similarity.toFixed(2)}，重叠 ${top.overlapBits} 维）：「${top.text.slice(0, 120)}」。${bridgeNote} 已同步写入 30B 锚点 ${anchor.id.slice(0, 8)}（累计 ${totalAnchors} 条 · ${this.storageMode === "indexeddb" ? "IndexedDB 持久化" : "内存"}）。`;
-    } else if (pprSummary) {
-      reply =
-        loc === "en"
-          ? `Indexed in 16K sparse VSA (${proj.activeIndices.length} active dims, ${proj.deltaVarint.length} B Delta-Varint) and saved 30B anchor ${anchor.id.slice(0, 8)} (CRC-16 0x${anchor.crc16.toString(16).toUpperCase().padStart(4, "0")}). Multi-hop links: ${pprSummary}.`
-          : loc === "ja"
-            ? `16K 疎 VSA に書き込み、30B アンカー ${anchor.id.slice(0, 8)} を永続化しました（多段連想：${pprSummary}）。`
-            : `已写入本机 16K 稀疏坐标（${proj.deltaVarint.length} B）并持久化 30B 锚点 ${anchor.id.slice(0, 8)}，概念图扩散关联到：${pprSummary}。`;
-    } else {
-      const extHint = hasExternalKey
-        ? ""
-        : loc === "en"
-          ? " Connect secdogie-life locally or add an optional device-local API key for open-ended LLM synthesis."
-          : loc === "ja"
-            ? " 自由生成が必要な場合はローカルの secdogie-life、または右上の「···」メニューから端末内 API Key を設定してください。"
-            : " 如需开放域深度推理，可启动本机 secdogie-life，或点右上角「···」菜单配置仅存本机的 API Key。";
-      reply =
-        loc === "en"
-          ? `Persisted in browser local brain: 30B anchor ${anchor.id.slice(0, 8)} (CRC-16 0x${anchor.crc16.toString(16).toUpperCase().padStart(4, "0")}, total ${totalAnchors}, ${settle.steps} settling steps).${extHint}`
-          : loc === "ja"
-            ? `ブラウザ内ローカル脳へ永続化しました：30B アンカー ${anchor.id.slice(0, 8)}（累計 ${totalAnchors} 件、収束 ${settle.steps} ステップ）。${extHint}`
-            : `已写入浏览器本地 16K 记忆引擎：30B 锚点 ${anchor.id.slice(0, 8)}（CRC-16 0x${anchor.crc16.toString(16).toUpperCase().padStart(4, "0")}，累计 ${totalAnchors} 条 · ${settle.steps} 步收敛，刷新不丢失）。${extHint}`;
-    }
+    const reply = formatKnowledgeGapReply(missingConcepts, shardSummary, this.slots.size, loc, gap.id);
 
     const traces = [
       {
-        title: `Web Worker · 16K VSA (${this.storageMode})`,
-        detail: `active=${proj.activeIndices.length}/${VSA_DIM} · delta_varint=${proj.deltaVarint.length} B · ${settle.steps} steps (converged=${settle.converged}) · ${elapsedMs} ms`,
+        title: "Knowledge Gap Enqueued",
+        detail: `id=${gap.id} · missing=[${missingConcepts.join(", ")}] · shards=${shardSummary.shardCount} (${shardSummary.totalRecords} slots, ${shardSummary.backend}) · threshold=${minShardScore}`,
       },
       {
-        title: "30B HippocampalAnchor",
-        detail: `id=${anchor.id} · CRC-16=0x${anchor.crc16.toString(16).padStart(4, "0").toUpperCase()} · total=${totalAnchors} (${totalAnchors * ANCHOR_BYTES} B)`,
+        title: `16K VSA Settling (${this.storageMode})`,
+        detail: `active=${proj.activeIndices.length}/${VSA_DIM} · surprise=${settle.surprise} · ${settle.steps} steps · ${elapsedMs} ms`,
+      },
+      {
+        title: "30B HippocampalAnchor (silent)",
+        detail: `id=${anchor.id} · CRC-16=0x${anchor.crc16.toString(16).padStart(4, "0").toUpperCase()} · total=${this.anchors.size}`,
       },
     ];
-    if (filteredHits.length) {
-      traces.push({
-        title: "16K Associative Recall",
-        detail: filteredHits.map((h) => `${h.id.slice(0, 8)}(sim=${h.similarity}, bits=${h.overlapBits})`).join(" · "),
-      });
-    }
-    if (recalled.ppr.length) {
-      traces.push({
-        title: "HippoRAG PPR Multi-Hop",
-        detail: recalled.ppr.map((p) => `${p.concept}(${p.score})`).join(" · "),
-      });
-    }
-
     return {
-      intent: "local_vsa",
+      intent: "knowledge_gap",
+      verified: false,
       reply,
       fuzzyCandidate: null,
       anchor,
-      hits: filteredHits,
+      hits: [],
+      shardHits: [],
       ppr: recalled.ppr,
+      gap,
       traces,
       status: this.status(),
       elapsedMs,
+    };
+  }
+
+  /**
+   * Autonomous background learning cycle:
+   *   1. Stream any unmounted Genesis and/or local-daemon `SDMEM001` v2 shards into OPFS.
+   *   2. Consolidate concept graph edges if new shards arrived.
+   *   3. Re-evaluate every queued `knowledge_gap` against the updated shards & verifier.
+   *   4. Emit proactive `gap_resolved` updates ONLY for gaps that now cross strict thresholds.
+   */
+  async runLearningCycle({
+    manifestUrl = "",
+    manifestData = null,
+    localDaemonBase = "",
+    fetchImpl = null,
+    inlineShards = null,
+    minShardScore = DEFAULT_MIN_SHARD_SCORE,
+  } = {}) {
+    if (!this.initialized) await this.init();
+    this.meta.learningCycles = Number(this.meta.learningCycles || 0) + 1;
+    const allIngested = [];
+    const errors = [];
+
+    if (manifestData || manifestUrl) {
+      try {
+        const res = await this.ingestManifest({
+          manifestUrl,
+          manifestData,
+          fetchImpl,
+          inlineShards,
+          source: "genesis",
+        });
+        allIngested.push(...res.ingested);
+        errors.push(...res.errors);
+      } catch (err) {
+        errors.push({ id: "genesis-manifest", error: err?.message || String(err) });
+      }
+    }
+
+    if (localDaemonBase) {
+      try {
+        const cleanBase = String(localDaemonBase).replace(/\/+$/, "");
+        const res = await this.ingestManifest({
+          manifestUrl: `${cleanBase}/api/local/shards`,
+          fetchImpl,
+          source: "local-daemon",
+        });
+        allIngested.push(...res.ingested);
+        errors.push(...res.errors);
+      } catch (err) {
+        errors.push({ id: "local-daemon-shards", error: err?.message || String(err) });
+      }
+    }
+
+    if (allIngested.length > 0) {
+      await this.runSyntheticSleep();
+    }
+
+    const resolved = [];
+    for (const gap of this.learningQueue) {
+      if (gap.status !== "queued") continue;
+      gap.attempts = Number(gap.attempts || 0) + 1;
+      const loc = gap.locale === "en" || gap.locale === "ja" ? gap.locale : "zh";
+      const sym = verifySymbolicQuery(gap.query);
+      if (sym) {
+        gap.status = "resolved";
+        gap.resolvedAt = Date.now();
+        const evt = {
+          type: "gap_resolved",
+          gapId: gap.id,
+          query: gap.query,
+          intent: "verified_symbolic",
+          reply: formatSymbolicReply(sym, loc),
+          traces: [{ title: `Background Gap Resolved (${gap.id})`, detail: sym.detail }],
+        };
+        resolved.push(evt);
+        this.resolvedGaps.push(evt);
+        continue;
+      }
+
+      const rec = this.retrieve(gap.query, { topK: 3, minShardScore });
+      const hits = rec.shardHits.filter((h) => h.similarity >= minShardScore && h.matchedTokens >= 1);
+      if (hits.length > 0) {
+        gap.status = "resolved";
+        gap.resolvedAt = Date.now();
+        const body = formatGroundedShardReply(hits, rec.ppr, loc);
+        const prefix =
+          loc === "en"
+            ? `Resolved background knowledge gap (${gap.id}) for “${gap.query}”:\n`
+            : loc === "ja"
+              ? `バックグラウンド探索で「${gap.query}」（${gap.id}）の根拠を補完しました：\n`
+              : `后台分片挂载完成，已补齐「${gap.query}」（${gap.id}）的知识缺口：\n`;
+        const evt = {
+          type: "gap_resolved",
+          gapId: gap.id,
+          query: gap.query,
+          intent: "grounded_recall",
+          shardHits: hits,
+          ppr: rec.ppr,
+          reply: prefix + body,
+          traces: [
+            {
+              title: `Background Gap Resolved (${gap.id})`,
+              detail: hits.map((h) => `${h.shardId}/${h.conceptId}(sim=${h.similarity})`).join(" · "),
+            },
+          ],
+        };
+        resolved.push(evt);
+        this.resolvedGaps.push(evt);
+      }
+    }
+
+    await Promise.all([
+      this._saveMeta("learningCycles", this.meta.learningCycles),
+      this._saveMeta("learningQueue", this.learningQueue),
+    ]);
+
+    return {
+      ok: true,
+      ingested: allIngested,
+      resolved,
+      pendingCount: this.learningQueue.filter((g) => g.status === "queued").length,
+      errors,
+      status: this.status(),
     };
   }
 
@@ -786,7 +2155,7 @@ export class LocalBrowserBrain {
     for (const [node, nbrs] of this.edges.entries()) {
       let dirty = false;
       for (const [nb, w] of nbrs.entries()) {
-        if (w >= 2.0) {
+        if (w >= 1.5) {
           nbrs.set(nb, Number(Math.min(16, w * 1.12).toFixed(3)));
           strengthenedEdges++;
           dirty = true;
@@ -874,9 +2243,20 @@ export class LocalBrowserBrain {
   status() {
     const all = Array.from(this.anchors.values());
     const latest = all.length ? all[all.length - 1] : null;
+    const shardSummary = this.shardStore
+      ? this.shardStore.summary()
+      : { backend: "memory", shardCount: 0, totalRecords: 0, totalBytes: 0, shards: [] };
     return {
       ok: true,
       storageMode: this.storageMode,
+      shardBackend: shardSummary.backend,
+      shardCount: shardSummary.shardCount,
+      shardRecords: shardSummary.totalRecords,
+      shardBytes: shardSummary.totalBytes,
+      shards: shardSummary.shards,
+      pendingGaps: this.learningQueue.filter((g) => g.status === "queued").length,
+      resolvedGapCount: this.learningQueue.filter((g) => g.status === "resolved").length,
+      learningCycles: Number(this.meta.learningCycles || 0),
       did: this.identity?.did || "",
       publicKeyB64: this.identity?.publicKeyB64 || "",
       userName: this.meta.userName || "",
@@ -898,7 +2278,7 @@ export class LocalBrowserBrain {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Web Worker RPC Bridge (active ONLY inside DedicatedWorkerGlobalScope)
+// 5. Web Worker RPC Bridge (active ONLY inside DedicatedWorkerGlobalScope)
 // ---------------------------------------------------------------------------
 
 const isWorkerScope =
@@ -936,6 +2316,18 @@ if (isWorkerScope) {
             break;
           case "turn":
             result = await brain.processTurn(payload.text, payload);
+            break;
+          case "ingest_shard":
+            result = await brain.ingestShardBytes(payload.id, payload.bytes, payload);
+            break;
+          case "ingest_manifest":
+            result = await brain.ingestManifest(payload);
+            break;
+          case "learning_cycle":
+            result = await brain.runLearningCycle(payload);
+            break;
+          case "learning_queue":
+            result = { queue: brain.learningQueue, status: brain.status() };
             break;
           case "append_dialogue":
             result = await brain.appendDialogue(payload.entry);
