@@ -79,8 +79,9 @@ if TYPE_CHECKING:
     from secdogie_citadel.mind.abstraction_library import AbstractionLibrary
 
 try:
-    from secdogie_identity import Identity, sign_payload, verify_payload
+    from secdogie_identity import Allowlist, Identity, sign_payload, verify_payload
 except ImportError:  # pragma: no cover - optional in isolated unit runs
+    Allowlist = None  # type: ignore[assignment,misc]
     Identity = None  # type: ignore[assignment,misc]
     sign_payload = None  # type: ignore[assignment]
     verify_payload = None  # type: ignore[assignment]
@@ -1741,14 +1742,12 @@ class DiscoveryArchive:
             if require_did_signatures:
                 sigs = rec.verdict_signatures or {}
                 v_env = sigs.get("verifier")
-                if not v_env or verify_payload is None:
+                if not v_env or verify_payload is None or Allowlist is None:
                     rejected_records += 1
                     continue
-                ok, signer = verify_payload(v_env)
+                trust = Allowlist(allowed_dids) if allowed_dids is not None else Allowlist()
+                ok, signer = verify_payload(v_env, allowlist=trust)
                 if not ok or not signer or not v_env.get("verified"):
-                    rejected_records += 1
-                    continue
-                if allowed_dids is not None and signer not in allowed_dids:
                     rejected_records += 1
                     continue
             if self.append(rec):
@@ -1797,13 +1796,12 @@ def _verify_envelope(
 ) -> tuple[bool, str]:
     if envelope is None:
         return False, "missing_signature"
-    if verify_payload is None:
+    if verify_payload is None or Allowlist is None:
         return False, "identity_module_unavailable"
-    ok, signer_did = verify_payload(envelope)
+    trust = Allowlist(allowed_dids) if allowed_dids is not None else Allowlist()
+    ok, signer_did = verify_payload(envelope, allowlist=trust)
     if not ok or not signer_did:
         return False, "invalid_signature"
-    if allowed_dids is not None and signer_did not in allowed_dids:
-        return False, "signer_not_allowed"
     for k, v in expected_body.items():
         if envelope.get(k) != v:
             return False, f"body_mismatch:{k}"

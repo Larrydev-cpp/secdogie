@@ -44,8 +44,9 @@ from typing import Any
 from .hippocampal_anchor import crc16_ccitt
 
 try:
-    from secdogie_identity import Identity, sign_payload, verify_payload
+    from secdogie_identity import Allowlist, Identity, sign_payload, verify_payload
 except ImportError:  # pragma: no cover - optional in isolated unit runs
+    Allowlist = None  # type: ignore[assignment,misc]
     Identity = None  # type: ignore[assignment,misc]
     sign_payload = None  # type: ignore[assignment]
     verify_payload = None  # type: ignore[assignment]
@@ -1911,7 +1912,10 @@ class SymbolicVerifierLoop:
                 "score": round(float(res.score), 6),
             }
             signed_obj = sign_payload(ident, body)
-            ok_sig, signer_did = verify_payload(signed_obj)
+            trust = Allowlist({ident.did}) if Allowlist is not None else None
+            if trust is None:
+                return None
+            ok_sig, signer_did = verify_payload(signed_obj, allowlist=trust)
             sig = str(signed_obj.get("sig", "")) if isinstance(signed_obj, dict) else str(signed_obj)
             return SignedBranchVerdict(
                 node_id=nid,
