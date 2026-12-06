@@ -36,7 +36,7 @@ const FORBIDDEN_CLOUD_FIELDS = [
 ];
 
 const RELEASE_MANIFEST = {
-  version: "2.2.0",
+  version: "2.3.0",
   updated_at: "2026-12-05",
   privacy_guarantee:
     "24/7 local-first ALI daemon, zero-pixel desktop automation, zero third-party pretrained weights, zero plaintext cloud storage.",

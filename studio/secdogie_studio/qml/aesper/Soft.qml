@@ -1,4 +1,4 @@
-// Tidal Coral soft backdrop palette, spacing rhythm, and damped-spring tokens.
+// Tidal Coral Ocean Canvas + Liquid Glass backdrop palette, spacing rhythm, and spring tokens.
 pragma Singleton
 import QtQuick
 import ".."
@@ -6,13 +6,13 @@ import ".."
 QtObject {
     readonly property color mistGround: Theme.dark ? "#0C131C" : "#FAF7F2"
     readonly property var mist: Theme.dark
-        ? ["#162738", "#1C2434", "#291E24", "#122B30", "#131B26"]
-        : ["#F3D9CE", "#E4ECEB", "#F3EDE3", "#E9D9D3", "#DAE6E7"]
+        ? ["#163848", "#0C2938", "#2B1E24", "#12343C", "#0C131C"]
+        : ["#96E3E0", "#55BDC9", "#FAF7F2", "#F1C4B4", "#3B9BAE"]
     readonly property color sheet: Theme.dark
-        ? Qt.rgba(0.075, 0.106, 0.149, 0.94)
-        : Qt.rgba(1.000, 0.992, 0.976, 0.94)
-    readonly property color ink: Theme.dark ? "#F2EEE6" : "#13252C"
-    readonly property color caption: Theme.dark ? "#8FA1AE" : "#53686F"
+        ? Qt.rgba(0.032, 0.102, 0.150, 0.62)
+        : Qt.rgba(0.962, 0.994, 0.991, 0.64)
+    readonly property color ink: Theme.dark ? "#F4F1EA" : "#0D242B"
+    readonly property color caption: Theme.dark ? "#A4BCC8" : "#2D505A"
 
     // ---- 8-point spacing rhythm ----
     readonly property int s1: 4

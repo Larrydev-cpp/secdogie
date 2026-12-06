@@ -1,6 +1,6 @@
 {
   "name": "secdogie-edge-site",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "type": "module",
   "description": "secdogie.com Cloudflare Workers + Static Assets + UserEdgeHub Durable Object edge platform",

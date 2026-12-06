@@ -214,14 +214,20 @@ jobs:
           if [ "${{ runner.os }}" = "macOS" ]; then
             res_root="studio/dist/secdogie Studio.app/Contents/Frameworks"
             [ -f "$res_root/born/canonical_basis_16k.bin" ] || [ -f "studio/dist/secdogie Studio.app/Contents/Resources/born/canonical_basis_16k.bin" ]
+            [ -f "$res_root/secdogie_studio/qml/portal-cave-dark.webp" ] || [ -f "studio/dist/secdogie Studio.app/Contents/Resources/secdogie_studio/qml/portal-cave-dark.webp" ]
+            [ -f "$res_root/secdogie_studio/qml/shaders/liquid_glass.frag.qsb" ] || [ -f "studio/dist/secdogie Studio.app/Contents/Resources/secdogie_studio/qml/shaders/liquid_glass.frag.qsb" ]
             "studio/dist/secdogie Studio.app/Contents/MacOS/secdogie-studio" --self-test
           elif [ "${{ runner.os }}" = "Windows" ]; then
             test -f "studio/dist/secdogie-studio/_internal/born/canonical_basis_16k.bin"
             test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/coral-icon.png"
+            test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/portal-cave-dark.webp"
+            test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/shaders/liquid_glass.frag.qsb"
             studio/dist/secdogie-studio/secdogie-studio.exe --self-test
           else
             test -f "studio/dist/secdogie-studio/_internal/born/canonical_basis_16k.bin"
             test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/coral-icon.png"
+            test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/portal-cave-dark.webp"
+            test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/shaders/liquid_glass.frag.qsb"
             studio/dist/secdogie-studio/secdogie-studio --self-test
           fi
 

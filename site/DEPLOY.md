@@ -81,7 +81,7 @@ npm --prefix site test
 
 ## 6. Production Privacy & Connectivity Checklist
 
-1. `GET https://ai.am000.dpdns.org/api/health` → HTTP **`200`** with `{"ok": true, "version": "2.2.0"}`.
+1. `GET https://ai.am000.dpdns.org/api/health` → HTTP **`200`** with `{"ok": true, "version": "2.3.0"}`.
 2. `GET https://ai.am000.dpdns.org/api/auth/providers` → HTTP **`200`** reporting `did.enabled: true`, `pair_code.enabled: true`, and `google`/`github` status.
 3. `GET https://ai.am000.dpdns.org/zh`, `/en`, `/ja` → HTTP **`200`** with `Content-Language` header.
 4. `POST https://ai.am000.dpdns.org/api/auth/sandbox` with `{"api_key": "sk-test"}` → HTTP **`400`** fail-closed (`api_keys_and_plaintext_must_stay_client_local`).

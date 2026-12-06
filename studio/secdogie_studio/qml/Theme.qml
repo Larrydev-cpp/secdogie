@@ -1,10 +1,10 @@
-// SecDogie Studio — Original "Tidal Coral" (潮汐珊瑚) Design Tokens.
+// SecDogie Studio — "Ocean Canvas + Liquid Glass" (Tidal Coral / 潮汐珊瑚) Design Tokens.
 //
 // Two hand-tuned themes matching secdogie.com & SecDogie Life iOS (WCAG >= 4.5:1):
-//   * Light (浅海晨光 / Morning Tide): warm sea-sand paper (#FAF7F2 / #FFFDF9 / #F3EDE3),
-//     deep sea celadon-ink (#13252C), coral cinnabar (#C15647), sea celadon (#2D6A73), amber (#B27A34).
-//   * Dark  (深海夜潮 / Night Tide): abyssal indigo-slate (#0C131C / #131B26 / #1A2433),
-//     warm pearl-white (#F2EEE6), warm coral glow (#E5826F), pelagic celadon (#6DB3BC), amber (#DFA055).
+//   * Light (浅海晨光 / Morning Tide): sunlit aquamarine-turquoise coral reef canvas (#FAF7F2 base),
+//     deep sea celadon-ink (#0D242B), coral cinnabar (#C15647), sea celadon (#2D6A73), amber (#B27A34).
+//   * Dark  (深海夜潮 / Night Tide): abyssal pelagic coral reef canvas (#0C131C base),
+//     warm pearl-white (#F4F1EA), warm coral glow (#E5826F), pelagic celadon (#6DB3BC), amber (#DFA055).
 pragma Singleton
 import QtQuick
 
@@ -14,39 +14,69 @@ QtObject {
     property string lang: "zh"
     function t(zh, en) { return lang === "en" ? en : zh }
 
+    // ---- Shared real-time GPU backdrop texture handle (set by Home.qml when RHI GPU active) ----
+    property var oceanSource: null
+    property var oceanHost: null
+    property real oceanTime: 0.0
+    property real oceanScroll: 0.0
+
     // ---- Tidal Coral core tokens ----
     readonly property color coral: dark ? "#E5826F" : "#C15647"
-    readonly property color coralSoft: dark ? Qt.rgba(0.898, 0.510, 0.435, 0.16)
-                                            : Qt.rgba(0.757, 0.337, 0.278, 0.11)
-    readonly property color coralBorder: dark ? Qt.rgba(0.898, 0.510, 0.435, 0.40)
-                                              : Qt.rgba(0.757, 0.337, 0.278, 0.34)
-    readonly property color coralCard: dark ? "#1D1B22" : "#FFF8F5"
+    readonly property color coralSoft: dark ? Qt.rgba(0.898, 0.510, 0.435, 0.20)
+                                            : Qt.rgba(0.757, 0.337, 0.278, 0.14)
+    readonly property color coralBorder: dark ? Qt.rgba(0.898, 0.510, 0.435, 0.46)
+                                              : Qt.rgba(0.757, 0.337, 0.278, 0.38)
+    readonly property color coralCard: dark ? Qt.rgba(0.16, 0.12, 0.14, 0.54)
+                                            : Qt.rgba(1.00, 0.96, 0.94, 0.62)
     readonly property color celadon: dark ? "#6DB3BC" : "#2D6A73"
-    readonly property color celadonSoft: dark ? Qt.rgba(0.427, 0.702, 0.737, 0.14)
-                                              : Qt.rgba(0.176, 0.416, 0.451, 0.10)
+    readonly property color celadonSoft: dark ? Qt.rgba(0.427, 0.702, 0.737, 0.18)
+                                              : Qt.rgba(0.176, 0.416, 0.451, 0.13)
     readonly property color amber: dark ? "#DFA055" : "#B27A34"
-    readonly property color amberSoft: dark ? Qt.rgba(0.875, 0.627, 0.333, 0.15)
-                                            : Qt.rgba(0.698, 0.478, 0.204, 0.11)
-    readonly property color sage: dark ? "#7CC4A8" : "#4D7469"
+    readonly property color amberSoft: dark ? Qt.rgba(0.875, 0.627, 0.333, 0.20)
+                                            : Qt.rgba(0.698, 0.478, 0.204, 0.16)
+    readonly property color sage: dark ? "#7CC4A8" : "#2E6D5B"
 
-    // ---- Surfaces ----
-    readonly property color ground: dark ? "#0C131C" : "#FAF7F2"      // Night Tide / Morning Tide canvas
-    readonly property color sunk: dark ? "#090E15" : "#F3EDE3"        // recessed sea-sand / abyssal well
-    readonly property color panel: dark ? Qt.rgba(0.075, 0.106, 0.149, 0.92)
-                                        : Qt.rgba(1.000, 0.992, 0.976, 0.92)
-    readonly property color panelHi: dark ? "#1A2433" : "#FFFDF9"     // elevated porcelain / deep tile
-    readonly property color card: dark ? Qt.rgba(0.078, 0.114, 0.161, 0.96)
-                                       : Qt.rgba(1.000, 0.992, 0.976, 0.97)
-    readonly property color inkOn: dark ? "#F2EEE6" : "#13252C"       // pearl-white / deep celadon-ink
-    readonly property color well: tinted(inkOn, dark ? 0.065 : 0.045)
-    readonly property color hairline: dark ? Qt.rgba(0.949, 0.933, 0.902, 0.11)
-                                           : Qt.rgba(0.075, 0.145, 0.173, 0.10)
-    readonly property color edge: tinted(inkOn, dark ? 0.26 : 0.22)
-    readonly property color wash: tinted(inkOn, dark ? 0.07 : 0.05)
-    readonly property color press: tinted(inkOn, dark ? 0.12 : 0.09)
+    // ---- Optical Liquid Glass fallback film & specular rim tokens ----
+    readonly property color glassFill: dark ? Qt.rgba(0.035, 0.115, 0.165, 0.46)
+                                            : Qt.rgba(0.955, 0.992, 0.990, 0.46)
+    readonly property color glassFillPill: dark ? Qt.rgba(0.042, 0.145, 0.200, 0.48)
+                                                : Qt.rgba(0.965, 0.996, 0.994, 0.52)
+    readonly property color glassFillUser: dark ? Qt.rgba(0.075, 0.215, 0.275, 0.54)
+                                                : Qt.rgba(0.985, 0.998, 0.996, 0.58)
+    readonly property color glassFillStrong: dark ? Qt.rgba(0.024, 0.080, 0.122, 0.90)
+                                                  : Qt.rgba(0.972, 0.994, 0.992, 0.91)
+    readonly property color glassRim: dark ? Qt.rgba(0.76, 0.95, 0.98, 0.34)
+                                           : Qt.rgba(1.00, 1.00, 1.00, 0.76)
+    readonly property color glassRimInner: dark ? Qt.rgba(1.00, 1.00, 1.00, 0.14)
+                                                : Qt.rgba(0.08, 0.38, 0.46, 0.14)
+    readonly property color glassHighlightTop: dark ? Qt.rgba(0.84, 0.97, 1.00, 0.24)
+                                                    : Qt.rgba(1.00, 1.00, 1.00, 0.56)
+    readonly property color glassHighlightBot: dark ? Qt.rgba(0.26, 0.78, 0.86, 0.14)
+                                                    : Qt.rgba(0.72, 0.94, 0.92, 0.28)
+    readonly property color glassWell: dark ? Qt.rgba(0.015, 0.060, 0.095, 0.42)
+                                            : Qt.rgba(0.060, 0.280, 0.340, 0.09)
+
+    // ---- Surfaces (preserving legacy token names with airy glass translucency) ----
+    readonly property color ground: dark ? "#0C131C" : "#FAF7F2"      // Night Tide / Morning Tide base
+    readonly property color sunk: dark ? Qt.rgba(0.025, 0.075, 0.115, 0.46)
+                                       : Qt.rgba(0.900, 0.960, 0.958, 0.44)
+    readonly property color panel: dark ? Qt.rgba(0.032, 0.098, 0.145, 0.62)
+                                        : Qt.rgba(0.965, 0.992, 0.990, 0.66)
+    readonly property color panelHi: dark ? "#122431" : "#F6FCFB"
+    readonly property color card: dark ? Qt.rgba(0.032, 0.102, 0.150, 0.56)
+                                       : Qt.rgba(0.965, 0.994, 0.991, 0.58)
+    readonly property color inkOn: dark ? "#F4F1EA" : "#0D242B"       // pearl-white / deep lagoon-ink
+    readonly property color well: tinted(inkOn, dark ? 0.085 : 0.065)
+    readonly property color hairline: dark ? Qt.rgba(0.84, 0.96, 0.98, 0.16)
+                                           : Qt.rgba(0.055, 0.205, 0.250, 0.13)
+    readonly property color edge: tinted(inkOn, dark ? 0.28 : 0.24)
+    readonly property color wash: dark ? Qt.rgba(0.84, 0.97, 1.00, 0.11)
+                                       : Qt.rgba(0.06, 0.26, 0.32, 0.075)
+    readonly property color press: dark ? Qt.rgba(0.84, 0.97, 1.00, 0.18)
+                                        : Qt.rgba(0.06, 0.26, 0.32, 0.125)
     readonly property color text: inkOn
-    readonly property color soft: dark ? "#C6D0D8" : "#2E4851"        // WCAG >= 7.5:1
-    readonly property color faint: dark ? "#8FA1AE" : "#53686F"       // WCAG >= 5.1:1
+    readonly property color soft: dark ? "#D5E1E8" : "#183740"        // high legibility over liquid glass
+    readonly property color faint: dark ? "#9FB6C2" : "#345761"       // WCAG >= 5:1 on glass tint
 
     // ---- Primary accent & semantic roles (preserving compat aliases) ----
     readonly property color skyBlue: celadon
@@ -70,16 +100,16 @@ QtObject {
     readonly property color seal: coral
     readonly property color sealText: "#FFFDF9"
     readonly property color sealSoft: coralCard
-    readonly property color inverse: dark ? "#F2EEE6" : "#13252C"
+    readonly property color inverse: dark ? "#F4F1EA" : "#0D242B"
     readonly property color inverseText: dark ? "#0C131C" : "#FFFDF9"
     readonly property color inverseSoft: dark ? "#53686F" : "#9BB0B7"
     readonly property color gold: amber
 
     // ---- Dot-matrix numerals & shadows ----
     readonly property color dotOn: text
-    readonly property color dotOff: tinted(inkOn, 0.12)
-    readonly property color shadow: dark ? Qt.rgba(0.02, 0.04, 0.08, 0.56)
-                                         : Qt.rgba(0.075, 0.145, 0.173, 0.09)
+    readonly property color dotOff: tinted(inkOn, 0.14)
+    readonly property color shadow: dark ? Qt.rgba(0.006, 0.022, 0.042, 0.56)
+                                         : Qt.rgba(0.020, 0.190, 0.240, 0.14)
 
     // ---- Tidal Coral mineral card glazes ----
     readonly property var glazes: ({
@@ -111,6 +141,7 @@ QtObject {
 
     // ---- Typography ----
     readonly property string sans: "Google Sans"
+    readonly property string displaySerif: "Newsreader Display"
     readonly property string serif: (Qt.platform.os === "osx" || Qt.platform.os === "windows") ? "Georgia" : sans
     readonly property string mono: Qt.platform.os === "windows" ? "Consolas" : (Qt.platform.os === "osx" ? "Menlo" : "monospace")
     readonly property int meta: 12
@@ -123,7 +154,7 @@ QtObject {
 
     // ---- Shape & spacing ----
     readonly property int round: 22
-    readonly property int cardRound: 18
+    readonly property int cardRound: 20
     readonly property real cardRatio: 1.586
     readonly property int gap: 16
     readonly property int pad: 22
