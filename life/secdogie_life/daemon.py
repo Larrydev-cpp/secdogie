@@ -26,6 +26,8 @@ from pathlib import Path
 from secdogie_citadel.cortex import (
     MODALITY_EPISODE,
     MODALITY_SLEEP_CONSOLIDATED,
+    RESEARCH_ROLES,
+    VALID_TRACK_FILTERS,
     AutonomousDiscoveryEngine,
     CandidateConjecture,
     DiscoverySeed,
@@ -36,13 +38,20 @@ from secdogie_citadel.cortex import (
     HippocampalAnchorStore,
     HippoPPRGraph,
     MeshDiscoveryReport,
+    MeshResearchReport,
     MultiShardMemoryPool,
     RecurrentPeerCortex,
+    ResearchAgenda,
+    ResearchCampaignReport,
+    ResearchCandidate,
+    ResearchStation,
     RVQ16KQuantizer,
     UnifiedFrontierReasoner,
     crc16_ccitt,
     format_discovery_proactive_message,
+    format_research_brief,
     pack_header_flags,
+    run_mesh_research_campaign,
     run_specialized_mesh_cycle,
 )
 from secdogie_citadel.mind import AbstractionLibrary, SleepAbstractionReport
@@ -89,6 +98,7 @@ class MicroCycleReport:
     proactive_event: ProactiveEvent | None = None
     sleep_abstraction: SleepAbstractionReport | None = None
     discovery_report: DiscoveryTickReport | None = None
+    research_report: ResearchCampaignReport | None = None
 
 
 @dataclass
@@ -116,6 +126,13 @@ class LifeConfig:
     discovery_budget_sec: float = 0.75
     discovery_max_candidates: int = 10
     discovery_mine_when_no_seed: bool = False
+    enable_research_station: bool = False
+    research_track: str = "all"
+    research_budget_minutes: float = 1.0
+    research_tick_budget_sec: float = 4.0
+    research_generations_per_tick: int = 2
+    research_role: str = "solo"
+    research_plates: int = 8
 
 
 class LifeDaemon:
@@ -198,6 +215,14 @@ class LifeDaemon:
             ppr_graph=self.ppr_graph,
             identity=self.identity,
         )
+        self.research_station = ResearchStation(
+            self.discovery_engine,
+            station_dir=self.research_dir,
+            node_id=self.cfg.node_id,
+            role=self.cfg.research_role if self.cfg.research_role in RESEARCH_ROLES else "solo",
+            num_plates=max(2, int(self.cfg.research_plates)),
+        )
+        self._research_spent_sec: float = 0.0
 
         if self.cfg.genesis_config is not None or self.cfg.auto_genesis:
             gcfg = self.cfg.genesis_config or GenesisBootstrapConfig(
@@ -263,6 +288,10 @@ class LifeDaemon:
     @property
     def discovery_dir(self) -> Path:
         return self.cfg.state_dir / "discovery"
+
+    @property
+    def research_dir(self) -> Path:
+        return self.cfg.state_dir / "research"
 
     def _load_last_record(self) -> None:
         """Resume seamlessly from Last Record + 30 B anchor slab (enables offline Node 4 relay)."""
@@ -402,6 +431,8 @@ class LifeDaemon:
         if self.local_api is not None:
             self.local_api.close()
             self.local_api = None
+        if hasattr(self, "research_station") and self.research_station is not None:
+            self.research_station.close()
         if self.genesis is not None:
             self.genesis.close()
         else:
@@ -434,6 +465,13 @@ class LifeDaemon:
                 "discovery_count": len(self.discovery_engine.archive),
                 "discovery_negatives": self.discovery_engine.archive.negative_count,
                 "discovery_chain_head": self.discovery_engine.archive.chain_head,
+                "research_notebook_entries": len(self.research_station.notebook),
+                "research_notebook_head": self.research_station.notebook.chain_head,
+                "research_plate_count": (
+                    self.research_station.notebook.plate_store.active_plate_count
+                    if self.research_station.notebook.plate_store is not None
+                    else 0
+                ),
                 "encoding_mode": self.quantizer.encoding_mode.value,
                 "genesis_status": g_stat,
                 "offline_mode": self.cfg.offline_mode,
@@ -934,6 +972,202 @@ class LifeDaemon:
                                 self._append_proactive_log(ev)
             return mesh_rep, emitted
 
+    def research_snapshot(self) -> dict[str, object]:
+        """Return read-only status of the attached ``ResearchStation v2`` notebook, plates & archive."""
+        with self._lock:
+            snap = dict(self.research_station.snapshot())
+            snap["research_enabled"] = self.cfg.enable_research_station
+            snap["research_track"] = self.cfg.research_track
+            snap["research_budget_minutes"] = self.cfg.research_budget_minutes
+            snap["research_spent_sec"] = round(self._research_spent_sec, 3)
+            return snap
+
+    def _emit_research_proactive_briefs(
+        self,
+        records: Sequence[object],
+        *,
+        locale: str = "zh",
+        persist: bool = True,
+    ) -> list[ProactiveEvent]:
+        emitted: list[ProactiveEvent] = []
+        for rec in records:
+            witness = getattr(rec, "witness", {}) or {}
+            gen = int(witness.get("generation", 0))
+            delta = float(witness.get("score_delta", 0.0))
+            w_script = str(witness.get("witness_script", ""))
+            msg, prov = format_research_brief(
+                rec,  # type: ignore[arg-type]
+                generation=gen,
+                score_delta=delta,
+                witness_script=w_script,
+                locale=locale,
+            )
+            _, ev = self.scheduler.consider(
+                candidate_text=msg,
+                verified_discovery=True,
+                surprise_score=max(0.84, float(getattr(rec, "surprise_score", 0.85))),
+                from_sleep=(self.mode is CognitiveMode.SYNTHETIC_SLEEP),
+                provenance=prov,
+                anchor_ids=(str(getattr(rec, "anchor_id", "")),),
+                metadata={
+                    "cycle": self.cycle_count,
+                    "mode": self.mode.value,
+                    "discovery_id": getattr(rec, "discovery_id", ""),
+                    "problem_id": getattr(rec, "seed_id", ""),
+                    "track": getattr(rec, "domain", ""),
+                    "generation": gen,
+                    "score_delta": round(delta, 6),
+                    "proof_hash": getattr(rec, "proof_hash", ""),
+                    "proof_method": getattr(rec, "proof_method", ""),
+                    "backend": getattr(rec, "backend", ""),
+                    "witness_script": w_script,
+                    "anchor_30b_hex": getattr(rec, "anchor_30b_hex", ""),
+                },
+            )
+            if ev is not None:
+                emitted.append(ev)
+                if persist:
+                    self._append_proactive_log(ev)
+        return emitted
+
+    def run_research_cycle(
+        self,
+        *,
+        track: str | None = None,
+        budget_minutes: float | None = None,
+        time_budget_sec: float | None = None,
+        max_generations: int = 3,
+        problem_ids: Sequence[str] = (),
+        agenda: ResearchAgenda | None = None,
+        custom_candidates_by_problem: dict[str, Sequence[ResearchCandidate]] | None = None,
+        emit_proactive: bool = True,
+        locale: str = "zh",
+        persist: bool = True,
+    ) -> tuple[ResearchCampaignReport, list[ProactiveEvent]]:
+        """Run a bounded multi-generation ``ResearchStation v2`` cycle and ingest verified 30B anchors."""
+        with self._lock:
+            self.discovery_engine.memory_pool = self.memory_pool
+            self.discovery_engine.abstractions = self.abstractions
+            self.research_station.notebook.memory_pool = self.memory_pool
+            if agenda is not None:
+                self.research_station.agenda = agenda
+            eff_track = track if track is not None else self.cfg.research_track
+            rep = self.research_station.run_campaign(
+                track=eff_track,
+                problem_ids=problem_ids,
+                max_generations=max_generations,
+                budget_minutes=budget_minutes if time_budget_sec is None else None,
+                time_budget_sec=time_budget_sec,
+                custom_candidates_by_problem=custom_candidates_by_problem,
+                emit_proactive=False,  # Daemon schedules with full cycle/mode/anchor context below
+                locale=locale,
+            )
+            self._research_spent_sec += rep.elapsed_ms / 1000.0
+            emitted: list[ProactiveEvent] = []
+            if rep.published:
+                self._ingest_discovery_anchors(rep.published)
+                if emit_proactive:
+                    emitted = self._emit_research_proactive_briefs(rep.published, locale=locale, persist=persist)
+                if persist:
+                    self.save_last_record()
+            return rep, emitted
+
+    def run_specialized_research_mesh(
+        self,
+        *,
+        falsifier_peer: LifeDaemon,
+        verifier_peer: LifeDaemon,
+        track: str = "all",
+        problem_ids: Sequence[str] = (),
+        max_generations: int = 3,
+        time_budget_sec: float = 20.0,
+        custom_candidates_by_problem: dict[str, Sequence[ResearchCandidate]] | None = None,
+        allowed_dids: set[str] | None = None,
+        emit_proactive: bool = True,
+        locale: str = "zh",
+        persist: bool = True,
+    ) -> tuple[MeshResearchReport, list[ProactiveEvent]]:
+        """Run 3-node Ed25519-signed research: self=Proposer, ``falsifier_peer``=Falsifier, ``verifier_peer``=Verifier."""
+        with self._lock:
+            for node in (self, falsifier_peer, verifier_peer):
+                node.discovery_engine.memory_pool = node.memory_pool
+                node.discovery_engine.abstractions = node.abstractions
+                node.research_station.notebook.memory_pool = node.memory_pool
+            trust = (
+                set(allowed_dids)
+                if allowed_dids is not None
+                else {self.identity.did, falsifier_peer.identity.did, verifier_peer.identity.did}
+            )
+            mesh_rep = run_mesh_research_campaign(
+                proposer=self.research_station,
+                falsifier=falsifier_peer.research_station,
+                verifier=verifier_peer.research_station,
+                track=track,
+                problem_ids=problem_ids,
+                max_generations=max_generations,
+                time_budget_sec=time_budget_sec,
+                custom_candidates_by_problem=custom_candidates_by_problem,
+                require_did_signatures=True,
+                allowed_dids=trust,
+                emit_proactive=False,
+                locale=locale,
+            )
+            emitted: list[ProactiveEvent] = []
+            if mesh_rep.published:
+                for node in (self, falsifier_peer, verifier_peer):
+                    node._ingest_discovery_anchors(mesh_rep.published)
+                    if persist:
+                        node.save_last_record()
+                if emit_proactive:
+                    emitted = self._emit_research_proactive_briefs(mesh_rep.published, locale=locale, persist=persist)
+            return mesh_rep, emitted
+
+    def export_research_checkpoint(self) -> dict[str, object]:
+        """Export signed Pareto frontier checkpoint + raw 30B ``HippocampalAnchor`` slab."""
+        with self._lock:
+            return dict(self.research_station.export_frontier_checkpoint())
+
+    def merge_research_checkpoint(
+        self,
+        checkpoint: dict[str, object],
+        *,
+        allowed_dids: set[str] | None = None,
+        require_did_signatures: bool = True,
+        persist: bool = True,
+    ) -> dict[str, int]:
+        """Verify explicit ``Allowlist`` signature and merge verified Pareto checkpoint + 30B anchors."""
+        with self._lock:
+            res = self.research_station.merge_frontier_checkpoint(
+                checkpoint,
+                allowed_dids=allowed_dids,
+                require_did_signatures=require_did_signatures,
+            )
+            if res.get("rejected", 0) == 0:
+                slab_hex = str(checkpoint.get("anchor_slab_hex", ""))
+                if slab_hex:
+                    raw = bytes.fromhex(slab_hex)
+                    for off in range(0, len(raw), 30):
+                        anc = HippocampalAnchor.from_bytes(raw[off : off + 30])
+                        self.dag.add_anchor(anc)
+                        self.anchor_store.append_anchor(anc)
+                if persist and (res.get("added_discoveries", 0) > 0 or res.get("added_pareto", 0) > 0):
+                    self.save_last_record()
+            return res
+
+    def sync_research_with_peer(
+        self,
+        peer: LifeDaemon,
+        *,
+        allowed_dids: set[str] | None = None,
+    ) -> tuple[dict[str, int], dict[str, int]]:
+        """Bidirectionally exchange signed Pareto frontier checkpoints (30B anchors + explicit ``Allowlist``)."""
+        trust = set(allowed_dids) if allowed_dids is not None else {self.identity.did, peer.identity.did}
+        ckpt_self = self.export_research_checkpoint()
+        ckpt_peer = peer.export_research_checkpoint()
+        res_peer = peer.merge_research_checkpoint(ckpt_self, allowed_dids=trust, require_did_signatures=True)
+        res_self = self.merge_research_checkpoint(ckpt_peer, allowed_dids=trust, require_did_signatures=True)
+        return res_self, res_peer
+
     def set_user_focus(self, state: UserFocusState) -> list[ProactiveEvent]:
         with self._lock:
             flushed = self.scheduler.set_focus_state(state)
@@ -1049,7 +1283,28 @@ class LifeDaemon:
         eff_surprise = float(surprise_score)
         sleep_rep: SleepAbstractionReport | None = None
         disc_rep: DiscoveryTickReport | None = None
+        res_rep: ResearchCampaignReport | None = None
         primary_disc = None
+
+        def _maybe_run_idle_research() -> ResearchCampaignReport | None:
+            if not self.cfg.enable_research_station:
+                return None
+            total_budget = max(0.05, float(self.cfg.research_budget_minutes) * 60.0)
+            remaining = total_budget - self._research_spent_sec
+            if remaining <= 0.05:
+                return None
+            slice_sec = min(remaining, max(0.1, float(self.cfg.research_tick_budget_sec)))
+            self.discovery_engine.memory_pool = self.memory_pool
+            self.discovery_engine.abstractions = self.abstractions
+            self.research_station.notebook.memory_pool = self.memory_pool
+            rep = self.research_station.run_campaign(
+                track=self.cfg.research_track if self.cfg.research_track in VALID_TRACK_FILTERS else "all",
+                max_generations=max(1, int(self.cfg.research_generations_per_tick)),
+                time_budget_sec=slice_sec,
+                emit_proactive=False,
+            )
+            self._research_spent_sec += rep.elapsed_ms / 1000.0
+            return rep
 
         if force_sleep or (not human_called and not self.pending_goals and self.idle_ticks >= self.cfg.sleep_after_idle_ticks):
             # SYNTHETIC SLEEP: offline memory consolidation + DreamCoder Abstraction Sleep
@@ -1081,11 +1336,28 @@ class LifeDaemon:
                     primary_disc = disc_rep.published[0]
                     if dag_ids:
                         new_anchor_id = dag_ids[0]
+            res_rep = _maybe_run_idle_research()
+            if res_rep is not None and res_rep.published:
+                r_ids = self._ingest_discovery_anchors(res_rep.published)
+                if primary_disc is None:
+                    primary_disc = res_rep.published[0]
+                    if r_ids:
+                        new_anchor_id = r_ids[0]
             if eff_surprise >= self.gate.surprise_threshold and surprise_insight.strip():
                 candidate_speech = surprise_insight.strip()
                 provenance = f"夜间合成睡眠 · 关联 {len(self.dag)} 条 30B 锚点"
             elif primary_disc is not None:
-                candidate_speech, provenance = format_discovery_proactive_message(primary_disc, locale="zh")
+                if res_rep is not None and res_rep.published and primary_disc is res_rep.published[0]:
+                    w = primary_disc.witness or {}
+                    candidate_speech, provenance = format_research_brief(
+                        primary_disc,
+                        generation=int(w.get("generation", 0)),
+                        score_delta=float(w.get("score_delta", 0.0)),
+                        witness_script=str(w.get("witness_script", "")),
+                        locale="zh",
+                    )
+                else:
+                    candidate_speech, provenance = format_discovery_proactive_message(primary_disc, locale="zh")
                 verified_discovery = True
                 eff_surprise = max(eff_surprise, primary_disc.surprise_score)
             elif sleep_rep.new_primitives:
@@ -1157,11 +1429,28 @@ class LifeDaemon:
                     primary_disc = disc_rep.published[0]
                     if dag_ids:
                         new_anchor_id = dag_ids[0]
+            res_rep = _maybe_run_idle_research()
+            if res_rep is not None and res_rep.published:
+                r_ids = self._ingest_discovery_anchors(res_rep.published)
+                if primary_disc is None:
+                    primary_disc = res_rep.published[0]
+                    if r_ids:
+                        new_anchor_id = r_ids[0]
             if eff_surprise >= self.gate.surprise_threshold and surprise_insight.strip():
                 candidate_speech = surprise_insight.strip()
                 provenance = f"DMN 自省 · 惊奇度 {eff_surprise:.2f}"
             elif primary_disc is not None:
-                candidate_speech, provenance = format_discovery_proactive_message(primary_disc, locale="zh")
+                if res_rep is not None and res_rep.published and primary_disc is res_rep.published[0]:
+                    w = primary_disc.witness or {}
+                    candidate_speech, provenance = format_research_brief(
+                        primary_disc,
+                        generation=int(w.get("generation", 0)),
+                        score_delta=float(w.get("score_delta", 0.0)),
+                        witness_script=str(w.get("witness_script", "")),
+                        locale="zh",
+                    )
+                else:
+                    candidate_speech, provenance = format_discovery_proactive_message(primary_disc, locale="zh")
                 verified_discovery = True
                 eff_surprise = max(eff_surprise, primary_disc.surprise_score)
 
@@ -1184,6 +1473,9 @@ class LifeDaemon:
             meta["promoted_primitive_id"] = primary_disc.promoted_primitive_id
             meta["anchor_30b_hex"] = primary_disc.anchor_30b_hex
             meta["witness"] = primary_disc.witness
+        if res_rep is not None:
+            meta["research_generations"] = res_rep.generations_completed
+            meta["research_promoted"] = res_rep.total_promoted
 
         decision, event = self.scheduler.consider(
             candidate_text=candidate_speech,
@@ -1231,6 +1523,7 @@ class LifeDaemon:
             proactive_event=event,
             sleep_abstraction=sleep_rep,
             discovery_report=disc_rep,
+            research_report=res_rep,
         )
 
     def merge_remote_slab(
@@ -1329,6 +1622,46 @@ def main(argv: list[str] | None = None) -> int:
         default="none",
         help="Real signaling / delta sync action against --edge-url / --hub",
     )
+    parser.add_argument(
+        "--research",
+        action="store_true",
+        help="Run ResearchStation v2 multi-generation closed-loop discovery (idle DMN/SYNTHETIC_SLEEP when --serve)",
+    )
+    parser.add_argument(
+        "--track",
+        choices=VALID_TRACK_FILTERS,
+        default="all",
+        help="ResearchStation v2 track: crypto, combinatorics, code_opt, or all (default: all)",
+    )
+    parser.add_argument(
+        "--budget-minutes",
+        type=float,
+        default=1.0,
+        help="Wall-clock time budget in minutes for --research campaigns (default: 1.0)",
+    )
+    parser.add_argument(
+        "--research-generations",
+        type=int,
+        default=4,
+        help="Max evolutionary generations per problem in single-shot --research mode (default: 4)",
+    )
+    parser.add_argument(
+        "--research-role",
+        choices=RESEARCH_ROLES,
+        default="solo",
+        help="Multi-node ResearchStation v2 role: solo, proposer, falsifier, or verifier (default: solo)",
+    )
+    parser.add_argument(
+        "--problem-id",
+        action="append",
+        default=[],
+        help="Optional specific problem_id(s) to run under --research (repeatable)",
+    )
+    parser.add_argument(
+        "--export-checkpoint",
+        default="",
+        help="Optional output JSON path for signed Pareto frontier checkpoint (30B anchors + DID sig)",
+    )
     args = parser.parse_args(argv)
 
     remote_url = (args.hub or args.edge_url or "").strip().rstrip("/")
@@ -1353,6 +1686,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         auto_genesis = (args.genesis != "off") and (not args.genesis_dry_init) and (not args.offline)
 
+    budget_min = max(0.01, float(args.budget_minutes))
     daemon = LifeDaemon(
         LifeConfig(
             node_id=args.node_id,
@@ -1364,6 +1698,10 @@ def main(argv: list[str] | None = None) -> int:
             enable_local_api=not args.no_local_api,
             local_api_port=int(args.local_port),
             hub_url=remote_url,
+            enable_research_station=bool(args.research and stay_serving),
+            research_track=str(args.track),
+            research_budget_minutes=budget_min,
+            research_role=str(args.research_role),
         )
     )
     try:
@@ -1378,6 +1716,26 @@ def main(argv: list[str] | None = None) -> int:
         for _ in range(tick_count):
             last_rep = daemon.tick(force_sleep=args.sleep)
         assert last_rep is not None
+
+        research_summary: dict[str, object] | None = None
+        if args.research and not stay_serving:
+            r_rep, _r_evs = daemon.run_research_cycle(
+                track=str(args.track),
+                budget_minutes=budget_min,
+                max_generations=max(1, int(args.research_generations)),
+                problem_ids=tuple(args.problem_id),
+                emit_proactive=True,
+                persist=True,
+            )
+            research_summary = r_rep.to_dict()
+        elif last_rep.research_report is not None:
+            research_summary = last_rep.research_report.to_dict()
+
+        if args.export_checkpoint:
+            ckpt = daemon.export_research_checkpoint()
+            cp = Path(args.export_checkpoint)
+            cp.parent.mkdir(parents=True, exist_ok=True)
+            cp.write_text(json.dumps(ckpt, indent=2, ensure_ascii=False), encoding="utf-8")
 
         edge_summary: dict[str, object] = {}
         client: EdgeSignalingClient | None = None
@@ -1493,6 +1851,8 @@ def main(argv: list[str] | None = None) -> int:
         }
         if pair_code:
             summary_obj["pair_code"] = pair_code
+        if research_summary is not None:
+            summary_obj["research"] = research_summary
         print(json.dumps(summary_obj, ensure_ascii=False), flush=True)
 
         if stay_serving:

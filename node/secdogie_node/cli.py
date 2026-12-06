@@ -98,6 +98,14 @@ def build_parser() -> argparse.ArgumentParser:
                    help="optional First-Boot single-pass SDMEM001 Genesis tier (default: off)")
     r.add_argument("--disk-budget-gb", type=float, default=None,
                    help="optional SSD disk quota ceiling in GB for Genesis shards")
+    r.add_argument("--research", action="store_true",
+                   help="enable bounded idle multi-generation ResearchStation v2 cycles (requires --life-dir)")
+    r.add_argument("--research-track", choices=("crypto", "combinatorics", "code_opt", "all"), default="all",
+                   help="ResearchStation v2 track filter (default: all)")
+    r.add_argument("--research-budget-minutes", type=float, default=1.0,
+                   help="ResearchStation v2 total idle time budget in minutes (default: 1.0)")
+    r.add_argument("--research-role", choices=("solo", "proposer", "falsifier", "verifier"), default="solo",
+                   help="ResearchStation v2 role in multi-node mesh specialization (default: solo)")
     r.add_argument("--exit-on-stdin-eof", action="store_true",
                    help="stop when standard input closes: for a parent process that owns this node "
                         "(the Studio window), so the node never outlives it")
@@ -203,6 +211,10 @@ def _run(args, parser) -> int:
         genesis=args.genesis,
         disk_budget_gb=args.disk_budget_gb,
         node_did=identity.did,
+        research=bool(args.research),
+        research_track=args.research_track,
+        research_budget_minutes=float(args.research_budget_minutes),
+        research_role=args.research_role,
     )
     host, port = node.address
     sys.stdout.write(json.dumps({"event": "ready", "did": identity.did, "listen": f"{host}:{port}"}) + "\n")
@@ -257,6 +269,10 @@ def _maybe_start_life_daemon(
     genesis: str,
     disk_budget_gb: float | None,
     node_did: str,
+    research: bool = False,
+    research_track: str = "all",
+    research_budget_minutes: float = 1.0,
+    research_role: str = "solo",
 ):
     """Best-effort attach a non-blocking ``secdogie-life`` ``LifeDaemon`` when installed."""
     if not life_dir:
@@ -314,6 +330,10 @@ def _maybe_start_life_daemon(
                 genesis_config=gcfg,
                 enable_local_api=enable_local_api,
                 local_api_strict_port=False,
+                enable_research_station=research,
+                research_track=research_track,
+                research_budget_minutes=max(0.01, float(research_budget_minutes)),
+                research_role=research_role,
             )
         )
         node.attach_life_daemon(daemon)

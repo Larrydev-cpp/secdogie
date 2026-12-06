@@ -114,3 +114,62 @@ def test_daemon_three_node_specialized_discovery_mesh(tmp_path: Path) -> None:
         a.close()
         b.close()
         c.close()
+
+
+def test_daemon_research_station_v2_sleep_and_mesh(tmp_path: Path) -> None:
+    from secdogie_citadel.cortex import ResearchAgenda, default_research_agenda
+    from secdogie_identity import Allowlist
+
+    id_a, id_b, id_c = Identity.generate(), Identity.generate(), Identity.generate()
+    a = LifeDaemon(
+        LifeConfig(
+            node_id="rs-A",
+            state_dir=tmp_path / "ra",
+            enable_local_api=False,
+            enable_research_station=True,
+            research_track="combinatorics",
+            research_budget_minutes=0.25,
+            research_tick_budget_sec=6.0,
+            research_generations_per_tick=2,
+            research_role="proposer",
+        ),
+        identity=id_a,
+    )
+    b = LifeDaemon(
+        LifeConfig(node_id="rs-B", state_dir=tmp_path / "rb", enable_local_api=False, research_role="falsifier"),
+        identity=id_b,
+    )
+    c = LifeDaemon(
+        LifeConfig(node_id="rs-C", state_dir=tmp_path / "rc", enable_local_api=False, research_role="verifier"),
+        identity=id_c,
+    )
+    try:
+        golomb = default_research_agenda().get("comb_golomb_ruler_6")
+        assert golomb is not None
+        a.research_station.agenda = ResearchAgenda([golomb])
+        # SYNTHETIC_SLEEP executes bounded ResearchStation v2 cycle & emits VERIFIED_DISCOVERY
+        r_sleep = a.tick(force_sleep=True)
+        assert r_sleep.mode is CognitiveMode.SYNTHETIC_SLEEP
+        assert r_sleep.research_report is not None and r_sleep.research_report.total_promoted >= 1
+        assert r_sleep.proactive_event is not None and r_sleep.proactive_event.trigger is SpeakTrigger.VERIFIED_DISCOVERY
+
+        # 3-node specialized research mesh with Ed25519 DID allowlist
+        mrep, mevs = a.run_specialized_research_mesh(
+            falsifier_peer=b,
+            verifier_peer=c,
+            track="combinatorics",
+            problem_ids=("comb_golomb_ruler_6",),
+            max_generations=2,
+            time_budget_sec=12.0,
+        )
+        assert mrep.signature_rejections == 0 and mrep.verified_count >= 1
+        assert len(mevs) == mrep.verified_count
+        trust = Allowlist({id_a.did, id_b.did, id_c.did})
+        assert verify_payload(mrep.published[0].verdict_signatures["verifier"], allowlist=trust) == (True, id_c.did)
+        # Signed Pareto checkpoint rejects empty allowlist fail-closed
+        ckpt = c.export_research_checkpoint()
+        assert b.merge_research_checkpoint(ckpt, allowed_dids=set())["rejected"] >= 1
+    finally:
+        a.close()
+        b.close()
+        c.close()
