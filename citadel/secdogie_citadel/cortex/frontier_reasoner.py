@@ -59,6 +59,7 @@ from .verifier_loop import (
 
 DEFAULT_LATENT_DIM = 64
 _OP_VOCAB_HEAD = 32
+QUERY_GROUNDING_FLOOR = 0.35
 
 
 # ---------------------------------------------------------------------------
@@ -266,6 +267,8 @@ class FrontierReasoningResult:
     residuals: tuple[dict[str, Any], ...] = ()
     traces: tuple[dict[str, str], ...] = ()
     elapsed_ms: float = 0.0
+    outcome: str = ""
+    knowledge_gap: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -273,7 +276,9 @@ class FrontierReasoningResult:
             "domain": self.domain,
             "solved": self.solved,
             "verified": self.verified,
+            "outcome": self.outcome,
             "answer": self.answer,
+            "knowledge_gap": dict(self.knowledge_gap) if self.knowledge_gap is not None else None,
             "solution_ops": list(self.solution_ops),
             "expanded_ops": list(self.expanded_ops),
             "compressed_ops": list(self.compressed_ops),
@@ -789,6 +794,7 @@ class UnifiedFrontierReasoner:
         dim: int = DEFAULT_LATENT_DIM,
         limits: SandboxLimits | None = None,
         seed: int = 261012,
+        on_knowledge_gap: Any = None,
     ) -> None:
         self.node_id = str(node_id)
         self.dim = int(dim)
@@ -814,6 +820,154 @@ class UnifiedFrontierReasoner:
         )
         self.codebook = codebook if codebook is not None else CleanupCodebook()
         self.verifier = verifier_loop if verifier_loop is not None else SymbolicVerifierLoop(limits=self.limits)
+        self.on_knowledge_gap = on_knowledge_gap
+        self._state_lock = threading.Lock()
+        self.pending_knowledge_gaps: list[dict[str, Any]] = []
+        self._gap_ids_seen: set[str] = set()
+        # Verified Episode-VSA structural signature -> operator-sequence priors (for pass@1 transfer)
+        self._episodic_priors: dict[tuple[str, str], list[tuple[str, ...]]] = {}
+        self._episodic_vsa_coords: list[tuple[str, bytes, tuple[str, ...]]] = []
+
+    def _mounted_shard_count(self) -> int:
+        pool = self.memory_pool
+        if pool is None:
+            return 0
+        try:
+            return int(len(pool)) if hasattr(pool, "__len__") else int(getattr(pool, "shard_count", 0) or 0)
+        except Exception:  # noqa: BLE001
+            return 0
+
+    def _enqueue_knowledge_gap(
+        self,
+        query: str,
+        tokens: Sequence[str],
+        *,
+        best_similarity: float,
+        similarity_floor: float,
+        locale: str,
+    ) -> dict[str, Any]:
+        """Record an ungrounded query for asynchronous Genesis shard / discovery lookup."""
+        norm_q = " ".join((query or "").strip().lower().split())
+        gap_id = hashlib.blake2b(norm_q.encode("utf-8"), digest_size=6, person=b"sd-kgap").hexdigest()
+        gap = {
+            "gap_id": f"gap-{gap_id}",
+            "query": (query or "").strip()[:240],
+            "missing_concepts": list(tokens[:8]),
+            "mounted_shards": self._mounted_shard_count(),
+            "best_similarity": round(float(best_similarity), 4),
+            "similarity_floor": round(float(similarity_floor), 4),
+            "locale": locale,
+            "action": "enqueue_genesis_shard_or_discovery",
+            "enqueued": True,
+            "ts_unix": round(time.time(), 3),
+        }
+        is_new = False
+        with self._state_lock:
+            if gap_id not in self._gap_ids_seen:
+                self._gap_ids_seen.add(gap_id)
+                self.pending_knowledge_gaps.append(gap)
+                if len(self.pending_knowledge_gaps) > 256:
+                    evicted = self.pending_knowledge_gaps.pop(0)
+                    ev_id = str(evicted.get("gap_id", "")).removeprefix("gap-")
+                    self._gap_ids_seen.discard(ev_id)
+                is_new = True
+        if is_new and callable(self.on_knowledge_gap):
+            try:
+                self.on_knowledge_gap(dict(gap))
+            except Exception:  # noqa: BLE001
+                pass
+        return gap
+
+    def drain_knowledge_gaps(self) -> list[dict[str, Any]]:
+        """Return and clear pending background Genesis/discovery lookup requests."""
+        with self._state_lock:
+            items = [dict(g) for g in self.pending_knowledge_gaps]
+            self.pending_knowledge_gaps.clear()
+            self._gap_ids_seen.clear()
+        return items
+
+    def _record_episodic_prior(self, domain: str, signature: str, ops: Sequence[str]) -> None:
+        """Bind a verified structural signature -> operator sequence in Episode-VSA prior memory."""
+        op_tup = tuple(str(o) for o in ops if o)
+        if not signature or not op_tup:
+            return
+        sig_coord = bind_episode(
+            {"domain": domain, "sig": signature[:80], "len": str(len(op_tup))},
+            codebook=self.codebook,
+        )
+        key = (domain, signature)
+        with self._state_lock:
+            lst = self._episodic_priors.setdefault(key, [])
+            if op_tup in lst:
+                lst.remove(op_tup)
+            lst.insert(0, op_tup)
+            del lst[6:]
+            self._episodic_vsa_coords.append((domain, sig_coord, op_tup))
+            if len(self._episodic_vsa_coords) > 256:
+                del self._episodic_vsa_coords[:-256]
+
+    def _score_episodic_and_memory_prior(
+        self,
+        domain: str,
+        signature: str,
+        ops: Sequence[str],
+        mem_hits: Sequence[dict[str, Any]],
+        ppr_hits: Sequence[dict[str, Any]],
+    ) -> float:
+        """Prior-guided candidate bonus from Episode-VSA signatures, SDMEM001 hits & PPR edges."""
+        op_tup = tuple(ops)
+        if not op_tup:
+            return 0.0
+        bonus = 0.0
+        with self._state_lock:
+            exact_list = list(self._episodic_priors.get((domain, signature), ()))
+            vsa_hist = list(self._episodic_vsa_coords[-48:])
+        for rank, prev_ops in enumerate(exact_list):
+            if op_tup == prev_ops:
+                bonus += 4.5 / (1.0 + 0.35 * rank)
+                break
+            overlap = len(set(op_tup) & set(prev_ops)) / float(max(len(set(op_tup)), len(set(prev_ops))))
+            if overlap >= 0.5:
+                bonus += 0.9 * overlap
+
+        # Episode-VSA 128-byte Hamming similarity bonus over recent verified episodes
+        if vsa_hist and signature:
+            q_coord = bind_episode(
+                {"domain": domain, "sig": signature[:80], "len": str(len(op_tup))},
+                codebook=self.codebook,
+            )
+            q_arr = np.frombuffer(q_coord, dtype=np.uint8)
+            for dom, p_coord, p_ops in vsa_hist:
+                if dom != domain or p_ops != op_tup:
+                    continue
+                p_arr = np.frombuffer(p_coord, dtype=np.uint8)
+                diff_bits = int(np.unpackbits(np.bitwise_xor(q_arr, p_arr)).sum())
+                sim = 1.0 - (2.0 * diff_bits) / float(max(1, q_arr.size * 8))
+                if sim > 0.25:
+                    bonus += 1.6 * sim
+                    break
+
+        # SDMEM001 episodic recall prior: boost ops explicitly grounded in high-sim shard hits
+        if mem_hits:
+            op_set_low = {o.lower() for o in op_tup}
+            for mh in mem_hits[:3]:
+                msim = float(mh.get("similarity", 0.0))
+                if msim < 0.30:
+                    continue
+                hay = f"{mh.get('concept_id', '')} {mh.get('summary', '')}".lower()
+                matched = sum(1 for o in op_set_low if len(o) >= 4 and o in hay)
+                if matched:
+                    bonus += min(2.2, 0.85 * msim * matched)
+
+        # HippoRAG PPR causal transition bonus
+        if ppr_hits:
+            ppr_map = {str(p.get("concept_id", "")).lower(): float(p.get("ppr_score", 0.0)) for p in ppr_hits}
+            for o in op_tup:
+                sc = ppr_map.get(o.lower(), 0.0)
+                if sc > 0.0:
+                    bonus += min(0.6, 1.5 * sc)
+
+        return round(bonus, 5)
 
     # --- Stage 1: SDMEM001 v2 mmap recall ---
 
@@ -849,14 +1003,15 @@ class UnifiedFrontierReasoner:
             meta = getattr(h, "metadata", None) or {}
             cid = str(getattr(h, "concept_id", "") or "")
             summary = str(meta.get("summary") or meta.get("text") or meta.get("value") or cid).strip()[:220]
-            out.append(
-                {
-                    "concept_id": cid,
-                    "slot_id": int(getattr(h, "slot_id", 0) or 0),
-                    "similarity": round(sim, 4),
-                    "summary": summary,
-                }
-            )
+            item: dict[str, Any] = {
+                "concept_id": cid,
+                "slot_id": int(getattr(h, "slot_id", 0) or 0),
+                "similarity": round(sim, 4),
+                "summary": summary,
+            }
+            if meta.get("hdt_triple"):
+                item["hdt_triple"] = list(meta["hdt_triple"])
+            out.append(item)
         return tuple(out)
 
     # --- Stage 2: HippoRAG PPR multi-hop evidence graph ---
@@ -915,6 +1070,17 @@ class UnifiedFrontierReasoner:
             if exp:
                 pats.append((frozenset(exp), float(spec.compression_gain) + 0.3 * float(spec.support)))
         return pats
+
+    def _mined_tag_sequences(self, prefix: str) -> list[tuple[str, tuple[str, ...], float]]:
+        """Return compound DreamCoder tag tuples ``(prim_id, tags, weight)`` sorted by MDL gain."""
+        seqs: list[tuple[str, tuple[str, ...], float]] = []
+        for spec in self.abstractions.primitives:
+            exp = tuple(t for t in self.abstractions.expand_ops(spec.sub_ops) if t.startswith(prefix))
+            if len(exp) >= 2:
+                weight = float(spec.compression_gain) + 0.35 * float(spec.support)
+                seqs.append((spec.prim_id, exp, weight))
+        seqs.sort(key=lambda item: (-item[2], -len(item[1]), item[0]))
+        return seqs
 
     # --- Stage 4: HRM dual-clock latent planning ---
 
@@ -1142,6 +1308,7 @@ class UnifiedFrontierReasoner:
         hrm_state = (0.5 * hrm_res.latent_h + 0.5 * hrm_res.latent_l).astype(np.float32)
 
         profile = GridConstraintProfile.from_examples(task.examples)
+        profile_sig = profile.signature()
         nodes = tuple(task.node_ids) if task.node_ids else (self.node_id,)
         per_node_budget = 1 if not enable_verifier_loop else max(1, int(task.budget))
         total_cap = per_node_budget * len(nodes)
@@ -1155,10 +1322,11 @@ class UnifiedFrontierReasoner:
                     out.append(tok)
             return tuple(out)
 
-        # Build deduplicated, MDL + neural-prior ranked candidate queue
+        # Build deduplicated, structural-invariant + DreamCoder + Episode-VSA + SDMEM + neural ranked queue
         candidates: list[CandidateHypothesis] = []
         seen_expanded: set[tuple[str, ...]] = set()
         pruned_pre = 0
+        macro_score_map = {m[0]: min(0.45, 0.08 * float(m[2])) for m in macros}
 
         def _push(ops: tuple[str, ...], bonus: float) -> None:
             nonlocal pruned_pre
@@ -1171,6 +1339,9 @@ class UnifiedFrontierReasoner:
                 if reason is not None:
                     pruned_pre += 1
                     return
+            struct_sc = profile.structural_prior_score(exp)
+            epi_sc = self._score_episodic_and_memory_prior("grid", profile_sig, exp, mem_hits, ppr_hits)
+            macro_boost = sum(macro_score_map.get(tok, 0.0) for tok in ops)
             neural = self._score_ops_neural(hrm_state, ops)
             cid = f"g:{'+'.join(ops)}"
             candidates.append(
@@ -1179,32 +1350,32 @@ class UnifiedFrontierReasoner:
                     domain="grid",
                     ops=ops,
                     expanded_ops=exp,
-                    prior_score=bonus + 0.15 * neural,
+                    prior_score=bonus + struct_sc + epi_sc + macro_boost + 0.12 * neural,
                 )
             )
 
-        # MDL ordering:
-        # 1) Single base ops and single mined macros
+        # Prior-guided MDL ordering (balanced bonuses so structural invariants separate real matches):
+        # 1) Single mined macros and single base ops
         for mid in macro_ids:
-            _push((mid,), bonus=3.6)
+            _push((mid,), bonus=2.45)
         for op in base_ops:
-            _push((op,), bonus=3.0)
+            _push((op,), bonus=2.40)
 
         # 2) Depth-2 combinations involving DreamCoder macros (compresses 3-4+ base steps to depth 2!)
         if enable_dreamcoder and macro_ids and task.max_depth >= 2:
             for m1 in macro_ids:
                 for m2 in macro_ids:
-                    _push((m1, m2), bonus=3.45)
+                    _push((m1, m2), bonus=2.55)
             for m1 in macro_ids:
                 for op in base_ops:
-                    _push((m1, op), bonus=3.15)
-                    _push((op, m1), bonus=3.10)
+                    _push((m1, op), bonus=2.28)
+                    _push((op, m1), bonus=2.24)
 
         # 3) Depth-2 base primitive compositions
         if task.max_depth >= 2:
             for a in base_ops:
                 for b in base_ops:
-                    _push((a, b), bonus=2.2)
+                    _push((a, b), bonus=2.36)
 
         # 4) Depth-3 compositions (macros + base first, then bounded base triples)
         if task.max_depth >= 3 and len(candidates) < max(total_cap * 3, 256):
@@ -1212,8 +1383,8 @@ class UnifiedFrontierReasoner:
                 for m1 in macro_ids[:6]:
                     for a in base_ops[:12]:
                         for b in base_ops[:12]:
-                            _push((m1, a, b), bonus=1.85)
-                            _push((a, b, m1), bonus=1.80)
+                            _push((m1, a, b), bonus=1.70)
+                            _push((a, b, m1), bonus=1.65)
                             if len(candidates) >= max(total_cap * 4, 480):
                                 break
                         if len(candidates) >= max(total_cap * 4, 480):
@@ -1310,7 +1481,9 @@ class UnifiedFrontierReasoner:
                 winner_cand = rep1.winner
                 winner_res = rep1.winner_result
                 winner_node = rep1.winner_node_id
-                first_tried_passed = rep1.attempts == 1
+                first_tried_passed = bool(
+                    round1_pool and rep1.winner.hypothesis_id == round1_pool[0].hypothesis_id
+                )
             elif per_node_budget > probe_per_node:
                 # Feed exact verification residuals back into HRM + Agentic-TTT to steer Round 2!
                 rem_per_node = per_node_budget - probe_per_node
@@ -1430,6 +1603,7 @@ class UnifiedFrontierReasoner:
         # Record verified Wake trace & HippoRAG causal links ONLY when verified!
         if solved and record_trace and exp_ops:
             self.abstractions.record_verified_trace(task.task_id, exp_ops, verified=True)
+            self._record_episodic_prior("grid", profile_sig, exp_ops)
             for i in range(len(exp_ops) - 1):
                 self.ppr_graph.add_causal_triple(exp_ops[i], "grid:then", exp_ops[i + 1], origin_node=winner_node or self.node_id)
             self.ppr_graph.add_causal_triple(task.task_id, "solved_by", "+".join(comp_ops or exp_ops), origin_node=winner_node or self.node_id)
@@ -1671,10 +1845,56 @@ class UnifiedFrontierReasoner:
                 elif r0.residuals:
                     collected_residuals.extend(r0.residuals[:4])
         else:
-            # Round 1: Search single-file patches (reserving room for multi-file composition if len(rel_files) >= 2)
+            # Round 1: Propose top compound DreamCoder AST macro multi-file hypotheses first (when
+            # >=2 files have distinct failing traces / candidate repairs), followed by localized single-file patches.
+            macro_joint_cands: list[CandidateHypothesis] = []
+            if enable_dreamcoder and len(rel_files) >= 2 and single_cands:
+                mined_seqs = self._mined_tag_sequences("ast:")
+                by_tag: dict[str, list[CandidateHypothesis]] = {}
+                for sc in single_cands:
+                    if sc.ops:
+                        by_tag.setdefault(sc.ops[0], []).append(sc)
+                seen_joint: set[tuple[str, ...]] = set()
+                for prim_id, tag_seq, m_weight in mined_seqs:
+                    if len(tag_seq) != 2:
+                        continue
+                    ta, tb = tag_seq
+                    la = by_tag.get(ta, ())
+                    lb = by_tag.get(tb, ())
+                    best_pair: tuple[float, CandidateHypothesis, CandidateHypothesis] | None = None
+                    for ca in la[:4]:
+                        fa = str(ca.metadata.get("file", ""))
+                        for cb in lb[:4]:
+                            fb = str(cb.metadata.get("file", ""))
+                            if not fa or not fb or fa == fb:
+                                continue
+                            joint_sc = m_weight + ca.prior_score + cb.prior_score
+                            if best_pair is None or joint_sc > best_pair[0]:
+                                best_pair = (joint_sc, ca, cb)
+                    if best_pair is not None:
+                        jsc, ca, cb = best_pair
+                        jkey = tuple(sorted((ca.hypothesis_id, cb.hypothesis_id)))
+                        if jkey in seen_joint:
+                            continue
+                        seen_joint.add(jkey)
+                        macro_joint_cands.append(
+                            CandidateHypothesis(
+                                hypothesis_id=f"cf_macro:{prim_id}:{ca.ops[0]}+{cb.ops[0]}",
+                                domain="code_fix",
+                                ops=(prim_id, ca.ops[0], cb.ops[0]),
+                                expanded_ops=(ca.ops[0], cb.ops[0]),
+                                patch_map={**ca.patch_map, **cb.patch_map},
+                                prior_score=8.0 + jsc,
+                                metadata={"macro": prim_id},
+                            )
+                        )
+                macro_joint_cands.sort(key=lambda c: (-c.prior_score, c.hypothesis_id))
+                del macro_joint_cands[2:]
+
+            r1_pool = [*macro_joint_cands, *single_cands]
             r1_budget = per_node_budget if len(rel_files) < 2 else max(2, int(math.ceil(per_node_budget * 0.72)))
             rep1 = self.verifier.parallel_mesh_search(
-                single_cands,
+                r1_pool,
                 _verify_patch,
                 node_ids=nodes,
                 per_node_budget=r1_budget,
@@ -1694,7 +1914,9 @@ class UnifiedFrontierReasoner:
 
             if rep1.solved and rep1.winner is not None and rep1.winner_result is not None:
                 winner_cand, winner_res, winner_node = rep1.winner, rep1.winner_result, rep1.winner_node_id
-                first_tried_passed = rep1.attempts == 1
+                first_tried_passed = bool(
+                    r1_pool and rep1.winner.hypothesis_id == r1_pool[0].hypothesis_id
+                )
             elif len(rel_files) >= 2 and per_node_budget > r1_budget:
                 # Round 2: Residual-guided multi-file patch composition!
                 # First compose single-file patches that strictly fixed disjoint failing tests;
@@ -2037,7 +2259,9 @@ class UnifiedFrontierReasoner:
             collected_residuals.extend(rep.residuals[:6])
             if rep.solved and rep.winner is not None and rep.winner_result is not None:
                 winner_cand, winner_res, winner_node = rep.winner, rep.winner_result, rep.winner_node_id
-                first_tried_passed = rep.attempts == 1
+                first_tried_passed = bool(
+                    candidates and rep.winner.hypothesis_id == candidates[0].hypothesis_id
+                )
             elif best_res is not None:
                 # Re-settle HRM on accumulated counterexample residual for diagnostic telemetry
                 p_ref = encode_task_vector(
@@ -2236,20 +2460,94 @@ class UnifiedFrontierReasoner:
                 except Exception as exc:  # noqa: BLE001
                     residuals.append(VerificationResidual("runtime_error", f"{expr}: {exc}").to_dict())
 
-        # Grounded memory / HippoRAG multi-hop synthesis when no direct symbolic expression solved it
-        grounded_mem = bool(mem_hits and float(mem_hits[0].get("similarity", 0.0)) >= 0.42)
+        # Grounded SDMEM001 v2/v4 + HippoRAG multi-hop synthesis when no direct symbolic expression solved it
+        floor = QUERY_GROUNDING_FLOOR
+        best_sim = float(mem_hits[0].get("similarity", 0.0)) if mem_hits else 0.0
+        q_tok_set = {t for t in tokens if len(t) >= 2}
+
+        def _is_grounded_hit(mh: Mapping[str, Any]) -> bool:
+            sim = float(mh.get("similarity", 0.0))
+            if sim < floor:
+                return False
+            if not q_tok_set or sim >= 0.65 or mh.get("hdt_triple"):
+                return True
+            hit_toks = set(extract_concept_tokens(f"{mh.get('concept_id', '')} {mh.get('summary', '')}"))
+            return bool(q_tok_set & hit_toks)
+
+        grounded_hits = [m for m in mem_hits if _is_grounded_hit(m)]
+        grounded_mem = bool(grounded_hits) and not verified_sym
         deep_ppr = [p for p in ppr_hits if int(p.get("min_hops", 0)) >= 2]
-        if not answer and grounded_mem:
-            top_m = mem_hits[0]
+        gap_payload: dict[str, Any] | None = None
+
+        if verified_sym:
+            outcome = "verified_symbolic"
+        elif grounded_mem:
+            outcome = "grounded_recall"
+            top_m = grounded_hits[0]
+            top_cid = str(top_m.get("concept_id") or f"slot:{top_m.get('slot_id', 0)}")
+            top_sim = float(top_m.get("similarity", 0.0))
+            cite = f"[SDMEM001:{top_cid} · sim={top_sim:.2f}]"
             extra_hop = ""
             if deep_ppr:
                 chain = " -> ".join(deep_ppr[0]["path"])
                 extra_hop = (
                     f" Multi-hop PPR path: {chain}."
                     if loc == "en"
-                    else (f" 多跳関連：{chain}。" if loc == "ja" else f" 多跳关联脉络：{chain}。")
+                    else (f" 多段PPR経路：{chain}。" if loc == "ja" else f" 多跳关联脉络：{chain}。")
                 )
-            answer = f"{top_m['summary']}{extra_hop}"
+            elif ppr_hits:
+                linked = ", ".join(str(p.get("concept_id", "")) for p in ppr_hits[:3] if p.get("concept_id"))
+                if linked:
+                    extra_hop = (
+                        f" Related graph concepts: {linked}."
+                        if loc == "en"
+                        else (f" 関連概念：{linked}。" if loc == "ja" else f" 关联概念：{linked}。")
+                    )
+            extra_cite = ""
+            if len(grounded_hits) > 1:
+                sec = grounded_hits[1]
+                sec_cid = str(sec.get("concept_id") or f"slot:{sec.get('slot_id', 0)}")
+                sec_sim = float(sec.get("similarity", 0.0))
+                extra_cite = (
+                    f" Supporting evidence [SDMEM001:{sec_cid} · sim={sec_sim:.2f}]: {sec['summary']}"
+                    if loc == "en"
+                    else (
+                        f" 補助根拠 [SDMEM001:{sec_cid} · sim={sec_sim:.2f}]：{sec['summary']}"
+                        if loc == "ja"
+                        else f" 佐证 [SDMEM001:{sec_cid} · sim={sec_sim:.2f}]：{sec['summary']}"
+                    )
+                )
+            answer = f"{top_m['summary']} {cite}{extra_hop}{extra_cite}".strip()
+        else:
+            outcome = "knowledge_gap"
+            gap_payload = self._enqueue_knowledge_gap(
+                cleaned,
+                tokens,
+                best_similarity=best_sim,
+                similarity_floor=floor,
+                locale=loc,
+            )
+            mounted = int(gap_payload["mounted_shards"])
+            missing_str = ", ".join(gap_payload["missing_concepts"][:6]) if gap_payload["missing_concepts"] else (cleaned[:48] or "empty")
+            gid = str(gap_payload["gap_id"])
+            if loc == "en":
+                answer = (
+                    f"[knowledge_gap:{gid}] No mounted SDMEM001 shard meets the grounding threshold "
+                    f"(sim >= {floor:.2f}; best={best_sim:.2f}, mounted_shards={mounted}) "
+                    f"for concepts [{missing_str}]. Queued background Genesis shard / discovery lookup."
+                )
+            elif loc == "ja":
+                answer = (
+                    f"[knowledge_gap:{gid}] マウント済み SDMEM001 シャード（{mounted} 件）に閾値 "
+                    f"sim >= {floor:.2f}（最高 {best_sim:.2f}）を満たす根拠がありません"
+                    f"（未網羅概念：[{missing_str}]）。バックグラウンドの Genesis/発見キューへ登録しました。"
+                )
+            else:
+                answer = (
+                    f"[knowledge_gap:{gid}] 当前已挂载的 {mounted} 个 SDMEM001 分片中缺少达到置信阈值 "
+                    f"（sim >= {floor:.2f}，当前最高 {best_sim:.2f}）的依据（缺失概念：[{missing_str}]），"
+                    f"已自动加入后台 Genesis 分片 / 自主发现检索队列。"
+                )
 
         # Stage 6: Only commit Agentic-TTT on symbolically verified outcome; otherwise rollback cleanly
         if verified_sym:
@@ -2274,19 +2572,25 @@ class UnifiedFrontierReasoner:
         # Stage 5: Episode-VSA 128-byte one-shot binding
         vsa_hex, vsa_slots = self._stage_vsa_bind(
             {
-                "action": "verify_expr" if verified_sym else ("recall_mem" if grounded_mem else "encode_query"),
-                "object_class": "symbolic" if verified_sym else "dialogue",
+                "action": "verify_expr" if verified_sym else ("recall_mem" if grounded_mem else "enqueue_gap"),
+                "object_class": "symbolic" if verified_sym else ("evidence" if grounded_mem else "knowledge_gap"),
                 "entity": tokens[0] if tokens else "utterance",
-                "param": str(sym_witness.get("value", sym_witness.get("roots", "")))[:40] or f"hrm:{hrm_res.steps_taken}",
+                "param": (
+                    str(sym_witness.get("value", sym_witness.get("roots", "")))[:40]
+                    or (str(grounded_hits[0]["concept_id"])[:40] if grounded_mem else (gap_payload["gap_id"] if gap_payload else f"hrm:{hrm_res.steps_taken}"))
+                ),
                 "tool": self.node_id,
-                "outcome": "verified" if verified_sym else ("grounded" if grounded_mem else "encoded"),
+                "outcome": outcome,
             }
         )
 
         traces = (
             {
                 "title": "UnifiedFrontierReasoner · Recall",
-                "detail": f"SDMEM001={len(mem_hits)} · HippoRAG_PPR={len(ppr_hits)} (nodes={len(self.ppr_graph)}) · DreamCoder={lib_count}",
+                "detail": (
+                    f"SDMEM001={len(mem_hits)} (grounded={len(grounded_hits)}, floor={floor:.2f}) "
+                    f"· HippoRAG_PPR={len(ppr_hits)} (nodes={len(self.ppr_graph)}) · DreamCoder={lib_count}"
+                ),
             },
             {
                 "title": "HRM Dual-Clock + Episode-VSA",
@@ -2298,27 +2602,29 @@ class UnifiedFrontierReasoner:
             {
                 "title": "Symbolic Verifier + Agentic-TTT",
                 "detail": (
-                    f"verified={verified_sym} · attempts={attempts} · ttt={ttt_rep.reason}"
+                    f"outcome={outcome} · verified={verified_sym} · attempts={attempts} · ttt={ttt_rep.reason}"
                     + (f" · rolled_back={ttt_rep.rolled_back}" if ttt_rep.rolled_back else "")
+                    + (f" · gap={gap_payload['gap_id']}" if gap_payload else "")
                 ),
             },
         )
-        score = 1.0 if verified_sym else (float(mem_hits[0]["similarity"]) if grounded_mem else 0.0)
+        solved_flag = bool(verified_sym or grounded_mem)
+        score = 1.0 if verified_sym else (float(grounded_hits[0]["similarity"]) if grounded_mem else 0.0)
         return FrontierReasoningResult(
             task_id=task_id,
             domain="query",
-            solved=verified_sym,
+            solved=solved_flag,
             verified=verified_sym,
             answer=answer,
             solution_ops=sym_ops,
             expanded_ops=sym_ops,
             compressed_ops=self.abstractions.compress_ops(sym_ops)[0] if sym_ops else (),
             witness=sym_witness,
-            pass_at_1=verified_sym,
+            pass_at_1=solved_flag,
             score=score,
             attempts=attempts,
             pruned_by_residual=0,
-            memory_hits=mem_hits,
+            memory_hits=tuple(grounded_hits) if grounded_mem else mem_hits,
             ppr_hits=ppr_hits,
             abstractions_used=tuple(abs_hits),
             hrm_steps=hrm_res.steps_taken,
@@ -2332,17 +2638,20 @@ class UnifiedFrontierReasoner:
             ttt_committed=ttt_rep.committed,
             ttt_rolled_back=ttt_rep.rolled_back,
             ttt_reason=ttt_rep.reason,
-            node_winner=self.node_id if verified_sym else "",
+            node_winner=self.node_id if solved_flag else "",
             nodes_searched=(self.node_id,),
             per_node_attempts={self.node_id: attempts},
             residuals=tuple(residuals),
             traces=traces,
             elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+            outcome=outcome,
+            knowledge_gap=gap_payload,
         )
 
 
 __all__ = [
     "DEFAULT_LATENT_DIM",
+    "QUERY_GROUNDING_FLOOR",
     "FrontierReasoningResult",
     "FrontierTask",
     "UnifiedFrontierReasoner",

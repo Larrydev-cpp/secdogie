@@ -1742,11 +1742,10 @@ class DiscoveryArchive:
             if require_did_signatures:
                 sigs = rec.verdict_signatures or {}
                 v_env = sigs.get("verifier")
-                if not v_env or verify_payload is None or Allowlist is None:
+                if not v_env or not allowed_dids or verify_payload is None or Allowlist is None:
                     rejected_records += 1
                     continue
-                trust = Allowlist(allowed_dids) if allowed_dids is not None else Allowlist()
-                ok, signer = verify_payload(v_env, allowlist=trust)
+                ok, signer = verify_payload(v_env, allowlist=Allowlist(allowed_dids))
                 if not ok or not signer or not v_env.get("verified"):
                     rejected_records += 1
                     continue
@@ -1796,10 +1795,11 @@ def _verify_envelope(
 ) -> tuple[bool, str]:
     if envelope is None:
         return False, "missing_signature"
+    if not allowed_dids:
+        return False, "empty_allowlist"
     if verify_payload is None or Allowlist is None:
         return False, "identity_module_unavailable"
-    trust = Allowlist(allowed_dids) if allowed_dids is not None else Allowlist()
-    ok, signer_did = verify_payload(envelope, allowlist=trust)
+    ok, signer_did = verify_payload(envelope, allowlist=Allowlist(allowed_dids))
     if not ok or not signer_did:
         return False, "invalid_signature"
     for k, v in expected_body.items():
