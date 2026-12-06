@@ -5,12 +5,13 @@
  * Home Screen web app boots and saves 30B anchors completely offline.
  * Strictly bypasses /api/* and loopback 127.0.0.1 / localhost requests (zero stale signaling).
  */
-const CACHE_NAME = "secdogie-coral-v2.2.0-r2";
+const CACHE_NAME = "secdogie-coral-v2.3.0-gl";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
+  "./liquid_glass_gl.js",
   "./worker-brain.js",
   "./coral-engine.js",
   "./ed25519.js",

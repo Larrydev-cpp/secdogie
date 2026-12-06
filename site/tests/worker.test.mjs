@@ -440,7 +440,7 @@ test("ALI Stage 1/2: 30B HippocampalAnchor CRC-16 parity, super-additive topolog
 test("Tidal Coral UI purity: zero water-drop remnants, Ocean Wave & Coral Vortex canonical coral hooks present", async () => {
   const { readFileSync } = await import("node:fs");
   const { I18N } = await import("../i18n.js");
-  const files = ["../index.html", "../styles.css", "../app.js", "../i18n.js"];
+  const files = ["../index.html", "../styles.css", "../app.js", "../i18n.js", "../liquid_glass_gl.js"];
   const forbidden = /water.?drop|btnWaterRefresh|triggerWaterDrop|dropCondense|dropFall|\bdropHint\b/i;
 
   for (const rel of files) {
@@ -730,4 +730,156 @@ test("LocalBrowserBrain runs 16K sparse VSA, HippoRAG PPR, 30B CRC-16 anchor per
   const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
   assert.equal(manifest.display, "standalone");
 });
+
+test("WebGL2 Liquid Glass compositor: valid GLSL ES 3.00 Snell shaders, gating, safe fallback & iOS safe-area markup", async () => {
+  const { readFileSync } = await import("node:fs");
+  const {
+    BACKDROP_VERT_SRC,
+    BACKDROP_FRAG_SRC,
+    GLASS_VERT_SRC,
+    GLASS_FRAG_SRC,
+    LiquidGlassCompositor,
+    initLiquidGlassCompositor,
+    shouldEnableWebGL2Glass,
+    validateGLSLSource,
+  } = await import("../liquid_glass_gl.js");
+
+  // 1. Validate GLSL ES 3.00 vertex & fragment sources (version header, entry point, balanced delimiters)
+  for (const [name, src, stage] of [
+    ["BACKDROP_VERT_SRC", BACKDROP_VERT_SRC, "vertex"],
+    ["BACKDROP_FRAG_SRC", BACKDROP_FRAG_SRC, "fragment"],
+    ["GLASS_VERT_SRC", GLASS_VERT_SRC, "vertex"],
+    ["GLASS_FRAG_SRC", GLASS_FRAG_SRC, "fragment"],
+  ]) {
+    const res = validateGLSLSource(src, stage);
+    assert.equal(res.valid, true, `${name} failed validation: ${res.errors.join("; ")}`);
+    assert.ok(src.startsWith("#version 300 es"), `${name} must start with #version 300 es`);
+  }
+
+  // Negative validator check catches unbalanced braces
+  assert.equal(validateGLSLSource("#version 300 es\nvoid main() { gl_Position = vec4(0.0);", "vertex").valid, false);
+
+  // 2. Verify physical Snell lensing, asymmetric rounded-box SDF, RGB chromatic dispersion, Fresnel rim & uBackdrop
+  assert.ok(GLASS_FRAG_SRC.includes("sdRoundedBox"), "Missing sdRoundedBox SDF");
+  assert.ok(GLASS_FRAG_SRC.includes("refract("), "Missing physical Snell refract()");
+  assert.ok(GLASS_FRAG_SRC.includes("uBackdrop"), "Missing uBackdrop sampler");
+  assert.ok(GLASS_FRAG_SRC.includes("fresnel"), "Missing Schlick Fresnel rim");
+  assert.ok(
+    GLASS_FRAG_SRC.includes("uvR") && GLASS_FRAG_SRC.includes("uvG") && GLASS_FRAG_SRC.includes("uvB"),
+    "Missing separate R/G/B chromatic aberration sampling",
+  );
+  assert.ok(BACKDROP_FRAG_SRC.includes("uCaveLight") && BACKDROP_FRAG_SRC.includes("uFrameDark"));
+
+  // 3. Ensure single-file bundler safety on liquid_glass_gl.js (purity scan runs above)
+  const glSrc = readFileSync(new URL("../liquid_glass_gl.js", import.meta.url), "utf8");
+  assert.equal(glSrc.includes("import.meta.url"), false, "Avoid import.meta.url for single-file bundle friendliness");
+
+  // 4. shouldEnableWebGL2Glass returns false when WebGL2 is missing or prefers-reduced-motion matches
+  assert.equal(shouldEnableWebGL2Glass(), false);
+  assert.equal(shouldEnableWebGL2Glass({ hasWebGL2: false }), false);
+  assert.equal(shouldEnableWebGL2Glass({ hasWebGL2: true, reducedMotion: true }), false);
+  assert.equal(
+    shouldEnableWebGL2Glass({
+      window: {
+        WebGL2RenderingContext: function MockWebGL2() {},
+        matchMedia: (q) => ({ matches: q.includes("prefers-reduced-motion") }),
+      },
+      document: { createElement: () => ({ getContext: () => ({}) }) },
+    }),
+    false,
+  );
+  assert.equal(
+    shouldEnableWebGL2Glass({
+      window: {
+        WebGL2RenderingContext: function MockWebGL2() {},
+        matchMedia: () => ({ matches: false }),
+      },
+      document: { createElement: () => ({ getContext: () => null }) },
+    }),
+    false,
+  );
+  assert.equal(
+    shouldEnableWebGL2Glass({
+      window: {
+        WebGL2RenderingContext: function MockWebGL2() {},
+        matchMedia: () => ({ matches: false }),
+      },
+      document: { createElement: () => ({ getContext: () => ({}) }) },
+    }),
+    true,
+  );
+
+  // 5. initLiquidGlassCompositor falls back gracefully in mock non-WebGL2 environment without throwing
+  const classSet = new Set(["lg-webgl-active"]);
+  const mockCanvas = {
+    id: "",
+    className: "",
+    attrs: {},
+    setAttribute(k, v) {
+      this.attrs[k] = v;
+    },
+    getContext() {
+      return null;
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const mockDoc = {
+    documentElement: {
+      dataset: { theme: "dark" },
+      classList: {
+        add: (...c) => c.forEach((x) => classSet.add(x)),
+        remove: (...c) => c.forEach((x) => classSet.delete(x)),
+        contains: (c) => classSet.has(c),
+      },
+    },
+    body: {
+      firstChild: null,
+      insertBefore(node) {
+        this.firstChild = node;
+      },
+    },
+    getElementById: () => null,
+    createElement: () => mockCanvas,
+    querySelectorAll: () => [],
+  };
+  const mockWin = {
+    WebGL2RenderingContext: function MockWebGL2() {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  };
+
+  assert.equal(typeof LiquidGlassCompositor, "function");
+  const handle = initLiquidGlassCompositor({ window: mockWin, document: mockDoc });
+  assert.equal(handle.active, false);
+  assert.equal(handle.mode, "css-fallback");
+  assert.equal(handle.fallbackReason, "no-webgl2");
+  assert.equal(handle.shadersCompiled, false);
+  assert.equal(handle.rectCount, 0);
+  assert.equal(classSet.has("lg-webgl-active"), false);
+  assert.equal(mockWin.__secdogieGlass, handle);
+  handle.setTheme("light");
+  assert.equal(handle.forceSync(), 0);
+  handle.destroy();
+
+  // Reduced-motion mock reports fallbackReason === "reduced-motion"
+  const rmWin = {
+    WebGL2RenderingContext: function MockWebGL2() {},
+    matchMedia: (q) => ({ matches: q.includes("prefers-reduced-motion"), addEventListener() {}, removeEventListener() {} }),
+  };
+  const rmHandle = initLiquidGlassCompositor({ window: rmWin, document: mockDoc });
+  assert.equal(rmHandle.active, false);
+  assert.equal(rmHandle.fallbackReason, "reduced-motion");
+  rmHandle.destroy();
+
+  // 6. index.html viewport-fit=cover & data-liquid-glass attributes + sw.js precache check
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.ok(html.includes("viewport-fit=cover"), "Missing viewport-fit=cover in index.html");
+  assert.ok(html.includes('data-liquid-glass="pill"'), "Missing pill data-liquid-glass surfaces");
+  assert.ok(html.includes('data-liquid-glass="card"'), "Missing card data-liquid-glass surfaces");
+  assert.ok(html.includes('data-liquid-glass="strong"'), "Missing strong data-liquid-glass surfaces");
+  const sw = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
+  assert.ok(sw.includes("secdogie-coral-v2.3.0-gl"), "Missing updated sw.js CACHE_NAME");
+  assert.ok(sw.includes("./liquid_glass_gl.js"), "Missing ./liquid_glass_gl.js in sw.js PRECACHE_URLS");
+});
+
 

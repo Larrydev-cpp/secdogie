@@ -23,6 +23,9 @@ import {
   respondLocalTurn,
   unpackAnchor30B,
 } from "./coral-engine.js";
+import { initLiquidGlassCompositor } from "./liquid_glass_gl.js";
+
+let glassCompositor = null;
 
 const STORAGE_LOCALE = "secdogie_locale";
 const STORAGE_THEME = "secdogie_theme_v1";
@@ -434,6 +437,7 @@ export function applyTheme(theme, persist = true) {
     }
   }
   updateThemeButtonLabels();
+  glassCompositor?.setTheme(next);
   if (typeof isPortalVisible === "function" && isPortalVisible()) {
     drawPortalAmbient(performance.now(), portalState.curX, portalState.curY);
   }
@@ -2838,6 +2842,7 @@ function setConnectSheetOpen(open) {
   state.connectSheetOpen = next;
   if (sheet) sheet.classList.toggle("hidden", !next);
   if (trigger) trigger.setAttribute("aria-expanded", next ? "true" : "false");
+  glassCompositor?.forceSync();
 }
 
 function showWorkspace(openStep2 = false, zone = "") {
@@ -2853,7 +2858,11 @@ function showWorkspace(openStep2 = false, zone = "") {
     document.getElementById("step2Modal").classList.remove("hidden");
   }
   syncUsernameInputs();
-  requestAnimationFrame(() => updateTabIndicator(true));
+  glassCompositor?.resume();
+  requestAnimationFrame(() => {
+    updateTabIndicator(true);
+    glassCompositor?.forceSync();
+  });
   syncFromEdge();
 }
 
@@ -2869,6 +2878,7 @@ function showCover() {
   document.getElementById("step2Modal").classList.add("hidden");
   document.getElementById("traceDrawerBackdrop").classList.add("hidden");
   document.getElementById("gardenScreen").classList.remove("hidden");
+  glassCompositor?.pause();
   resetPortalLayers();
   startPortalEngine();
   syncUsernameInputs();
@@ -2884,7 +2894,10 @@ function switchZone(zone) {
   for (const sec of document.querySelectorAll(".zone-panel")) {
     sec.classList.toggle("hidden", sec.id !== `zone-${zone}`);
   }
-  requestAnimationFrame(() => updateTabIndicator(false));
+  requestAnimationFrame(() => {
+    updateTabIndicator(false);
+    glassCompositor?.forceSync();
+  });
 }
 
 function openTraceDrawer(traces) {
@@ -2903,6 +2916,7 @@ function openTraceDrawer(traces) {
     body.appendChild(row);
   }
   document.getElementById("traceDrawerBackdrop").classList.remove("hidden");
+  glassCompositor?.forceSync();
 }
 
 // ---------------------------------------------------------------------------
@@ -3050,6 +3064,7 @@ function renderDialogueStream() {
     if (item.role === "user") {
       const uDiv = document.createElement("div");
       uDiv.className = `stream-user-turn liquid-glass${item.id === freshId ? " is-fresh" : ""}`;
+      uDiv.dataset.liquidGlass = "user";
       if (item.replyToProv) {
         const ref = document.createElement("div");
         ref.className = "stream-reply-ref";
@@ -3065,6 +3080,7 @@ function renderDialogueStream() {
 
     const card = document.createElement("article");
     card.className = `stream-card-ali liquid-glass${item.kind === "risk" ? " is-risk" : ""}${item.id === freshId ? " is-fresh" : ""}`;
+    card.dataset.liquidGlass = "card";
 
     const head = document.createElement("div");
     head.className = "stream-card-head";
@@ -3146,6 +3162,7 @@ function renderDialogueStream() {
     stream.appendChild(card);
   }
   state.freshStreamId = null;
+  glassCompositor?.forceSync();
 }
 
 async function handleHumanReply(raw) {
@@ -3896,6 +3913,7 @@ window.__secdogieRuntime = {
 
 async function boot() {
   applyTheme(state.theme, false);
+  glassCompositor = initLiquidGlassCompositor();
   registerServiceWorker();
 
   if (window.matchMedia) {
