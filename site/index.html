@@ -426,6 +426,17 @@
               <span class="popover-chevron" aria-hidden="true">›</span>
             </button>
 
+            <button id="btnOpenEdgeAdmin" class="popover-item" type="button" role="menuitem">
+              <span class="popover-item-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M3.6 9h16.8M3.6 15h16.8M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18" />
+                </svg>
+                <span data-i18n="menuEdgeAdmin"></span>
+              </span>
+              <span id="edgeAdminStatusBadge" class="popover-meta-tag"></span>
+            </button>
+
             <div class="popover-sep" role="separator"></div>
 
             <div class="popover-status-foot">
@@ -465,6 +476,9 @@
               <button id="btnOpenPairFromBar" class="glass-action-chip" data-liquid-glass="pill" type="button" data-i18n="btnDidPair"></button>
             </div>
           </div>
+
+          <!-- Dynamic Socratic Arc Endogenous Inquiry Grounding Host (hidden unless epistemic entropy >= 0.75) -->
+          <div id="socraticInquiryHost" class="socratic-inquiry-host hidden" role="region" aria-live="polite"></div>
 
           <div id="dialogueStream" class="proactive-stream"></div>
 
@@ -543,6 +557,42 @@
             <div class="genesis-track" aria-hidden="true">
               <div id="genesisProgressFill" class="genesis-track-fill" style="width: 38%;"></div>
             </div>
+          </div>
+
+          <!-- Multi-Domain Elastic Edge Brain & Consciousness Morph Dashboard (Milestones 101-C / 101-E) -->
+          <div id="edgeFederationPanel" class="edge-fed-card liquid-glass" data-liquid-glass="card">
+            <div class="genesis-card-top">
+              <div>
+                <div class="genesis-title-row">
+                  <span class="pulse-mode-title" data-i18n="edgeFedTitle"></span>
+                  <span id="edgeMorphBadge" class="edge-morph-badge is-active">ACTIVE_BRAIN</span>
+                </div>
+                <div class="pulse-mode-desc" data-i18n="edgeFedSub"></div>
+              </div>
+              <div class="editorial-actions">
+                <button id="btnProbeEdgeFed" class="ink-text-link" type="button" data-i18n="edgeFedProbeBtn"></button>
+                <span class="ink-dot">·</span>
+                <button id="btnOpenEdgeAdminFromPulse" class="ink-text-link" type="button" data-i18n="edgeFedManageBtn"></button>
+              </div>
+            </div>
+            <div class="edge-fed-metrics">
+              <div class="edge-fed-stat">
+                <span class="edge-fed-stat-label" data-i18n="edgeFedLoadLabel"></span>
+                <strong id="edgeLoadVal" class="edge-fed-stat-val">0% / 0%</strong>
+              </div>
+              <div class="edge-fed-stat">
+                <span class="edge-fed-stat-label" data-i18n="edgeFedForksLabel"></span>
+                <strong id="edgeForksVal" class="edge-fed-stat-val">0</strong>
+              </div>
+              <div class="edge-fed-stat">
+                <span class="edge-fed-stat-label" data-i18n="edgeFedEntropyLabel"></span>
+                <strong id="edgeEntropyVal" class="edge-fed-stat-val">—</strong>
+              </div>
+            </div>
+            <div class="genesis-track edge-load-track" aria-hidden="true">
+              <div id="edgeLoadFill" class="genesis-track-fill" style="width: 8%;"></div>
+            </div>
+            <div id="edgePeerList" class="edge-peer-list"></div>
           </div>
 
           <div class="topology-section">
@@ -695,6 +745,34 @@
       <p id="pairModalStatus" class="pair-modal-status hidden" role="status" aria-live="polite"></p>
       <div class="modal-footer">
         <button id="btnClosePairModal" class="modal-skip-btn" type="button" data-i18n="pairCloseBtn"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Private Self-Hosted Edge Brain ADMIN_KEY Unlock & Multi-Domain Federation Modal (101-E) -->
+  <div id="edgeAdminModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="edgeAdminTitle">
+    <div class="modal-sheet liquid-glass liquid-glass-strong" data-liquid-glass="strong">
+      <h2 id="edgeAdminTitle" data-i18n="edgeModalTitle"></h2>
+      <p class="modal-lead" data-i18n="edgeModalLead"></p>
+      <div class="line-field">
+        <label for="edgeAdminKeyInput" data-i18n="edgeKeyLabel"></label>
+        <input id="edgeAdminKeyInput" class="line-input" type="password" autocomplete="off" placeholder="••••••••••••" />
+      </div>
+      <div class="edge-modal-btn-row">
+        <button id="btnUnlockEdgeAdmin" class="modal-save-btn" type="button" data-i18n="edgeUnlockBtn"></button>
+        <button id="btnLogoutEdgeAdmin" class="ink-text-link hidden" type="button" data-i18n="edgeLockBtn"></button>
+      </div>
+      <div class="pair-modal-section">
+        <div class="line-field" style="margin-bottom:10px;">
+          <label for="edgePeerUrlInput" data-i18n="edgePeerLabel"></label>
+          <input id="edgePeerUrlInput" class="line-input" type="url" autocomplete="off" placeholder="https://ai.am000.dpdns.org" />
+        </div>
+        <button id="btnAddEdgePeer" class="ink-text-link" type="button" data-i18n="edgePeerAddBtn"></button>
+        <div id="edgeModalPeerList" class="edge-peer-list"></div>
+      </div>
+      <p id="edgeAdminStatus" class="pair-modal-status hidden" role="status" aria-live="polite"></p>
+      <div class="modal-footer">
+        <button id="btnCloseEdgeAdminModal" class="modal-skip-btn" type="button" data-i18n="pairCloseBtn"></button>
       </div>
     </div>
   </div>

@@ -1,4 +1,5 @@
 worker.js
+edge_brain_do.js
 wrangler.toml
 package.json
 package-lock.json
