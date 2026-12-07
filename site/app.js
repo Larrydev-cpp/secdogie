@@ -2400,10 +2400,9 @@ async function loadLocalApiKeyConfig() {
 }
 
 async function callExternalModelDirect(cfg, userText, recalledHits = []) {
-  const memContext = recalledHits.length
-    ? `\n\nRelevant local 16K VSA memories:\n${recalledHits.map((h, i) => `${i + 1}. (${h.similarity}) ${h.text}`).join("\n")}`
+  const recalledContext = recalledHits.length
+    ? `Local 16K VSA recalled records:\n${recalledHits.map((h, i) => `${i + 1}. (${h.similarity}) ${h.text}`).join("\n")}`
     : "";
-  const sysPrompt = `You are SecDogie, a concise, calm local-first Artificial Life Intelligence.${state.userName ? ` The user's name is ${state.userName}.` : ""}${memContext}`;
   const recent = state.streamItems
     .filter((x) => !x.isBootCard && (x.role === "user" || x.role === "ali") && x.text)
     .slice(-8)
@@ -2412,6 +2411,12 @@ async function callExternalModelDirect(cfg, userText, recalledHits = []) {
 
   if (cfg.provider === "anthropic") {
     const endpoint = `${cfg.baseUrl || "https://api.anthropic.com"}/v1/messages`;
+    const bodyObj = {
+      model: cfg.model || "claude-sonnet-4-20250514",
+      max_tokens: 768,
+      messages: msgs,
+    };
+    if (recalledContext) bodyObj.system = recalledContext;
     const resp = await fetchWithTimeout(
       endpoint,
       {
@@ -2422,12 +2427,7 @@ async function callExternalModelDirect(cfg, userText, recalledHits = []) {
           "anthropic-version": "2023-06-01",
           "anthropic-dangerous-direct-browser-access": "true",
         },
-        body: JSON.stringify({
-          model: cfg.model || "claude-sonnet-4-20250514",
-          max_tokens: 768,
-          system: sysPrompt,
-          messages: msgs,
-        }),
+        body: JSON.stringify(bodyObj),
       },
       25000,
     );
@@ -2441,6 +2441,9 @@ async function callExternalModelDirect(cfg, userText, recalledHits = []) {
   const base =
     cfg.baseUrl || (cfg.provider === "deepseek" ? "https://api.deepseek.com/v1" : "https://api.openai.com/v1");
   const model = cfg.model || (cfg.provider === "deepseek" ? "deepseek-chat" : "gpt-4o-mini");
+  const payloadMsgs = recalledContext
+    ? [{ role: "system", content: recalledContext }, ...msgs]
+    : msgs;
   const resp = await fetchWithTimeout(
     `${base}/chat/completions`,
     {
@@ -2451,7 +2454,7 @@ async function callExternalModelDirect(cfg, userText, recalledHits = []) {
       },
       body: JSON.stringify({
         model,
-        messages: [{ role: "system", content: sysPrompt }, ...msgs],
+        messages: payloadMsgs,
         temperature: 0.6,
       }),
     },
@@ -3342,6 +3345,33 @@ function renderDialogueStream() {
       note.style.marginTop = "6px";
       note.textContent = item.aliasResolved;
       card.appendChild(note);
+    }
+
+    const hasArcTrace = Boolean(item.arcDecision && item.arcDecision.action);
+    if ((item.traces && item.traces.length) || hasArcTrace) {
+      const details = document.createElement("details");
+      details.className = "self-trace-details";
+      const summary = document.createElement("summary");
+      summary.className = "self-trace-summary";
+      const stepCount = (item.traces ? item.traces.length : 0) + (hasArcTrace ? 1 : 0);
+      summary.textContent = `${t("edgeSelfTraceSummary")} (${stepCount})`;
+      details.appendChild(summary);
+      const list = document.createElement("div");
+      list.className = "self-trace-list";
+      if (hasArcTrace) {
+        const arcRow = document.createElement("div");
+        arcRow.className = "self-trace-row";
+        arcRow.textContent = `arc=${item.arcDecision.action} · ${item.arcDecision.rationale_code || ""}`;
+        list.appendChild(arcRow);
+      }
+      for (const tr of item.traces || []) {
+        const row = document.createElement("div");
+        row.className = "self-trace-row";
+        row.textContent = `${tr.title}: ${tr.detail}`;
+        list.appendChild(row);
+      }
+      details.appendChild(list);
+      card.appendChild(details);
     }
 
     const footer = document.createElement("div");
@@ -4611,7 +4641,9 @@ async function boot() {
     demoDock.classList.remove("hidden");
   }
 
+  initEdgeFederationControls();
   applyLocale();
+  renderEdgeFederationPanel();
 
   // Parallel non-blocking production boot: auth providers + existing session + 3-tier runtime probe
   await Promise.all([
@@ -4634,11 +4666,451 @@ async function boot() {
     detectRuntimeMode(),
   ]);
 
+  refreshEdgeAndSelfModel().catch(() => {});
+
   if (params.get("onboard") === "step2") {
     showWorkspace(true);
   } else if (state.authUser || safeGetStorage(STORAGE_ENTERED, "") === "1") {
     showWorkspace(false);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Multi-Domain Elastic Edge Brain, ADMIN_KEY Unlock & Socratic Grounding (101-E)
+// ---------------------------------------------------------------------------
+
+const STORAGE_EDGE_PEERS = "secdogie_edge_peers_v1";
+
+function loadSavedEdgePeers() {
+  try {
+    const parsed = JSON.parse(safeGetStorage(STORAGE_EDGE_PEERS, "[]"));
+    if (Array.isArray(parsed)) {
+      return parsed
+        .map((u) => normalizeEdgeOrigin(u))
+        .filter(Boolean);
+    }
+  } catch {
+    // ignore malformed entry
+  }
+  return [];
+}
+
+function normalizeEdgeOrigin(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  try {
+    const u = new URL(s.includes("://") ? s : `https://${s}`);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return "";
+    return u.origin.replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
+}
+
+const edgeState = {
+  unlocked: false,
+  morphState: "ACTIVE_BRAIN",
+  cpuPct: 0,
+  memPct: 0,
+  activeForks: 0,
+  entropy: null,
+  hlc: 0,
+  peers: loadSavedEdgePeers(),
+  peerHealth: {},
+  pendingInquiry: null,
+  inquiryDismissedDim: "",
+};
+
+function saveEdgePeers() {
+  safeSetStorage(STORAGE_EDGE_PEERS, JSON.stringify(edgeState.peers));
+}
+
+function morphBadgeClass(ms) {
+  const up = String(ms || "ACTIVE_BRAIN").toUpperCase();
+  if (up === "EXTERNAL_SEARCH_INDEX") return "edge-morph-badge is-index";
+  if (up === "SHARDED_HELPER") return "edge-morph-badge is-sharded";
+  if (up === "RECOVERY") return "edge-morph-badge is-recovery";
+  return "edge-morph-badge is-active";
+}
+
+function setEdgeAdminNotice(text, kind = "") {
+  const el = document.getElementById("edgeAdminStatus");
+  if (!el) return;
+  if (!text) {
+    el.textContent = "";
+    el.className = "pair-modal-status hidden";
+    return;
+  }
+  el.textContent = text;
+  el.className = `pair-modal-status${kind === "error" ? " is-error" : kind === "ok" ? " is-ok" : ""}`;
+}
+
+function renderEdgePeerRows(containerId, allowRemove) {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+  box.innerHTML = "";
+  if (!edgeState.peers.length) {
+    const empty = document.createElement("div");
+    empty.className = "paper-row-meta";
+    empty.textContent = t("edgeFedEmptyPeers");
+    box.appendChild(empty);
+    return;
+  }
+  for (const origin of edgeState.peers) {
+    const row = document.createElement("div");
+    row.className = "edge-peer-row";
+    const left = document.createElement("span");
+    left.className = "edge-peer-origin";
+    left.textContent = origin;
+    const right = document.createElement("span");
+    right.className = "edge-peer-meta";
+    const info = edgeState.peerHealth[origin];
+    const badge = document.createElement("span");
+    const ms = info?.morphState || (info?.reachable === false ? "OFFLINE" : "PEER");
+    badge.className = morphBadgeClass(info?.morphState || "ACTIVE_BRAIN");
+    badge.textContent = info?.latencyMs !== undefined ? `${ms} · ${info.latencyMs}ms` : ms;
+    right.appendChild(badge);
+    if (allowRemove) {
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button";
+      rmBtn.className = "ink-text-link";
+      rmBtn.textContent = t("edgePeerRemove");
+      rmBtn.addEventListener("click", () => {
+        edgeState.peers = edgeState.peers.filter((p) => p !== origin);
+        delete edgeState.peerHealth[origin];
+        saveEdgePeers();
+        syncEdgePeersToWorker().catch(() => {});
+        renderEdgeFederationPanel();
+      });
+      right.appendChild(rmBtn);
+    }
+    row.append(left, right);
+    box.appendChild(row);
+  }
+}
+
+function renderEdgeFederationPanel() {
+  const menuBadge = document.getElementById("edgeAdminStatusBadge");
+  if (menuBadge) {
+    menuBadge.textContent = edgeState.unlocked ? t("edgeAdminUnlocked") : t("edgeAdminLocked");
+  }
+  const logoutBtn = document.getElementById("btnLogoutEdgeAdmin");
+  if (logoutBtn) {
+    logoutBtn.classList.toggle("hidden", !edgeState.unlocked);
+  }
+  const morphBadge = document.getElementById("edgeMorphBadge");
+  if (morphBadge) {
+    morphBadge.textContent = String(edgeState.morphState || "ACTIVE_BRAIN").toUpperCase();
+    morphBadge.className = morphBadgeClass(edgeState.morphState);
+  }
+  const loadVal = document.getElementById("edgeLoadVal");
+  if (loadVal) {
+    loadVal.textContent = `${Math.round(edgeState.cpuPct)}% / ${Math.round(edgeState.memPct)}%`;
+  }
+  const loadFill = document.getElementById("edgeLoadFill");
+  if (loadFill) {
+    const pct = Math.max(4, Math.min(100, Math.round(Math.max(edgeState.cpuPct, edgeState.memPct))));
+    loadFill.style.width = `${pct}%`;
+  }
+  const forksVal = document.getElementById("edgeForksVal");
+  if (forksVal) {
+    forksVal.textContent = String(edgeState.activeForks || 0);
+  }
+  const entropyVal = document.getElementById("edgeEntropyVal");
+  if (entropyVal) {
+    entropyVal.textContent =
+      edgeState.entropy === null || edgeState.entropy === undefined
+        ? "—"
+        : Number(edgeState.entropy).toFixed(3);
+  }
+  renderEdgePeerRows("edgePeerList", false);
+  renderEdgePeerRows("edgeModalPeerList", true);
+}
+
+function renderSocraticInquiryCard(intent) {
+  const host = document.getElementById("socraticInquiryHost");
+  if (!host) return;
+  host.innerHTML = "";
+  if (!intent || !intent.dimension || intent.dimension === edgeState.inquiryDismissedDim) {
+    host.classList.add("hidden");
+    return;
+  }
+  const card = document.createElement("div");
+  card.className = "socratic-inquiry-card liquid-glass";
+  card.dataset.liquidGlass = "card";
+
+  const head = document.createElement("div");
+  head.className = "socratic-inquiry-head";
+  const title = document.createElement("span");
+  title.textContent = `${t("edgeInquiryTitle")} · ${intent.dimension}`;
+  const dismissBtn = document.createElement("button");
+  dismissBtn.type = "button";
+  dismissBtn.className = "ink-text-link";
+  dismissBtn.textContent = t("edgeInquiryDismiss");
+  dismissBtn.addEventListener("click", () => {
+    edgeState.inquiryDismissedDim = intent.dimension;
+    edgeState.pendingInquiry = null;
+    renderSocraticInquiryCard(null);
+  });
+  head.append(title, dismissBtn);
+
+  const meta = document.createElement("div");
+  meta.className = "socratic-inquiry-meta";
+  const hVal = Number(intent.entropy ?? intent.epistemic_entropy ?? 0).toFixed(2);
+  const sVal = Number(intent.surprise ?? 0).toFixed(2);
+  const reason = intent.reason_code || intent.rationale_code || "irreducible_epistemic_entropy";
+  meta.textContent = `dim=${intent.dimension} · H=${hVal} · surprise=${sVal} · ${reason}`;
+
+  const form = document.createElement("form");
+  form.className = "socratic-inquiry-form";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "line-input socratic-inquiry-input";
+  input.maxLength = 120;
+  input.autocomplete = "off";
+  input.placeholder = t("edgeInquiryPlaceholder");
+
+  const submitBtn = document.createElement("button");
+  submitBtn.type = "submit";
+  submitBtn.className = "glass-action-chip";
+  submitBtn.textContent = t("edgeInquirySubmit");
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const val = input.value.trim();
+    if (!val) return;
+    submitBtn.disabled = true;
+    const payload = { dimension: intent.dimension, value: val };
+    let grounded = false;
+    try {
+      if (edgeState.unlocked && window.location.protocol !== "file:") {
+        const r = await fetchWithTimeout(
+          "/api/edge/self-model/ground",
+          {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          },
+          4000,
+        );
+        if (r.ok) grounded = true;
+      }
+      if (state.runtimeMode === "LIVE_LOCAL" && !state.demo) {
+        const r = await fetchWithTimeout(
+          `${state.localApiBase}/api/local/self-model/ground`,
+          {
+            method: "POST",
+            mode: "cors",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          },
+          4000,
+        );
+        if (r.ok) grounded = true;
+      }
+    } catch {
+      // keep UI responsive even if peer went offline
+    } finally {
+      submitBtn.disabled = false;
+    }
+    if (grounded) {
+      edgeState.pendingInquiry = null;
+      renderSocraticInquiryCard(null);
+      refreshEdgeAndSelfModel().catch(() => {});
+    }
+  });
+
+  form.append(input, submitBtn);
+  card.append(head, meta, form);
+  host.appendChild(card);
+  host.classList.remove("hidden");
+  glassCompositor?.forceSync();
+}
+
+async function syncEdgePeersToWorker() {
+  if (!edgeState.unlocked || window.location.protocol === "file:") return;
+  await fetchWithTimeout(
+    "/api/edge/federation",
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ peers: edgeState.peers }),
+    },
+    4000,
+  ).catch(() => {});
+}
+
+async function probeEdgePeersHealth() {
+  await Promise.all(
+    edgeState.peers.map(async (origin) => {
+      const t0 = performance.now();
+      try {
+        const r = await fetchWithTimeout(`${origin}/api/health`, { cache: "no-store" }, 2500);
+        const dt = Math.max(1, Math.round(performance.now() - t0));
+        edgeState.peerHealth[origin] = {
+          reachable: r.ok,
+          latencyMs: dt,
+          morphState: r.ok ? "ACTIVE_BRAIN" : "OFFLINE",
+        };
+      } catch {
+        edgeState.peerHealth[origin] = { reachable: false, morphState: "OFFLINE" };
+      }
+    }),
+  );
+  renderEdgeFederationPanel();
+}
+
+async function refreshEdgeAndSelfModel() {
+  // 1. Check local daemon self-model when attached
+  if (state.runtimeMode === "LIVE_LOCAL" && !state.demo) {
+    try {
+      const r = await fetchWithTimeout(
+        `${state.localApiBase}/api/local/self-model`,
+        { method: "GET", mode: "cors", cache: "no-store" },
+        2000,
+      );
+      if (r.ok) {
+        const d = await r.json();
+        if (d?.self_model?.epistemic_entropy !== undefined) {
+          edgeState.entropy = d.self_model.epistemic_entropy;
+        }
+        if (d?.forks?.active_count !== undefined) {
+          edgeState.activeForks = d.forks.active_count;
+        }
+        if (d?.pending_inquiry && !edgeState.pendingInquiry) {
+          edgeState.pendingInquiry = d.pending_inquiry;
+          renderSocraticInquiryCard(d.pending_inquiry);
+        }
+      }
+    } catch {
+      // daemon may be older build without /api/local/self-model
+    }
+  }
+
+  // 2. Check private self-hosted Cloudflare Edge Brain session (HttpOnly cookie)
+  if (window.location.protocol !== "file:") {
+    try {
+      const r = await fetchWithTimeout(
+        "/api/edge/status",
+        { method: "GET", credentials: "include", cache: "no-store" },
+        2500,
+      );
+      if (r.ok && (r.headers.get("Content-Type") || "").includes("json")) {
+        const d = await r.json();
+        edgeState.unlocked = true;
+        edgeState.morphState = d.morph?.state || d.morph_state || "ACTIVE_BRAIN";
+        edgeState.cpuPct = Number(d.morph?.metrics?.cpuPct ?? 0);
+        edgeState.memPct = Number(d.morph?.metrics?.memPct ?? 0);
+        edgeState.activeForks = Number(d.active_forks ?? edgeState.activeForks ?? 0);
+        if (d.epistemic_entropy !== undefined) edgeState.entropy = d.epistemic_entropy;
+        if (d.hlc !== undefined) edgeState.hlc = Number(d.hlc);
+        if (Array.isArray(d.peers) && d.peers.length) {
+          const merged = new Set([...edgeState.peers, ...d.peers.map((p) => normalizeEdgeOrigin(p)).filter(Boolean)]);
+          edgeState.peers = [...merged];
+          saveEdgePeers();
+        }
+        if (d.pending_inquiry) {
+          edgeState.pendingInquiry = d.pending_inquiry;
+          renderSocraticInquiryCard(d.pending_inquiry);
+        }
+      } else if (r.status === 401) {
+        edgeState.unlocked = false;
+      }
+    } catch {
+      // static host without Worker /api/edge/*
+    }
+  }
+  renderEdgeFederationPanel();
+}
+
+function openEdgeAdminModal() {
+  setWorkspaceMenuOpen(false);
+  setEdgeAdminNotice("");
+  const modal = document.getElementById("edgeAdminModal");
+  if (!modal) return;
+  modal.classList.remove("hidden");
+  renderEdgeFederationPanel();
+  glassCompositor?.forceSync();
+  document.getElementById("edgeAdminKeyInput")?.focus();
+}
+
+function closeEdgeAdminModal() {
+  const modal = document.getElementById("edgeAdminModal");
+  if (modal) modal.classList.add("hidden");
+  const keyInput = document.getElementById("edgeAdminKeyInput");
+  if (keyInput) keyInput.value = "";
+}
+
+function initEdgeFederationControls() {
+  document.getElementById("btnOpenEdgeAdmin")?.addEventListener("click", openEdgeAdminModal);
+  document.getElementById("btnOpenEdgeAdminFromPulse")?.addEventListener("click", openEdgeAdminModal);
+  document.getElementById("btnCloseEdgeAdminModal")?.addEventListener("click", closeEdgeAdminModal);
+  document.getElementById("edgeAdminModal")?.addEventListener("click", (ev) => {
+    if (ev.target && ev.target.id === "edgeAdminModal") closeEdgeAdminModal();
+  });
+
+  document.getElementById("btnProbeEdgeFed")?.addEventListener("click", async () => {
+    await refreshEdgeAndSelfModel();
+    await probeEdgePeersHealth();
+  });
+
+  document.getElementById("btnUnlockEdgeAdmin")?.addEventListener("click", async () => {
+    const keyInput = document.getElementById("edgeAdminKeyInput");
+    const adminKey = String(keyInput?.value || "").trim();
+    if (!adminKey) {
+      setEdgeAdminNotice("ADMIN_KEY required", "error");
+      return;
+    }
+    try {
+      const resp = await fetchWithTimeout(
+        "/api/edge/auth",
+        {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ admin_key: adminKey }),
+        },
+        4000,
+      );
+      if (keyInput) keyInput.value = "";
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        setEdgeAdminNotice(`${resp.status}: ${err.error || "auth_failed"}`, "error");
+        return;
+      }
+      edgeState.unlocked = true;
+      setEdgeAdminNotice(t("edgeAdminUnlocked"), "ok");
+      await syncEdgePeersToWorker();
+      await refreshEdgeAndSelfModel();
+    } catch (e) {
+      setEdgeAdminNotice(String(e?.message || "network_error"), "error");
+    }
+  });
+
+  document.getElementById("btnLogoutEdgeAdmin")?.addEventListener("click", async () => {
+    await fetchWithTimeout("/api/edge/logout", { method: "POST", credentials: "include" }, 3000).catch(() => {});
+    edgeState.unlocked = false;
+    setEdgeAdminNotice(t("edgeAdminLocked"));
+    renderEdgeFederationPanel();
+  });
+
+  document.getElementById("btnAddEdgePeer")?.addEventListener("click", async () => {
+    const inp = document.getElementById("edgePeerUrlInput");
+    const norm = normalizeEdgeOrigin(inp?.value || "");
+    if (!norm) {
+      setEdgeAdminNotice("Invalid HTTPS origin", "error");
+      return;
+    }
+    if (!edgeState.peers.includes(norm)) {
+      edgeState.peers.push(norm);
+      saveEdgePeers();
+    }
+    if (inp) inp.value = "";
+    await syncEdgePeersToWorker();
+    await probeEdgePeersHealth();
+  });
 }
 
 boot();
