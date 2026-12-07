@@ -55,247 +55,323 @@ uniform vec4 uTexReady;      // (caveLight, frameLight, caveDark, frameDark)
 uniform vec4 uTexAspects;    // (caveLight, frameLight, caveDark, frameDark)
 uniform vec2 uResolution;    // CSS viewport (w, h)
 uniform float uTime;
-uniform float uTheme;        // 0.0 = sunlit light reef, 1.0 = abyssal dark reef
+uniform float uTheme;        // 0.0 = sunlit crystal ocean, 1.0 = deep abyssal dark (default)
 uniform float uScrollY;      // normalized subtle scroll offset
+uniform float uVortexSpeed;  // live angular speed multiplier (sleep ~0.18, dmn ~0.34, task ~1.35)
+uniform float uVortexEnergy; // 0.0 calm -> 1.0 active reasoning / intake burst
+uniform float uCoreContract; // 0.0 open eye -> 1.0 luminous contracted reasoning core
+uniform float uActiveNodes;  // count of live connected nodes & ACTIVE_BRAIN Workers
+uniform float uIndexNodes;   // count of EXTERNAL_SEARCH_INDEX morphed Workers (outer ring)
+
+const float TAU = 6.28318530718;
 
 vec3 adjustSat(vec3 c, float sat) {
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   return mix(vec3(luma), c, sat);
 }
 
-// Aspect-preserving cover UV with gentle portrait adaptation so branching
-// corals frame narrow mobile screens naturally instead of cropping completely.
-vec2 reefCoverUv(vec2 uv, float viewAspect, float texAspect, float zoom, vec2 drift, float portraitSoft) {
-  float effAspect = mix(viewAspect, max(viewAspect, texAspect * 0.62), portraitSoft);
+mat2 rot2(float a) {
+  float s = sin(a);
+  float c = cos(a);
+  return mat2(c, -s, s, c);
+}
+
+vec2 reefCoverUv(vec2 uv, float viewAspect, float texAspect, float zoom, vec2 drift) {
   vec2 centered = uv - 0.5;
-  if (effAspect > texAspect) {
-    centered.y *= texAspect / effAspect;
+  if (viewAspect > texAspect) {
+    centered.y *= texAspect / viewAspect;
   } else {
-    centered.x *= effAspect / texAspect;
+    centered.x *= viewAspect / texAspect;
   }
   centered /= zoom;
   centered += drift;
-  return centered + 0.5;
+  return clamp(centered + 0.5, vec2(0.002), vec2(0.998));
 }
 
-// Smooth bilinear sample from premultiplied RGBA texture with safe edge fade
-vec4 sampleLayerPremul(sampler2D tex, vec2 uv) {
-  vec2 inside = step(vec2(0.0), uv) * step(uv, vec2(1.0));
-  float mask = inside.x * inside.y;
-  vec2 clamped = clamp(uv, vec2(0.001), vec2(0.999));
-  return texture(tex, clamped) * mask;
+// Smooth value noise for organic silk-like cobalt fluid folds (zero harsh pixel noise)
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
 }
 
-vec3 overGraded(vec3 base, vec4 premul, float opacity, float sat, float bright) {
-  float a = clamp(premul.a * opacity, 0.0, 1.0);
-  if (a < 0.001) return base;
-  vec3 straight = premul.rgb / max(premul.a, 0.004);
-  straight = clamp(adjustSat(straight, sat) * bright, 0.0, 1.0);
-  return mix(base, straight, a);
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i + vec2(0.0, 0.0)), hash21(i + vec2(1.0, 0.0)), u.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
 }
 
-// Lightweight dual-octave aquatic caustic ridge interference
-float causticField(vec2 p, float t) {
-  vec2 p1 = p * 3.1 + vec2(t * 0.14, -t * 0.09);
-  vec2 p2 = vec2(p.x * 2.4 - p.y * 2.1, p.x * 1.9 + p.y * 2.6) + vec2(-t * 0.11, t * 0.13);
-  float w1 = sin(p1.x + sin(p1.y * 1.3 + t * 0.28) * 1.15);
-  float w2 = cos(p1.y * 1.15 - cos(p1.x * 0.95 - t * 0.22) * 1.05);
-  float w3 = sin(p2.x * 1.2 + cos(p2.y * 1.1 + t * 0.24) * 1.2);
-  float w4 = cos(p2.y * 1.35 + sin(p2.x * 1.05 - t * 0.19) * 1.1);
-  float ridgeA = 1.0 - abs(w1 + w2) * 0.5;
-  float ridgeB = 1.0 - abs(w3 + w4) * 0.5;
-  float c = pow(clamp(ridgeA, 0.0, 1.0), 3.4) * 0.62 + pow(clamp(ridgeB, 0.0, 1.0), 3.8) * 0.52;
-  return clamp(c, 0.0, 1.35);
+float fbmFluid(vec2 p) {
+  float acc = 0.0;
+  float amp = 0.56;
+  mat2 m = mat2(0.80, -0.60, 0.60, 0.80);
+  for (int i = 0; i < 3; i++) {
+    acc += amp * vnoise(p);
+    p = m * p * 1.72 + vec2(1.7, 3.1);
+    amp *= 0.48;
+  }
+  return acc;
 }
 
-// Crisp-edged soft bokeh circle in aspect-corrected space
-float bokehOrb(vec2 aspectUv, vec2 center, float radius, float softness) {
-  float d = length(aspectUv - center);
-  float core = 1.0 - smoothstep(radius * (1.0 - softness), radius, d);
-  float rim = smoothstep(radius * 0.45, radius * 0.88, d) * core;
-  return core * 0.72 + rim * 0.45;
+// Smooth circular pinpoint micro-plankton starfield (zero square grid artifacts!)
+float pinpointStars(vec2 uv, float viewAspect, float t) {
+  vec2 grid = vec2(38.0 * max(viewAspect, 0.65), 38.0);
+  vec2 gv = uv * grid;
+  vec2 id = floor(gv);
+  vec2 f = fract(gv) - 0.5;
+  float rnd = hash21(id);
+  if (rnd < 0.968) return 0.0;
+  vec2 jitter = (vec2(hash21(id + 11.3), hash21(id + 27.9)) - 0.5) * 0.56;
+  float d2 = dot(f - jitter, f - jitter);
+  float twinkle = 0.55 + 0.45 * sin(t * (1.1 + rnd * 2.2) + rnd * 43.0);
+  return exp(-d2 * 140.0) * twinkle;
 }
 
-vec3 renderLightReef(vec2 uv, vec2 aspectUv, float viewAspect, float t, float scrollOff) {
-  // 1. Vibrant sunlit shallow-sea aquamarine-turquoise lagoon aperture (rich contrast for crisp light-mode refraction)
-  vec2 sunCenter = vec2(0.50 + sin(t * 0.09) * 0.025, 0.72 - scrollOff * 0.08);
-  float sunDist = length((uv - sunCenter) * vec2(1.06, 0.90));
-  vec3 zenith = vec3(0.58, 0.89, 0.88);
-  vec3 aquaMid = vec3(0.28, 0.71, 0.77);
-  vec3 aquaDeep = vec3(0.13, 0.48, 0.58);
-  vec3 col = mix(zenith, aquaMid, smoothstep(0.0, 0.48, sunDist));
-  col = mix(col, aquaDeep, smoothstep(0.38, 1.02, sunDist));
+// Evaluate silky domain-warped logarithmic fluid vortex field (zero harsh kinks)
+vec4 sampleVortexField(vec2 p, float phase, float energy, float contract) {
+  float r = length(p);
+  float rSafe = max(r, 0.0025);
+  float eyeScale = mix(1.0, 0.70, clamp(contract, 0.0, 1.0));
+  float rs = rSafe / eyeScale;
 
-  // Warm shallow coral & golden sand bounce glows inside open water
-  float warmL = exp(-dot(uv - vec2(0.18, 0.24), uv - vec2(0.18, 0.24)) * 4.5);
-  float warmR = exp(-dot(uv - vec2(0.84, 0.74), uv - vec2(0.84, 0.74)) * 4.2);
-  float warmMid = exp(-dot(uv - vec2(0.36, 0.56), uv - vec2(0.36, 0.56)) * 6.5);
-  col = mix(col, vec3(0.92, 0.54, 0.43), warmL * 0.28);
-  col = mix(col, vec3(0.96, 0.68, 0.48), warmR * 0.24);
-  col += vec3(0.14, 0.22, 0.18) * warmMid * 0.28;
+  // Silky differential logarithmic swirl — tightens organically when reasoning
+  float twist = (2.35 + 0.85 * energy) * log(rs + 0.22) - phase * (0.48 + 0.28 * energy);
+  vec2 q = rot2(twist) * p;
 
-  // Sculpted caustic interference filaments & deeper turquoise wave troughs across the open lagoon
-  float caustBack = causticField(aspectUv * 1.25 + vec2(0.0, scrollOff * 0.55), t);
-  float caustSub = causticField(aspectUv * 2.15 + vec2(1.9, -scrollOff * 0.35), t * 0.82 + 2.3);
-  float waveTrough = sin(aspectUv.x * 6.8 - aspectUv.y * 3.4 + t * 0.22) * cos(aspectUv.y * 5.2 + aspectUv.x * 2.4 - t * 0.16);
-  col = mix(col, vec3(0.08, 0.38, 0.49), max(waveTrough, 0.0) * 0.28);
-  col = mix(col, vec3(0.96, 0.995, 0.94), clamp(caustBack * 0.42 + caustSub * 0.18, 0.0, 0.56) * smoothstep(0.98, 0.06, sunDist));
+  // Low-frequency smooth fluid drape warp (sculpted liquid-silk folds like cobalt Pro glass ref)
+  vec2 warpA = vec2(
+    fbmFluid(q * 1.18 + vec2(phase * 0.09, -phase * 0.07)),
+    fbmFluid(q * 1.18 + vec2(-phase * 0.08 + 4.3, phase * 0.09 + 1.9))
+  ) - 0.5;
+  vec2 q2 = q + warpA * (0.28 + 0.10 * energy);
 
-  // 2. Limestone Reef Cavern Aperture (portal-cave-light.webp)
-  float portraitFactor = clamp((1.0 - viewAspect) * 1.25, 0.0, 1.0);
-  vec2 caveDrift = vec2(sin(t * 0.075) * 0.014, cos(t * 0.062) * 0.011 + scrollOff * 0.032);
-  if (uTexReady.x > 0.5) {
-    vec2 caveUv = reefCoverUv(uv, viewAspect, uTexAspects.x, 1.05 + sin(t * 0.05) * 0.015, caveDrift, portraitFactor * 0.18);
-    vec4 caveTex = sampleLayerPremul(uCaveLight, caveUv);
-    col = overGraded(col, caveTex, 0.92, 1.30, 0.93);
+  float theta = atan(q2.y, q2.x);
+  float logR = log(max(length(q2), 0.006) + 0.16);
+
+  // Broad sculptural 2-arm + 3-arm dark-cobalt liquid billows (smooth high contrast)
+  float armMajor = sin(theta * 2.0 - logR * 3.10 - phase * 0.28 + warpA.x * 1.35);
+  float armMinor = sin(theta * 3.0 - logR * 4.40 + phase * 0.18 - warpA.y * 1.15);
+  float billow = smoothstep(-0.18, 0.86, armMajor * 0.70 + armMinor * 0.30);
+
+  // Smooth luminous hydrodynamic ridge crests wrapping right behind monolith & bottom pill bevels
+  float sA = sin(theta * 2.0 - logR * 3.35 - phase * 0.26 + warpA.x * 1.25);
+  float sB = sin(theta * 3.0 - logR * 4.80 + phase * 0.16 + warpA.y * 1.05);
+  float ridgeA = pow(clamp(1.0 - abs(sA), 0.0, 1.0), 3.6);
+  float ridgeB = pow(clamp(1.0 - abs(sB), 0.0, 1.0), 5.2);
+
+  // Co-flowing restrained coral bioluminescent silk hairline (zero jagged zig-zags!)
+  float cPhase = sin(theta * 2.0 - logR * 2.75 - phase * 0.22 + 1.48 + warpA.x * 0.90);
+  float coralFilament = pow(clamp(1.0 - abs(cPhase), 0.0, 1.0), 10.5)
+    * smoothstep(0.14, 0.34, rs)
+    * smoothstep(1.02, 0.36, rs);
+
+  // Keep deep center eye serene & dark so foreground Pro glass typography reads effortlessly
+  float env = smoothstep(0.08, 0.29, rs) * (1.0 - smoothstep(0.46, 1.46, r));
+  float ridgeMask = smoothstep(0.11, 0.28, rs) * (1.0 - smoothstep(0.58, 1.52, r));
+
+  // Broad sculpted cobalt silk drape framing left/right of the focal monolith & behind bottom pill
+  float silk = 0.5 + 0.5 * sin((p.x * 2.55 - p.y * 1.45) + warpA.x * 2.0 - phase * 0.14);
+  silk = pow(smoothstep(0.36, 0.96, silk), 1.9) * smoothstep(0.10, 0.30, r) * (1.0 - smoothstep(0.35, 1.25, r));
+
+  return vec4(
+    clamp(billow * env + silk * 0.42, 0.0, 1.25),
+    clamp((ridgeA * 0.68 + ridgeB * 0.44) * ridgeMask, 0.0, 1.20),
+    clamp(coralFilament, 0.0, 1.0),
+    rs
+  );
+}
+
+// Orbiting luminous comet filaments representing live nodes & federated Workers (restrained nocturnal sheen)
+vec3 renderOrbitFilaments(vec2 p, float phase, float activeCount, float indexCount, float energy, float isDark) {
+  float r = length(p);
+  float ang = atan(p.y, p.x);
+  vec3 outGlow = vec3(0.0);
+
+  // Inner ring: live connected nodes & ACTIVE_BRAIN Workers (up to 6 whisper-quiet arcs)
+  int nActive = int(clamp(floor(activeCount + 0.5), 1.0, 6.0));
+  float innerR = mix(0.34, 0.27, clamp(energy, 0.0, 1.0));
+  for (int i = 0; i < 6; i++) {
+    if (i >= nActive) break;
+    float fi = float(i);
+    float ringOff = innerR + 0.034 * sin(fi * 2.1 + phase * 0.28);
+    float speed = (0.26 + 0.045 * fi) * (1.0 + 0.45 * energy);
+    float targetAng = mod(phase * speed + fi * (TAU / float(nActive)), TAU) - 3.14159265;
+    float da = mod(ang - targetAng + 3.14159265, TAU) - 3.14159265;
+    float wake = smoothstep(-0.68, 0.0, da) * step(da, 0.025);
+    float radialHair = exp(-pow((r - ringOff) / 0.0038, 2.0));
+    vec2 headPos = vec2(cos(targetAng), sin(targetAng)) * ringOff;
+    float head = exp(-dot(p - headPos, p - headPos) * 5800.0);
+    vec3 nodeCol = mix(
+      vec3(0.56, 0.71, 0.87),  // moonlit slate-silver
+      vec3(0.86, 0.46, 0.40),  // muted deep-sea coral accent
+      mod(fi, 3.0) == 0.0 ? 0.55 : 0.08
+    );
+    float inten = mix(0.18, 0.21, isDark) * (0.68 + 0.44 * energy);
+    outGlow += nodeCol * (radialHair * pow(wake, 2.4) * inten + head * (inten * 1.45));
   }
 
-  // 3. Macro Branching Coral Reef Frame (portal-frame-light.webp)
-  vec2 coralDrift = vec2(-sin(t * 0.088 + 0.7) * 0.016, -cos(t * 0.071 + 0.4) * 0.012 + scrollOff * 0.062);
-  if (uTexReady.y > 0.5) {
-    float frameZoom = mix(1.03, 0.96, portraitFactor) + cos(t * 0.055) * 0.014;
-    vec2 frameUv = reefCoverUv(uv, viewAspect, uTexAspects.y, frameZoom, coralDrift, portraitFactor * 0.28);
-    vec4 frameTex = sampleLayerPremul(uFrameLight, frameUv);
-    col = overGraded(col, frameTex, 0.90, 1.34, 0.95);
-
-    // On narrow mobile screens, let upper-left & lower-right coral fronds frame margins softly
-    if (portraitFactor > 0.15) {
-      vec2 sideUvL = reefCoverUv(uv + vec2(0.18, -0.02), viewAspect, uTexAspects.y, 1.08, coralDrift * 1.15, 0.0);
-      vec2 sideUvR = reefCoverUv(uv - vec2(0.18, 0.04), viewAspect, uTexAspects.y, 1.08, -coralDrift * 0.9, 0.0);
-      float edgeL = smoothstep(0.46, 0.02, uv.x);
-      float edgeR = smoothstep(0.54, 0.98, uv.x);
-      col = overGraded(col, sampleLayerPremul(uFrameLight, sideUvL), 0.58 * portraitFactor * edgeL, 1.32, 0.94);
-      col = overGraded(col, sampleLayerPremul(uFrameLight, sideUvR), 0.58 * portraitFactor * edgeR, 1.32, 0.94);
+  // Outer ring: EXTERNAL_SEARCH_INDEX morphed Workers (whisper hairline orbital track)
+  int nIdx = int(clamp(floor(indexCount + 0.5), 0.0, 6.0));
+  if (nIdx > 0) {
+    float outerR = 0.56;
+    float track = exp(-pow((r - outerR) / 0.0016, 2.0)) * mix(0.04, 0.055, isDark);
+    outGlow += vec3(0.50, 0.65, 0.82) * track;
+    for (int j = 0; j < 6; j++) {
+      if (j >= nIdx) break;
+      float fj = float(j);
+      float targetAng = mod(-phase * 0.16 + fj * (TAU / float(nIdx)) + 0.9, TAU) - 3.14159265;
+      float da = mod(targetAng - ang + 3.14159265, TAU) - 3.14159265;
+      float wake = smoothstep(-0.48, 0.0, da) * step(da, 0.022);
+      float radialHair = exp(-pow((r - outerR) / 0.0032, 2.0));
+      vec2 headPos = vec2(cos(targetAng), sin(targetAng)) * outerR;
+      float head = exp(-dot(p - headPos, p - headPos) * 6600.0);
+      outGlow += vec3(0.68, 0.80, 0.93) * (radialHair * pow(wake, 2.5) * 0.18 + head * 0.30);
     }
   }
 
-  // 4. Diagonal Volumetric Tyndall Sunbeams (soft roll-off so highlights never clip flat white)
-  float beamCoord = uv.x * 1.12 + (1.0 - uv.y) * 0.48;
-  float beamFade = smoothstep(0.02, 0.88, uv.y) * 0.86 + 0.14;
-  float b1 = exp(-pow((beamCoord - (0.30 + sin(t * 0.11) * 0.025)) * 7.6, 2.0));
-  float b2 = exp(-pow((beamCoord - (0.58 + cos(t * 0.09) * 0.030)) * 6.2, 2.0));
-  float b3 = exp(-pow((beamCoord - (0.86 + sin(t * 0.13 + 1.4) * 0.024)) * 8.0, 2.0));
-  float b4 = exp(-pow((beamCoord - (1.12 + cos(t * 0.08 + 2.1) * 0.020)) * 8.6, 2.0));
-  float beams = (b1 * 0.24 + b2 * 0.30 + b3 * 0.22 + b4 * 0.15) * beamFade;
-  col = mix(col, vec3(1.0, 0.985, 0.91), clamp(beams, 0.0, 0.34));
+  return outGlow;
+}
 
-  // Crisp shimmering foreground aquatic caustic filaments across sunlit water (vivid Snell refraction cues)
-  float caustFore = causticField(aspectUv * 1.95 + vec2(1.4, scrollOff * 0.9), t * 1.15);
-  float caustFine = causticField(aspectUv * 3.15 + vec2(-0.8, scrollOff * 1.15), t * 0.88 + 1.7);
-  col = mix(col, vec3(0.06, 0.34, 0.45), clamp((1.0 - caustFore) * 0.065 * smoothstep(0.95, 0.08, sunDist), 0.0, 0.09));
-  col = mix(col, vec3(0.985, 1.0, 0.95), clamp((caustFore * 0.26 + caustFine * 0.14) * (0.42 + 0.58 * uv.y), 0.0, 0.36));
+vec3 renderDarkVortex(vec2 uv, float viewAspect, float t, float scrollOff) {
+  // Nocturnal Nordic midnight-slate ocean palette (#040811 -> #162b4b) — calm, moody, never glaring
+  vec2 center = vec2(0.50, 0.49 - scrollOff * 0.04);
+  vec2 p = (uv - center) * vec2(max(viewAspect, 0.56), 1.0);
+  p *= mix(1.12, 0.88, clamp((viewAspect - 0.6) / 1.2, 0.0, 1.0));
 
-  // Delicate sunlit floating pearls & soft warm-coral bokeh orbs for glistening edge lensing
-  float spanX = max(viewAspect, 0.52);
-  float orbs = 0.0;
-  orbs += bokehOrb(aspectUv, vec2(0.18 * spanX, fract(0.24 + t * 0.008 + scrollOff * 0.12)), 0.026, 0.50) * 0.30;
-  orbs += bokehOrb(aspectUv, vec2(0.79 * spanX, fract(0.68 + t * 0.006 + scrollOff * 0.09)), 0.034, 0.54) * 0.26;
-  orbs += bokehOrb(aspectUv, vec2(0.46 * spanX, fract(0.82 + t * 0.009 + scrollOff * 0.15)), 0.020, 0.44) * 0.30;
-  orbs += bokehOrb(aspectUv, vec2(0.64 * spanX, fract(0.42 + t * 0.007 + scrollOff * 0.11)), 0.028, 0.50) * 0.28;
-  orbs += bokehOrb(aspectUv, vec2(0.29 * spanX, fract(0.58 + t * 0.010 + scrollOff * 0.13)), 0.019, 0.44) * 0.30;
-  orbs += bokehOrb(aspectUv, vec2(0.86 * spanX, fract(0.28 + t * 0.008 + scrollOff * 0.10)), 0.022, 0.48) * 0.28;
-  col = mix(col, vec3(1.0, 0.99, 0.94), clamp(orbs, 0.0, 0.42));
+  float r = length(p);
+  vec3 obsidianSea = vec3(0.014, 0.026, 0.052);   // #04070d deep night ocean bottom
+  vec3 midnightZen = vec3(0.036, 0.072, 0.142);   // #091224 upper starry sky zenith
+  vec3 slateHorizon = vec3(0.088, 0.162, 0.285);  // #162949 muted midnight-slate horizon
+  vec3 basaltDark = vec3(0.032, 0.044, 0.068);    // #080b11 cool charcoal trough for crisp glass contrast
 
-  float coralBokeh = bokehOrb(aspectUv, vec2(0.24 * spanX, fract(0.48 + t * 0.006)), 0.032, 0.55) * 0.22
-                   + bokehOrb(aspectUv, vec2(0.74 * spanX, fract(0.56 + t * 0.005)), 0.036, 0.56) * 0.20;
-  col = mix(col, vec3(0.95, 0.56, 0.46), clamp(coralBokeh, 0.0, 0.30));
+  // Soft vertical atmospheric sky-to-ocean wash (grounds floating silver-rimmed liquid glass)
+  float horizonBand = exp(-pow((uv.y - 0.62) / 0.28, 2.0));
+  vec3 col = mix(obsidianSea, midnightZen, smoothstep(0.08, 0.94, uv.y));
+  col = mix(col, slateHorizon, horizonBand * 0.68);
+
+  // Subtle whisper of original Abyssal Reef silhouette at very low opacity for organic texture depth
+  vec2 drift = vec2(sin(t * 0.035) * 0.009, cos(t * 0.030) * 0.007);
+  if (uTexReady.z > 0.5) {
+    vec4 cave = texture(uCaveDark, reefCoverUv(uv, viewAspect, uTexAspects.z, 1.08, drift));
+    col = mix(col, adjustSat(cave.rgb, 0.32) * 0.14, cave.a * 0.09);
+  }
+  if (uTexReady.w > 0.5) {
+    vec4 frame = texture(uFrameDark, reefCoverUv(uv, viewAspect, uTexAspects.w, 1.06, -drift));
+    col = mix(col, adjustSat(frame.rgb, 0.28) * 0.12, frame.a * 0.08);
+  }
+
+  float phase = t * max(uVortexSpeed, 0.10);
+  vec4 vf = sampleVortexField(p, phase, uVortexEnergy, uCoreContract);
+  float billow = vf.x;
+  float ridge = vf.y;
+  float coralFil = vf.z;
+  float rs = vf.w;
+
+  // Desaturated nocturnal slate-blue & moonlit mist vortex folds (zero harsh neon cobalt/cyan)
+  vec3 deepSlate = vec3(0.055, 0.105, 0.192);     // #0e1b31 quiet deep current
+  vec3 mutedSteel = vec3(0.135, 0.228, 0.365);    // #223a5d soft dusk wave crest
+  vec3 moonMist = vec3(0.460, 0.585, 0.725);      // #7595b9 subtle moonlit sea-foam ridge
+  vec3 emberCoral = vec3(0.840, 0.435, 0.375);    // #d66f60 restrained coral hairline whisper
+
+  // Carve quiet basalt shadow troughs between liquid arms so refraction bends clear dark/light tones
+  col = mix(col, basaltDark, smoothstep(0.05, 0.52, 1.0 - billow) * smoothstep(0.95, 0.18, r) * 0.42);
+  col = mix(col, deepSlate, smoothstep(0.12, 0.72, billow) * 0.72);
+  col = mix(col, mutedSteel, smoothstep(0.44, 1.08, billow) * (0.44 + 0.14 * uVortexEnergy));
+
+  // Low-key moonlit hydrodynamic ridge caustics (~60% dimmer, velvety fluid refraction under glass bevels)
+  col += mix(mutedSteel, moonMist, 0.48) * ridge * (0.14 + 0.11 * uVortexEnergy);
+
+  // Subtle broad slate-blue currents framing left/right edges so curved bevel lenses stay alive
+  float waveL = exp(-pow((p.x + 0.30 + sin(phase * 0.16 + p.y * 1.9) * 0.07) / 0.16, 2.0)) * smoothstep(0.74, 0.06, abs(p.y));
+  float waveR = exp(-pow((p.x - 0.31 + cos(phase * 0.14 - p.y * 1.8) * 0.07) / 0.17, 2.0)) * smoothstep(0.74, 0.06, abs(p.y + 0.05));
+  col += vec3(0.145, 0.240, 0.380) * (waveL * 0.20 + waveR * 0.16);
+
+  // Delicate sea-foam horizontal shimmer along lower ocean fold (nods to dark moonlit tide)
+  float foamBand = exp(-pow((uv.y - 0.29 + sin(uv.x * 5.2 + phase * 0.22) * 0.018) / 0.035, 2.0));
+  if (foamBand > 0.015) {
+    float foamTex = smoothstep(0.56, 0.88, fbmFluid(vec2(uv.x * 7.5 - phase * 0.08, uv.y * 14.0)));
+    col += vec3(0.48, 0.60, 0.74) * foamBand * foamTex * 0.14 * smoothstep(0.06, 0.42, abs(uv.x - 0.48));
+  }
+
+  // Whisper-quiet restrained bioluminescent coral silk thread (never loud)
+  col += emberCoral * coralFil * (0.10 + 0.10 * uVortexEnergy);
+
+  // Calm deep obsidian vortex eye ringed by a barely-there moonlit horizon halo
+  float eyeRadius = mix(0.195, 0.112, clamp(uCoreContract, 0.0, 1.0));
+  float eyeRing = exp(-pow((r - eyeRadius) / mix(0.036, 0.022, uCoreContract), 2.0));
+  float innerVoid = 1.0 - smoothstep(eyeRadius * 0.18, eyeRadius * 1.02, r);
+  col = mix(col, obsidianSea * 0.88, innerVoid * (0.86 - 0.18 * uVortexEnergy));
+  vec3 ringCol = mix(moonMist, emberCoral, 0.20 + 0.10 * sin(phase * 0.32 + atan(p.y, p.x)));
+  col += ringCol * eyeRing * (0.075 + 0.13 * uVortexEnergy);
+  // Subtle breathing pinch strictly during active dialogue intake / reasoning
+  col += mix(vec3(0.54, 0.68, 0.84), emberCoral, 0.22) * exp(-rs * rs * 52.0) * (0.015 + 0.13 * uVortexEnergy);
+
+  // Orbiting live nodes (inner ring) + EXTERNAL_SEARCH_INDEX morphed Workers (outer ring)
+  col += renderOrbitFilaments(p, phase, uActiveNodes, uIndexNodes, uVortexEnergy, 1.0);
+
+  // Subtle pinpoint nocturnal sky star dust biased gently toward upper twilight sky
+  float stars = pinpointStars(uv, viewAspect, t) * smoothstep(0.24, 0.88, uv.y) * smoothstep(0.16, 0.55, r);
+  col += vec3(0.76, 0.84, 0.94) * stars * 0.28;
+
+  // Soft deep obsidian vignette around viewport edges
+  float vig = smoothstep(1.26, 0.38, length((uv - 0.5) * vec2(1.16, 1.04)));
+  col = mix(obsidianSea, col, 0.46 + 0.54 * vig);
 
   return clamp(col, 0.0, 1.0);
 }
 
-vec3 renderDarkReef(vec2 uv, vec2 aspectUv, float viewAspect, float t, float scrollOff) {
-  // 1. Deep Abyssal Pelagic Aperture Gradient
-  vec2 glowCenter = vec2(0.50 + sin(t * 0.08) * 0.022, 0.66 - scrollOff * 0.07);
-  float glowDist = length((uv - glowCenter) * vec2(1.05, 0.92));
-  vec3 pelagicCore = vec3(0.11, 0.42, 0.50);
-  vec3 pelagicMid = vec3(0.035, 0.15, 0.22);
-  vec3 abyssEdge = vec3(0.012, 0.045, 0.082);
-  vec3 col = mix(pelagicCore, pelagicMid, smoothstep(0.0, 0.48, glowDist));
-  col = mix(col, abyssEdge, smoothstep(0.40, 1.02, glowDist));
+vec3 renderLightVortex(vec2 uv, float viewAspect, float t, float scrollOff) {
+  // Optional secondary Sunlit Crystal Ocean theme (rich turquoise-cyan fluid + warm coral hairline)
+  vec2 center = vec2(0.50, 0.50 - scrollOff * 0.04);
+  vec2 p = (uv - center) * vec2(max(viewAspect, 0.56), 1.0);
+  p *= mix(1.10, 0.86, clamp((viewAspect - 0.6) / 1.2, 0.0, 1.0));
 
-  // Luminous bioluminescent pelagic caustic ribbons inside open aperture
-  float caustA = causticField(aspectUv * 1.25 + vec2(0.0, scrollOff * 0.6), t * 0.95);
-  float caustB = causticField(aspectUv * 2.05 + vec2(2.7, -scrollOff * 0.4), t * 0.72 + 4.1);
-  float apertureMask = smoothstep(0.88, 0.04, glowDist);
-  col += vec3(0.24, 0.84, 0.92) * caustA * 0.34 * (0.28 + 0.72 * apertureMask);
-  col += vec3(0.42, 0.94, 0.96) * caustB * 0.18 * (0.20 + 0.80 * apertureMask);
+  float r = length(p);
+  vec3 shallowLight = vec3(0.84, 0.95, 0.97);
+  vec3 crystalMid = vec3(0.24, 0.68, 0.80);
+  vec3 crystalDeep = vec3(0.08, 0.36, 0.52);
+  vec3 col = mix(shallowLight, crystalMid, smoothstep(0.08, 0.56, r));
+  col = mix(col, crystalDeep, smoothstep(0.46, 1.08, r));
 
-  // Subtle descending pelagic skylight shafts
-  float rayCoord = uv.x * 1.06 + (1.0 - uv.y) * 0.42;
-  float r1 = exp(-pow((rayCoord - (0.44 + sin(t * 0.09) * 0.03)) * 6.4, 2.0));
-  float r2 = exp(-pow((rayCoord - (0.72 + cos(t * 0.07) * 0.028)) * 5.6, 2.0));
-  col += vec3(0.18, 0.68, 0.78) * (r1 * 0.18 + r2 * 0.22) * smoothstep(0.05, 0.92, uv.y);
-
-  // 2. Abyssal Limestone Cave Aperture (portal-cave-dark.webp)
-  float portraitFactor = clamp((1.0 - viewAspect) * 1.25, 0.0, 1.0);
-  vec2 caveDrift = vec2(sin(t * 0.072) * 0.014, cos(t * 0.060) * 0.011 + scrollOff * 0.032);
-  if (uTexReady.z > 0.5) {
-    vec2 caveUv = reefCoverUv(uv, viewAspect, uTexAspects.z, 1.05 + sin(t * 0.048) * 0.015, caveDrift, portraitFactor * 0.18);
-    vec4 caveTex = sampleLayerPremul(uCaveDark, caveUv);
-    col = overGraded(col, caveTex, 0.95, 1.32, 1.08);
+  vec2 drift = vec2(sin(t * 0.04) * 0.010, cos(t * 0.035) * 0.008);
+  if (uTexReady.x > 0.5) {
+    vec4 cave = texture(uCaveLight, reefCoverUv(uv, viewAspect, uTexAspects.x, 1.08, drift));
+    col = mix(col, adjustSat(cave.rgb, 1.05), cave.a * 0.16);
+  }
+  if (uTexReady.y > 0.5) {
+    vec4 frame = texture(uFrameLight, reefCoverUv(uv, viewAspect, uTexAspects.y, 1.06, -drift));
+    col = mix(col, adjustSat(frame.rgb, 1.08), frame.a * 0.12);
   }
 
-  // 3. Macro Branching Coral Reef Frame (portal-frame-dark.webp)
-  vec2 coralDrift = vec2(-sin(t * 0.085 + 0.8) * 0.016, -cos(t * 0.068 + 0.3) * 0.012 + scrollOff * 0.064);
-  if (uTexReady.w > 0.5) {
-    float frameZoom = mix(1.03, 0.96, portraitFactor) + cos(t * 0.052) * 0.014;
-    vec2 frameUv = reefCoverUv(uv, viewAspect, uTexAspects.w, frameZoom, coralDrift, portraitFactor * 0.28);
-    vec4 frameTex = sampleLayerPremul(uFrameDark, frameUv);
-    col = overGraded(col, frameTex, 0.88, 1.30, 0.94);
+  float phase = t * max(uVortexSpeed, 0.12);
+  vec4 vf = sampleVortexField(p, phase, uVortexEnergy, uCoreContract);
+  col = mix(col, vec3(0.06, 0.36, 0.58), smoothstep(0.18, 0.90, vf.x) * 0.44);
+  col = mix(col, vec3(0.96, 0.995, 1.0), clamp(vf.y * 0.54, 0.0, 0.56));
+  col = mix(col, vec3(0.96, 0.42, 0.34), clamp(vf.z * 0.42, 0.0, 0.40));
 
-    if (portraitFactor > 0.15) {
-      vec2 sideUvL = reefCoverUv(uv + vec2(0.18, -0.02), viewAspect, uTexAspects.w, 1.08, coralDrift * 1.15, 0.0);
-      vec2 sideUvR = reefCoverUv(uv - vec2(0.18, 0.04), viewAspect, uTexAspects.w, 1.08, -coralDrift * 0.9, 0.0);
-      float edgeL = smoothstep(0.44, 0.02, uv.x);
-      float edgeR = smoothstep(0.56, 0.98, uv.x);
-      col = overGraded(col, sampleLayerPremul(uFrameDark, sideUvL), 0.54 * portraitFactor * edgeL, 1.28, 0.92);
-      col = overGraded(col, sampleLayerPremul(uFrameDark, sideUvR), 0.54 * portraitFactor * edgeR, 1.28, 0.92);
-    }
-  }
-
-  // 4. Bioluminescent cyan & warm coral ambient blooms behind card margins
-  float bloomCyanTop = exp(-dot(uv - vec2(0.50, 0.84), uv - vec2(0.50, 0.84)) * 4.5);
-  float bloomCoralBL = exp(-dot(uv - vec2(0.14, 0.24), uv - vec2(0.14, 0.24)) * 5.2);
-  float bloomCoralTR = exp(-dot(uv - vec2(0.86, 0.74), uv - vec2(0.86, 0.74)) * 5.2);
-  float bloomTealBR  = exp(-dot(uv - vec2(0.80, 0.18), uv - vec2(0.80, 0.18)) * 4.4);
-  col += vec3(0.20, 0.78, 0.86) * bloomCyanTop * 0.22;
-  col += vec3(0.95, 0.44, 0.34) * bloomCoralBL * 0.22;
-  col += vec3(0.94, 0.48, 0.38) * bloomCoralTR * 0.20;
-  col += vec3(0.18, 0.66, 0.74) * bloomTealBR  * 0.18;
-
-  // Crisp foreground pelagic caustic ribbons grazing rock & coral relief (vivid dark-mode Snell bending)
-  float caustDarkFine = causticField(aspectUv * 3.05 + vec2(-1.3, scrollOff * 1.1), t * 0.86 + 2.6);
-  col += vec3(0.28, 0.89, 0.97) * clamp(caustA * 0.19 + caustDarkFine * 0.11, 0.0, 0.30);
-
-  // 5. Floating Bioluminescent Bokeh Orbs (bend dramatically into arcs across glass rims!)
-  float spanX = max(viewAspect, 0.52);
-  vec3 bokeh = vec3(0.0);
-  bokeh += vec3(0.45, 0.95, 1.00) * bokehOrb(aspectUv, vec2((0.15 + sin(t * 0.14) * 0.02) * spanX, fract(0.76 + t * 0.009 + scrollOff * 0.12)), 0.024, 0.48) * 0.50;
-  bokeh += vec3(0.98, 0.58, 0.48) * bokehOrb(aspectUv, vec2((0.83 + cos(t * 0.12) * 0.02) * spanX, fract(0.62 + t * 0.007 + scrollOff * 0.10)), 0.030, 0.52) * 0.48;
-  bokeh += vec3(0.60, 0.96, 0.98) * bokehOrb(aspectUv, vec2((0.32 + sin(t * 0.16 + 1.0) * 0.015) * spanX, fract(0.48 + t * 0.011 + scrollOff * 0.14)), 0.018, 0.42) * 0.54;
-  bokeh += vec3(1.00, 0.92, 0.82) * bokehOrb(aspectUv, vec2((0.68 + cos(t * 0.13 + 2.0) * 0.018) * spanX, fract(0.82 + t * 0.008 + scrollOff * 0.11)), 0.016, 0.40) * 0.50;
-  bokeh += vec3(0.98, 0.56, 0.45) * bokehOrb(aspectUv, vec2((0.22 + cos(t * 0.11 + 0.5) * 0.02) * spanX, fract(0.22 + t * 0.006 + scrollOff * 0.09)), 0.034, 0.56) * 0.44;
-  bokeh += vec3(0.38, 0.90, 0.98) * bokehOrb(aspectUv, vec2((0.76 + sin(t * 0.15 + 3.1) * 0.018) * spanX, fract(0.26 + t * 0.010 + scrollOff * 0.13)), 0.026, 0.50) * 0.46;
-  bokeh += vec3(0.95, 0.98, 1.00) * bokehOrb(aspectUv, vec2((0.52 + sin(t * 0.18 + 2.2) * 0.02) * spanX, fract(0.68 + t * 0.012 + scrollOff * 0.16)), 0.013, 0.36) * 0.48;
-  bokeh += vec3(0.96, 0.64, 0.54) * bokehOrb(aspectUv, vec2((0.42 + cos(t * 0.14 + 1.8) * 0.016) * spanX, fract(0.30 + t * 0.008 + scrollOff * 0.12)), 0.020, 0.46) * 0.40;
-  bokeh += vec3(0.46, 0.94, 0.98) * bokehOrb(aspectUv, vec2((0.89 + sin(t * 0.10 + 4.0) * 0.014) * spanX, fract(0.44 + t * 0.007 + scrollOff * 0.10)), 0.015, 0.40) * 0.46;
-  bokeh += vec3(0.55, 0.96, 0.96) * bokehOrb(aspectUv, vec2((0.09 + cos(t * 0.13 + 0.9) * 0.015) * spanX, fract(0.56 + t * 0.009 + scrollOff * 0.11)), 0.022, 0.48) * 0.44;
-  col += bokeh;
+  float eyeRadius = mix(0.175, 0.095, clamp(uCoreContract, 0.0, 1.0));
+  float eyeRing = exp(-pow((r - eyeRadius) / 0.028, 2.0));
+  col = mix(col, vec3(0.98, 1.0, 1.0), eyeRing * (0.34 + 0.28 * uVortexEnergy));
+  col += renderOrbitFilaments(p, phase, uActiveNodes, uIndexNodes, uVortexEnergy, 0.0) * 0.58;
 
   return clamp(col, 0.0, 1.0);
 }
 
 void main() {
   float viewAspect = max(uResolution.x, 1.0) / max(uResolution.y, 1.0);
-  vec2 aspectUv = vec2(vUv.x * max(viewAspect, 0.52), vUv.y);
   vec3 col;
   if (uTheme < 0.001) {
-    col = renderLightReef(vUv, aspectUv, viewAspect, uTime, uScrollY);
+    col = renderLightVortex(vUv, viewAspect, uTime, uScrollY);
   } else if (uTheme > 0.999) {
-    col = renderDarkReef(vUv, aspectUv, viewAspect, uTime, uScrollY);
+    col = renderDarkVortex(vUv, viewAspect, uTime, uScrollY);
   } else {
-    vec3 lightC = renderLightReef(vUv, aspectUv, viewAspect, uTime, uScrollY);
-    vec3 darkC = renderDarkReef(vUv, aspectUv, viewAspect, uTime, uScrollY);
+    vec3 lightC = renderLightVortex(vUv, viewAspect, uTime, uScrollY);
+    vec3 darkC = renderDarkVortex(vUv, viewAspect, uTime, uScrollY);
     col = mix(lightC, darkC, uTheme);
   }
   fragColor = vec4(col, 1.0);
@@ -312,38 +388,29 @@ uniform sampler2D uBackdrop;
 uniform vec2 uResolution;
 uniform float uTheme;
 
-// 9-tap soft cinema-lens depth-of-field bokeh (preserves crisp reef color & form)
+// Ultra-clean 5-tap optical anti-alias blit — keeps fluid vortex streamlines razor crisp!
 void main() {
   vec2 texel = 1.0 / max(uResolution, vec2(1.0));
-  float radial = length((vUv - vec2(0.5, 0.52)) * vec2(1.05, 0.92));
-  // Gentle radial depth-of-field: subtly softer on foreground outer reef, crisp luminous heart
-  float blurPx = mix(2.2, 4.6, smoothstep(0.18, 0.82, radial));
+  float radial = length((vUv - vec2(0.5, 0.5)) * vec2(1.05, 0.95));
+  float blurPx = mix(0.45, 1.35, smoothstep(0.28, 0.92, radial));
   vec2 stepUv = texel * blurPx;
 
-  vec3 acc = texture(uBackdrop, vUv).rgb * 0.24;
-  acc += texture(uBackdrop, clamp(vUv + stepUv * vec2( 1.000,  0.000), 0.001, 0.999)).rgb * 0.095;
-  acc += texture(uBackdrop, clamp(vUv + stepUv * vec2(-1.000,  0.000), 0.001, 0.999)).rgb * 0.095;
-  acc += texture(uBackdrop, clamp(vUv + stepUv * vec2( 0.000,  1.000), 0.001, 0.999)).rgb * 0.095;
-  acc += texture(uBackdrop, clamp(vUv + stepUv * vec2( 0.000, -1.000), 0.001, 0.999)).rgb * 0.095;
-  acc += texture(uBackdrop, clamp(vUv + stepUv * vec2( 0.707,  0.707) * 0.85, 0.001, 0.999)).rgb * 0.095;
-  acc += texture(uBackdrop, clamp(vUv + stepUv * vec2(-0.707,  0.707) * 0.85, 0.001, 0.999)).rgb * 0.095;
-  acc += texture(uBackdrop, clamp(vUv + stepUv * vec2( 0.707, -0.707) * 0.85, 0.001, 0.999)).rgb * 0.095;
-  acc += texture(uBackdrop, clamp(vUv + stepUv * vec2(-0.707, -0.707) * 0.85, 0.001, 0.999)).rgb * 0.095;
+  vec3 acc = texture(uBackdrop, vUv).rgb * 0.56;
+  acc += texture(uBackdrop, clamp(vUv + stepUv * vec2( 1.0,  0.0), 0.001, 0.999)).rgb * 0.11;
+  acc += texture(uBackdrop, clamp(vUv + stepUv * vec2(-1.0,  0.0), 0.001, 0.999)).rgb * 0.11;
+  acc += texture(uBackdrop, clamp(vUv + stepUv * vec2( 0.0,  1.0), 0.001, 0.999)).rgb * 0.11;
+  acc += texture(uBackdrop, clamp(vUv + stepUv * vec2( 0.0, -1.0), 0.001, 0.999)).rgb * 0.11;
 
-  // Delicate vertical reading-comfort veil (keeps top/bottom headers legible without washing out sunlit reef)
-  float topEdge = smoothstep(0.78, 1.0, vUv.y);
-  float botEdge = smoothstep(0.20, 0.0, vUv.y);
-  vec3 lightVeil = mix(vec3(0.90, 0.975, 0.97), vec3(0.80, 0.935, 0.94), botEdge);
-  vec3 darkVeil = mix(vec3(0.015, 0.055, 0.088), vec3(0.010, 0.036, 0.062), botEdge);
-  float lightAlpha = 0.025 + topEdge * 0.085 + botEdge * 0.05;
-  float darkAlpha = 0.12 + topEdge * 0.16 + botEdge * 0.16;
-
+  // Whisper vignette at extreme top/bottom safe areas only
+  float topEdge = smoothstep(0.84, 1.0, vUv.y);
+  float botEdge = smoothstep(0.16, 0.0, vUv.y);
+  vec3 darkVeil = vec3(0.014, 0.026, 0.052);
+  vec3 lightVeil = vec3(0.86, 0.955, 0.97);
   vec3 col = mix(
-    mix(acc, lightVeil, lightAlpha),
-    mix(acc, darkVeil, darkAlpha),
+    mix(acc, lightVeil, topEdge * 0.08 + botEdge * 0.06),
+    mix(acc, darkVeil, topEdge * 0.22 + botEdge * 0.22),
     uTheme
   );
-
   fragColor = vec4(col, 1.0);
 }
 `;
@@ -383,26 +450,35 @@ out vec4 fragColor;
 
 uniform sampler2D uBackdrop;
 uniform vec2 uResolution;   // viewport CSS (w, h)
-uniform vec4 uRect;         // (centerX, centerY, halfW, halfH)
+uniform vec4 uRect;         // (centerX, centerY, halfW, halfH) in CSS px (+y down)
 uniform float uShadowPad;   // extra quad padding in CSS px for smooth shadow fade
 uniform vec4 uRadii;        // (topRight, bottomRight, topLeft, bottomLeft)
 uniform vec4 uClipRect;     // (minX, minY, maxX, maxY) ancestor clip bounds in CSS px
-uniform float uVariant;     // 0=card, 1=pill, 2=user, 3=strong
+uniform float uVariant;     // 0=card/monolith, 1=pill/orb, 2=user, 3=strong sheet
 uniform float uOpacity;
 uniform float uHover;
 uniform float uWarmTint;
 uniform float uTheme;       // 0.0=light, 1.0=dark
 uniform float uTime;
 
-// Exact 4-corner asymmetric rounded-rectangle SDF (+x right, +y down)
+// Continuous-curvature superellipse / rounded-box SDF (+x right, +y down)
 float sdRoundedBox(vec2 p, vec2 b, vec4 r) {
   vec2 rr = (p.x > 0.0) ? r.xy : r.zw;
   float rad = (p.y > 0.0) ? rr.y : rr.x;
+  float minSide = min(b.x, b.y);
+  rad = clamp(rad, 0.0, minSide);
   vec2 q = abs(p) - b + vec2(rad);
-  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rad;
+  // Subtle G2 squircle corner exponent (p=2.35) on larger card radii while keeping true circular pills/orbs
+  float isCircular = smoothstep(minSide * 0.85, minSide * 0.99, rad);
+  vec2 m = max(q, 0.0);
+  float expN = mix(2.38, 2.0, isCircular);
+  float lSq = (m.x > 0.0 || m.y > 0.0)
+    ? pow(pow(m.x, expN) + pow(m.y, expN), 1.0 / expN)
+    : 0.0;
+  return min(max(q.x, q.y), 0.0) + lSq - rad;
 }
 
-// Mirror-clamped UV sampling so refracted pills near screen edges never streak
+// Mirror-clamped UV sampling so refracted orbs/pills near edges never smear
 vec2 safeBackdropUv(vec2 uv) {
   vec2 m = abs(uv);
   m = vec2(
@@ -417,23 +493,22 @@ vec3 adjustSat(vec3 c, float sat) {
   return mix(vec3(luma), c, sat);
 }
 
-// Lightweight 7-tap rotated hexagonal optical disc filter (clear water-film softness, never muddy)
-vec3 sampleSoftDisc(vec2 uv, vec2 radiusUv) {
+// Tight 7-tap hexagonal optical soften (2-4px clarity, zero milky frosted haze)
+vec3 sampleCrystalDisc(vec2 uv, vec2 radiusUv) {
   if (dot(radiusUv, radiusUv) < 1e-10) {
     return texture(uBackdrop, safeBackdropUv(uv)).rgb;
   }
-  vec3 c = texture(uBackdrop, safeBackdropUv(uv)).rgb * 0.28;
-  c += texture(uBackdrop, safeBackdropUv(uv + radiusUv * vec2( 0.966,  0.259))).rgb * 0.12;
-  c += texture(uBackdrop, safeBackdropUv(uv + radiusUv * vec2( 0.259,  0.966))).rgb * 0.12;
-  c += texture(uBackdrop, safeBackdropUv(uv + radiusUv * vec2(-0.707,  0.707))).rgb * 0.12;
-  c += texture(uBackdrop, safeBackdropUv(uv + radiusUv * vec2(-0.966, -0.259))).rgb * 0.12;
-  c += texture(uBackdrop, safeBackdropUv(uv + radiusUv * vec2(-0.259, -0.966))).rgb * 0.12;
-  c += texture(uBackdrop, safeBackdropUv(uv + radiusUv * vec2( 0.707, -0.707))).rgb * 0.12;
+  vec3 c = texture(uBackdrop, safeBackdropUv(uv)).rgb * 0.34;
+  c += texture(uBackdrop, safeBackdropUv(uv + radiusUv * vec2( 0.966,  0.259))).rgb * 0.11;
+  c += texture(uBackdrop, safeBackdropUv(uv + radiusUv * vec2( 0.259,  0.966))).rgb * 0.11;
+  c += texture(uBackdrop, safeBackdropUv(uv + radiusUv * vec2(-0.707,  0.707))).rgb * 0.11;
+  c += texture(uBackdrop, safeBackdropUv(uv + radiusUv * vec2(-0.966, -0.259))).rgb * 0.11;
+  c += texture(uBackdrop, safeBackdropUv(uv + radiusUv * vec2(-0.259, -0.966))).rgb * 0.11;
+  c += texture(uBackdrop, safeBackdropUv(uv + radiusUv * vec2( 0.707, -0.707))).rgb * 0.11;
   return c;
 }
 
 void main() {
-  // Respect ancestor overflow clipping
   if (
     vScreenPx.x < uClipRect.x ||
     vScreenPx.x > uClipRect.z ||
@@ -447,50 +522,48 @@ void main() {
   vec2 p = vLocalPos;
   float minDim = min(b.x, b.y) * 2.0;
 
-  // Variant classification
   float isPill   = 1.0 - step(0.5, abs(uVariant - 1.0));
   float isUser   = 1.0 - step(0.5, abs(uVariant - 2.0));
   float isStrong = step(2.5, uVariant);
 
   float d = sdRoundedBox(p, b, uRadii);
-  float aa = max(fwidth(d), 0.75);
+  float aa = max(fwidth(d), 0.7);
 
-  // Soft floating ambient + contact drop shadow outside the SDF (d > 0)
-  // Smooth quad-boundary fade guarantees zero rectangular seam on elevated popovers/cards.
+  // Deep floating drop shadow + crisp dark contact halo outside the glass slab
   vec2 outerDist = max(abs(p) - b, vec2(0.0));
   float quadEdge = max(outerDist.x, outerDist.y);
   float padSafe = max(uShadowPad, 4.0);
-  float quadFade = 1.0 - smoothstep(padSafe * 0.34, padSafe - 1.0, quadEdge);
+  float quadFade = 1.0 - smoothstep(padSafe * 0.30, padSafe - 1.0, quadEdge);
 
-  float elevY = mix(8.0, 12.0, max(isPill * 0.35, isStrong));
-  elevY = mix(elevY, 5.5, isUser);
+  float elevY = mix(12.0, 10.0, isPill);
+  elevY = mix(elevY, 16.0, isStrong);
   float dShadow = sdRoundedBox(p - vec2(0.0, elevY), b - vec2(1.0), max(uRadii - vec4(1.0), vec4(0.0)));
-  float dContact = sdRoundedBox(p - vec2(0.0, 2.2), b, uRadii);
+  float dContact = sdRoundedBox(p - vec2(0.0, 2.0), b + vec2(0.5), uRadii);
 
-  float ambSpread = mix(15.0, 20.0, isStrong);
-  ambSpread = mix(ambSpread, 11.5, isPill * step(minDim, 42.0));
-  float ambShadow = exp(-max(dShadow, 0.0) / ambSpread) * smoothstep(-4.0, 4.0, d + 2.5) * quadFade;
-  float contactShadow = exp(-max(dContact, 0.0) / 4.2) * quadFade;
+  float ambSpread = mix(20.0, 14.0, isPill);
+  ambSpread = mix(ambSpread, 24.0, isStrong);
+  float ambShadow = exp(-max(dShadow, 0.0) / ambSpread) * smoothstep(-3.0, 4.0, d + 2.0) * quadFade;
+  float contactShadow = exp(-max(dContact, 0.0) / 3.8) * quadFade;
 
-  float shadowAlphaLight = ambShadow * mix(0.16, 0.22, isStrong) + contactShadow * 0.085;
-  float shadowAlphaDark  = ambShadow * mix(0.38, 0.50, isStrong) + contactShadow * 0.22;
-  float shadowAlpha = mix(shadowAlphaLight, shadowAlphaDark, uTheme);
-  vec3 shadowCol = mix(vec3(0.02, 0.19, 0.24), vec3(0.004, 0.018, 0.036), uTheme);
+  float shadowAlpha = mix(
+    ambShadow * mix(0.18, 0.24, isStrong) + contactShadow * 0.12,
+    ambShadow * mix(0.54, 0.66, isStrong) + contactShadow * 0.34,
+    uTheme
+  );
+  vec3 shadowCol = mix(vec3(0.02, 0.14, 0.22), vec3(0.002, 0.006, 0.018), uTheme);
 
-  // Early exit if completely beyond shadow reach
   if (d > aa && shadowAlpha < 0.002) {
     discard;
   }
 
   float insideMask = 1.0 - smoothstep(-aa * 0.55, aa * 0.55, d);
-
   if (insideMask <= 0.001) {
     fragColor = vec4(shadowCol, shadowAlpha * uOpacity);
     return;
   }
 
-  // Analytic finite-difference outward SDF gradient
-  float eps = 0.75;
+  // Analytic finite-difference outward SDF normal
+  float eps = 0.72;
   vec2 gradRaw = vec2(
     sdRoundedBox(p + vec2(eps, 0.0), b, uRadii) - sdRoundedBox(p - vec2(eps, 0.0), b, uRadii),
     sdRoundedBox(p + vec2(0.0, eps), b, uRadii) - sdRoundedBox(p - vec2(0.0, eps), b, uRadii)
@@ -498,203 +571,172 @@ void main() {
   float gLen = length(gradRaw);
   vec2 grad = gLen > 1e-4 ? (gradRaw / gLen) : vec2(0.0, -1.0);
 
-  // Physical curved meniscus bevel profile along outer 20-28% rim:
-  // circular dome height h(u) = sqrt(1 - u^2), u = 1 - t (0 interior -> 1 rim)
-  float bevelPx = clamp(minDim * 0.24, 16.0, 38.0);
-  bevelPx = mix(bevelPx, clamp(minDim * 0.35, 9.5, 20.0), isPill);
-  bevelPx = mix(bevelPx, clamp(minDim * 0.28, 12.0, 24.0), isUser);
-  bevelPx = mix(bevelPx, clamp(minDim * 0.22, 16.0, 32.0), isStrong);
+  // Pronounced curved lens bevel strictly along outer 16-22% rim (true Pro Liquid Glass profile)
+  float bevelPx = clamp(minDim * 0.20, 18.0, 44.0);
+  bevelPx = mix(bevelPx, clamp(minDim * 0.38, 11.5, 22.0), isPill);
+  bevelPx = mix(bevelPx, clamp(minDim * 0.24, 14.0, 28.0), isUser);
+  bevelPx = mix(bevelPx, clamp(minDim * 0.18, 16.0, 32.0), isStrong);
 
   float edgeDist = max(-d, 0.0);
-  float t = clamp(edgeDist / bevelPx, 0.0, 1.0);
-  float u = 1.0 - t;
+  float t = clamp(edgeDist / bevelPx, 0.0, 1.0); // 0 at outer rim -> 1 inside flat crystal core
+  float u = 1.0 - t;                              // 0 inside -> 1 at outer rim
   float domeH = sqrt(max(1.0 - u * u, 0.0));
   float bevelMask = smoothstep(1.0, 0.0, t);
 
-  // Smooth physical slope dh/du of thick optical meniscus bezel + subtle secondary fold near rim
-  float primarySlope = (u * smoothstep(0.0, 1.0, u)) / max(sqrt(max(1.0 - u * u * 0.89, 0.052)), 0.21);
-  float meniscusLip = sin(u * 3.14159265) * pow(u, 1.65) * 0.20;
-  float rimSlope = primarySlope + meniscusLip;
-  float bevelStrength = mix(0.76, 0.88, isPill);
-  bevelStrength = mix(bevelStrength, 0.80, isUser);
-  bevelStrength = mix(bevelStrength, 0.58, isStrong);
+  // Steep optical meniscus slope bending vortex streamlines strongly around the outer 18% bevel
+  float curvedSlope = (pow(u, 1.35) * smoothstep(0.0, 1.0, u)) / max(sqrt(max(1.0 - u * u * 0.93, 0.036)), 0.17);
+  float lipWave = sin(u * 3.14159265) * pow(u, 1.8) * 0.26;
+  float rimSlope = curvedSlope + lipWave;
 
+  float bevelStrength = mix(1.02, 1.18, isPill);
+  bevelStrength = mix(bevelStrength, 0.96, isUser);
+  bevelStrength = mix(bevelStrength, 0.62, isStrong);
+
+  // Gentle convex interior curvature so even the flat crystal center breathes subtly like solid glass
   vec2 normP = p / max(b, vec2(1.0));
-  float domeStrength = mix(0.135, 0.175, isPill);
-  domeStrength = mix(domeStrength, 0.130, isUser);
-  domeStrength = mix(domeStrength, 0.068, isStrong);
-  vec2 domeTilt = normP * domeStrength;
+  float domeTiltAmt = mix(0.055, 0.095, isPill) * (1.0 - isStrong * 0.65);
+  vec3 N = normalize(vec3(grad * (rimSlope * bevelStrength) + normP * domeTiltAmt, 1.0));
 
-  vec3 N = normalize(vec3(grad * (rimSlope * bevelStrength) + domeTilt, 1.0));
-
-  // Physical Snell's law refraction with edge-weighted RGB chromatic dispersion
+  // Physical Snell's law refraction with restrained, razor-clean RGB chromatic dispersion at the curved edge
   vec3 I = vec3(0.0, 0.0, -1.0);
-  float ior = mix(1.49, 1.53, isPill);
-  ior = mix(ior, 1.50, isUser);
+  float ior = mix(1.52, 1.56, isPill);
+  ior = mix(ior, 1.51, isUser);
   ior = mix(ior, 1.46, isStrong);
 
-  float dispMask = pow(bevelMask, 1.32);
-  float disp = mix(0.118, 0.145, isPill) * dispMask;
-  disp = mix(disp, 0.128 * dispMask, isUser);
-  disp = mix(disp, 0.062 * dispMask, isStrong);
+  float dispMask = pow(bevelMask, 1.85);
+  float disp = mix(0.052, 0.078, isPill) * dispMask * (1.0 - isStrong * 0.55);
 
-  float etaR = 1.0 / max(ior - disp, 1.08);
-  float etaG = 1.0 / ior;
-  float etaB = 1.0 / (ior + disp);
+  vec3 refrR = refract(I, N, 1.0 / max(ior - disp, 1.10));
+  vec3 refrG = refract(I, N, 1.0 / ior);
+  vec3 refrB = refract(I, N, 1.0 / (ior + disp));
 
-  vec3 refrR = refract(I, N, etaR);
-  vec3 refrG = refract(I, N, etaG);
-  vec3 refrB = refract(I, N, etaB);
-
-  float thicknessPx = mix(64.0, 50.0, isPill);
-  thicknessPx = mix(thicknessPx, 54.0, isUser);
-  thicknessPx = mix(thicknessPx, 40.0, isStrong);
-  // Modulate by slab height while preserving dramatic thick-crystal rim lens wrap
-  float opticalDepth = thicknessPx * (0.76 + 0.24 * domeH);
+  float thicknessPx = mix(86.0, 70.0, isPill);
+  thicknessPx = mix(thicknessPx, 64.0, isUser);
+  thicknessPx = mix(thicknessPx, 42.0, isStrong);
+  float opticalDepth = thicknessPx * (0.72 + 0.28 * domeH);
 
   vec2 invRes = 1.0 / max(uResolution, vec2(1.0));
   vec2 baseUv = vec2(vScreenPx.x * invRes.x, 1.0 - vScreenPx.y * invRes.y);
+  // Subtle interior convex magnification toward rect center
+  vec2 centerUv = vec2(uRect.x * invRes.x, 1.0 - uRect.y * invRes.y);
+  vec2 magUv = baseUv - (baseUv - centerUv) * mix(0.026, 0.038, isPill) * (1.0 - isStrong);
 
-  // Flip Y when converting CSS pixel lateral shift (+y down) to GL texture UV (+y up)
-  vec2 shiftR = (refrR.xy / max(-refrR.z, 0.24)) * opticalDepth * vec2(invRes.x, -invRes.y);
-  vec2 shiftG = (refrG.xy / max(-refrG.z, 0.24)) * opticalDepth * vec2(invRes.x, -invRes.y);
-  vec2 shiftB = (refrB.xy / max(-refrB.z, 0.24)) * opticalDepth * vec2(invRes.x, -invRes.y);
+  vec2 shiftR = (refrR.xy / max(-refrR.z, 0.22)) * opticalDepth * vec2(invRes.x, -invRes.y);
+  vec2 shiftG = (refrG.xy / max(-refrG.z, 0.22)) * opticalDepth * vec2(invRes.x, -invRes.y);
+  vec2 shiftB = (refrB.xy / max(-refrB.z, 0.22)) * opticalDepth * vec2(invRes.x, -invRes.y);
 
-  vec2 uvR = baseUv + shiftR;
-  vec2 uvG = baseUv + shiftG;
-  vec2 uvB = baseUv + shiftB;
+  vec2 uvR = magUv + shiftR;
+  vec2 uvG = magUv + shiftG;
+  vec2 uvB = magUv + shiftB;
 
-  // Razor-clear crystal optical interior (NO muddy blur); tiny anti-alias disc on steep rim bends
-  float baseBlurPx = mix(0.60, 0.30, isPill);
-  baseBlurPx = mix(baseBlurPx, 0.45, isUser);
-  baseBlurPx = mix(baseBlurPx, 2.40, isStrong);
-  float blurPx = baseBlurPx + pow(bevelMask, 1.6) * mix(1.05, 0.45, isPill);
+  // Apple-style optical softness inside text interior (~4px on monolith card, ~1.25px on pill, razor-sharp 0.5px along outer bevel!)
+  float baseBlurPx = mix(4.2, 1.25, isPill);
+  baseBlurPx = mix(baseBlurPx, 2.4, isUser);
+  baseBlurPx = mix(baseBlurPx, 5.4, isStrong);
+  float blurPx = mix(baseBlurPx, 0.50, pow(bevelMask, 1.35));
   vec2 radiusUv = invRes * blurPx;
 
-  vec3 refrCenter = sampleSoftDisc(uvG, radiusUv);
+  vec3 refrCenter = sampleCrystalDisc(uvG, radiusUv);
   float rChan = texture(uBackdrop, safeBackdropUv(uvR)).r;
   float bChan = texture(uBackdrop, safeBackdropUv(uvB)).b;
-  // Blend crisp chromatic channels smoothly at bevel edge while keeping interior text zone fringe-free
   vec3 refrCol = vec3(
-    mix(refrCenter.r, rChan, dispMask * 0.90),
+    mix(refrCenter.r, rChan, dispMask * 0.78),
     refrCenter.g,
-    mix(refrCenter.b, bChan, dispMask * 0.90)
+    mix(refrCenter.b, bChan, dispMask * 0.78)
   );
 
-  // Enrich refracted underwater saturation & clarity (real water-clear glass intensifies light, never dull grey)
-  float satBoost = mix(1.32, 1.40, isPill);
-  refrCol = clamp(adjustSat(refrCol, satBoost), 0.0, 1.0);
+  // Subtle low-iron crystal clarity without oversaturating muted nocturnal slate blues
+  refrCol = clamp(adjustSat(refrCol, mix(1.08, 1.18, bevelMask)), 0.0, 1.0);
 
-  // Secondary internal meniscus reflection band (thick solid glass double-contour optical signature)
-  float innerWallBand = smoothstep(0.04, 0.26, t) * (1.0 - smoothstep(0.26, 0.78, t));
-  float outerCausticRing = exp(-pow((t - 0.14) / 0.11, 2.0));
-  vec2 reflUv = baseUv - shiftG * 0.42;
-  vec3 reflCol = texture(uBackdrop, safeBackdropUv(reflUv)).rgb;
-  refrCol = mix(refrCol, clamp(adjustSat(reflCol, 1.25) * 1.12, 0.0, 1.0), outerCausticRing * (1.0 - isStrong * 0.65) * 0.22);
-  refrCol *= 1.0 + innerWallBand * mix(0.06, 0.18, uTheme);
+  // Opposite internal meniscus reflection band (thick solid glass double-contour lensing!)
+  vec2 reflUv = baseUv - shiftG * 0.52;
+  vec3 reflCol = adjustSat(texture(uBackdrop, safeBackdropUv(reflUv)).rgb, 1.16);
+  float causticBand = exp(-pow((t - 0.16) / 0.11, 2.0));
+  refrCol = mix(refrCol, clamp(reflCol * 1.18, 0.0, 1.0), causticBand * (1.0 - isStrong * 0.65) * 0.30);
 
-  // Adaptive luminance-aware crystal tint: ultra-clear optical water film + crisp WCAG text contrast
+  // Neutral midnight-slate crystal absorption (NO opaque milky frosted wash!)
   float bgLuma = dot(refrCol, vec3(0.2126, 0.7152, 0.0722));
+  float cardCenterTint = mix(0.23, 0.035, bevelMask);
+  float darkTintAmt = mix(cardCenterTint, 0.04, isPill);
+  darkTintAmt = mix(darkTintAmt, mix(0.20, 0.04, bevelMask), isUser);
+  darkTintAmt = mix(darkTintAmt, mix(0.48, 0.14, bevelMask), isStrong);
+  // Slight legibility darkening strictly in the flat text interior if brighter ridge passes behind
+  darkTintAmt += smoothstep(0.26, 0.70, bgLuma) * 0.24 * (1.0 - bevelMask * 0.88);
+  vec3 darkTintCol = vec3(0.022, 0.038, 0.068);
 
-  // Light shallow-sea crystal tint (low base opacity so bent coral & caustics stay crisp; lifts softly over dark coral)
-  float lightBaseTint = mix(0.12, 0.10, isPill);
-  lightBaseTint = mix(lightBaseTint, 0.16, isUser);
-  lightBaseTint = mix(lightBaseTint, 0.56, isStrong);
-  float lightAdapt = smoothstep(0.50, 0.14, bgLuma) * mix(0.32, 0.16, isStrong) * (1.0 - bevelMask * 0.45);
-  float lightTintAmt = clamp(lightBaseTint + lightAdapt + uHover * 0.08, 0.0, 0.84);
-  vec3 lightTintCol = mix(vec3(0.955, 0.994, 0.990), vec3(0.99, 0.998, 0.995), isUser * 0.5 + uHover * 0.35);
-
-  // Dark abyssal crystal tint (keeps rim completely transparent while cushioning bright cyan caustics behind text)
-  float darkBaseTint = mix(0.15, 0.13, isPill);
-  darkBaseTint = mix(darkBaseTint, 0.17, isUser);
-  darkBaseTint = mix(darkBaseTint, 0.58, isStrong);
-  float darkAdapt = smoothstep(0.24, 0.62, bgLuma) * mix(0.32, 0.18, isStrong) * (1.0 - bevelMask * 0.45);
-  float darkTintAmt = clamp(darkBaseTint + darkAdapt - uHover * 0.03, 0.0, 0.84);
-  vec3 darkTintCol = mix(vec3(0.014, 0.062, 0.098), vec3(0.036, 0.108, 0.156), isUser * 0.65);
+  float lightCardTint = mix(0.18, 0.035, bevelMask);
+  float lightTintAmt = mix(lightCardTint, 0.045, isPill);
+  lightTintAmt = mix(lightTintAmt, 0.14, isUser);
+  lightTintAmt = mix(lightTintAmt, mix(0.46, 0.16, bevelMask), isStrong);
+  lightTintAmt += smoothstep(0.45, 0.12, bgLuma) * 0.22 * (1.0 - bevelMask * 0.85);
+  vec3 lightTintCol = vec3(0.95, 0.99, 1.0);
 
   vec3 glassCol = mix(
-    mix(refrCol, lightTintCol, lightTintAmt),
-    mix(refrCol, darkTintCol, darkTintAmt),
+    mix(refrCol, lightTintCol, clamp(lightTintAmt, 0.0, 0.68)),
+    mix(refrCol, darkTintCol, clamp(darkTintAmt, 0.0, 0.68)),
     uTheme
   );
 
-  // Keep user capsules slightly brighter with crisp pearl lift in dark mode
-  glassCol += vec3(0.055, 0.095, 0.115) * isUser * uTheme * (1.0 - isStrong);
-  // Subtle interactive hover brightening
-  glassCol += mix(vec3(0.05, 0.06, 0.06), vec3(0.07, 0.11, 0.13), uTheme) * uHover;
+  // Dark Total-Internal-Reflection (TIR) bevel recess crease separating outer silver rim from flat core
+  float innerCrease = exp(-pow((t - 0.34) / 0.15, 2.0)) * (1.0 - isStrong * 0.55);
+  glassCol *= 1.0 - innerCrease * mix(0.14, 0.28, uTheme);
 
-  // Optional warm coral micro-tint (risk cards, hovered send/coral buttons)
-  vec3 coralWash = mix(vec3(0.98, 0.78, 0.72), vec3(0.92, 0.42, 0.33), uTheme);
-  glassCol = mix(glassCol, coralWash, clamp(uWarmTint, 0.0, 1.0) * mix(0.22, 0.18, uTheme));
+  // Gentle interactive hover lift & subtle muted coral accent for risk/active send states
+  glassCol += mix(vec3(0.05, 0.07, 0.08), vec3(0.05, 0.08, 0.12), uTheme) * uHover;
+  vec3 coralWash = mix(vec3(0.98, 0.72, 0.66), vec3(0.87, 0.42, 0.36), uTheme);
+  glassCol = mix(glassCol, coralWash, clamp(uWarmTint, 0.0, 1.0) * 0.12);
 
-  // Physical Schlick Fresnel + directional specular lighting
+  // Physical Schlick Fresnel + double-rim directional specular highlights (pure Apple silver-white catchlight)
   vec3 V = vec3(0.0, 0.0, 1.0);
   float NdotV = clamp(dot(N, V), 0.0, 1.0);
-  float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 3.2);
+  float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 3.8);
 
-  // Gentle breathing light angle drift for living liquid glass shimmer
-  float shimmer = sin(uTime * 0.45) * 0.035;
-  vec3 L1 = normalize(vec3(-0.62 + shimmer, -0.72, 0.34)); // top-left primary skylight (+y down)
-  vec3 L2 = normalize(vec3( 0.60 - shimmer,  0.72, 0.36)); // bottom-right internal caustic exit
-
+  float shimmer = sin(uTime * 0.32) * 0.035;
+  vec3 L1 = normalize(vec3(-0.64 + shimmer, -0.72, 0.27)); // crisp top-left key specular (+y down)
+  vec3 L2 = normalize(vec3( 0.58 - shimmer,  0.74, 0.34)); // subtle bottom-right internal bounce
   vec3 H1 = normalize(L1 + V);
   vec3 H2 = normalize(L2 + V);
-  float specTop = pow(max(dot(N, H1), 0.0), mix(26.0, 34.0, isPill)) * bevelMask;
-  float specBroad = pow(max(dot(N, H1), 0.0), 6.5) * (0.28 + 0.72 * bevelMask);
-  float specBot = pow(max(dot(N, H2), 0.0), 18.0) * bevelMask;
 
-  // Soft diagonal surface sheen across interior dome
-  float diag = clamp(1.0 - ((normP.x * 0.5 + 0.5) * 0.52 + (normP.y * 0.5 + 0.5) * 0.48), 0.0, 1.0);
-  float domeSheen = pow(diag, 2.4) * mix(0.08, 0.075, uTheme) * (1.0 - isStrong * 0.35);
-  glassCol += vec3(0.96, 1.0, 1.0) * domeSheen;
+  float specTop = pow(max(dot(N, H1), 0.0), mix(38.0, 46.0, isPill)) * bevelMask;
+  float specTopWide = pow(max(dot(N, H1), 0.0), 11.0) * pow(bevelMask, 1.45);
+  float specBot = pow(max(dot(N, H2), 0.0), 26.0) * bevelMask;
 
-  // Fresnel rim glow with delicate prismatic split (cool cyan vs warm pearl/coral edge)
   float rimAngle = dot(grad, normalize(vec2(-0.66, -0.75)));
-  float topArc = smoothstep(-0.25, 0.92, rimAngle);
-  float botArc = smoothstep(-0.20, 0.90, -rimAngle);
+  float topArc = smoothstep(-0.20, 0.92, rimAngle);
+  float botArc = smoothstep(-0.14, 0.90, -rimAngle);
 
-  // Sculpted cool sea-teal internal meniscus tint in Light mode so bright sunlit glass has tangible 3D bevel depth
-  float lightRimDepth = smoothstep(0.0, 0.26, t) * (1.0 - smoothstep(0.26, 0.88, t));
-  glassCol = mix(
-    glassCol,
-    vec3(0.07, 0.38, 0.46),
-    lightRimDepth * (1.0 - uTheme) * (1.0 - isStrong * 0.5) * (0.14 + (1.0 - topArc) * 0.16)
-  );
+  // Delicate broad diagonal glass reflection across upper-left corner
+  float diag = clamp(1.0 - ((normP.x * 0.5 + 0.5) * 0.56 + (normP.y * 0.5 + 0.5) * 0.44), 0.0, 1.0);
+  glassCol += vec3(0.88, 0.93, 0.99) * pow(diag, 3.4) * mix(0.06, 0.065, uTheme) * (1.0 - isStrong * 0.5);
 
-  vec3 fresnelTint = mix(
-    vec3(0.86, 0.98, 1.00),
-    vec3(1.00, 0.96, 0.92),
-    botArc * 0.55 + uWarmTint * 0.45
-  );
-  glassCol += fresnelTint * fresnel * mix(0.28, 0.28, uTheme) * (0.35 + 0.65 * max(topArc, botArc * 0.75));
-  glassCol += vec3(1.0, 0.998, 0.99) * specTop * mix(0.72, 0.56, uTheme);
-  glassCol += vec3(0.92, 0.99, 1.0) * specBroad * mix(0.12, 0.11, uTheme);
+  // Crisp neutral silver-white Fresnel rim luminescence (matches signature Apple liquid glass edge)
+  vec3 fresnelCol = mix(vec3(0.95, 0.97, 1.0), vec3(0.74, 0.83, 0.93), botArc * 0.65);
+  glassCol += fresnelCol * fresnel * mix(0.28, 0.38, uTheme) * (0.22 + 0.78 * max(topArc, botArc * 0.64));
+  glassCol += vec3(0.99, 0.995, 1.0) * specTop * mix(0.86, 0.92, uTheme);
+  glassCol += vec3(0.82, 0.88, 0.96) * specTopWide * mix(0.16, 0.19, uTheme);
 
-  // Opposite bottom-right soft underwater caustic bounce
-  vec3 bounceCol = mix(vec3(0.82, 0.99, 0.97), vec3(0.42, 0.92, 0.96), uTheme);
-  bounceCol = mix(bounceCol, vec3(1.0, 0.72, 0.62), uWarmTint * 0.55);
-  glassCol += bounceCol * specBot * mix(0.44, 0.36, uTheme);
+  // Soft bottom-right cool moonlit internal bounce light
+  vec3 bounceCol = mix(vec3(0.88, 0.96, 1.0), vec3(0.68, 0.79, 0.92), uTheme);
+  bounceCol = mix(bounceCol, vec3(0.92, 0.54, 0.46), uWarmTint * 0.48);
+  glassCol += bounceCol * specBot * mix(0.40, 0.38, uTheme);
 
-  // Thin inner refraction shadow along bottom meniscus for tactile slab thickness
-  float innerBotShadow = exp(-pow((edgeDist - 2.6) / 2.2, 2.0)) * smoothstep(0.05, 0.95, grad.y);
-  glassCol *= 1.0 - innerBotShadow * mix(0.14, 0.22, uTheme);
+  // DOUBLE-RIM CAUSTIC HAIRLINES (razor-sharp pure-white top-left corner gleam fading around squircle)
+  float outerRim = exp(-pow((edgeDist - 0.62) / 0.74, 2.0));
+  float innerRim = exp(-pow((edgeDist - mix(4.0, 2.8, isPill)) / 1.35, 2.0));
+  float outerDir = 0.16 + topArc * 1.02 + botArc * 0.48;
+  float innerDir = 0.06 + topArc * 0.48 + botArc * 0.34;
+  vec3 outerCol = mix(vec3(1.0, 1.0, 1.0), vec3(0.94, 0.965, 1.0), uTheme * 0.30);
+  outerCol = mix(outerCol, vec3(0.96, 0.58, 0.50), uWarmTint * 0.46);
+  glassCol += outerCol * outerRim * outerDir * mix(0.82, 0.90, uTheme);
+  glassCol += vec3(0.78, 0.86, 0.96) * innerRim * innerDir * mix(0.24, 0.32, uTheme) * (1.0 - isStrong * 0.5);
 
-  // Razor-crisp asymmetric 1.25px specular hairline right on the outer meniscus edge
-  float outerLine = exp(-pow((edgeDist - 0.65) / 0.82, 2.0));
-  float prismOuter = exp(-pow((edgeDist - 2.1) / 1.25, 2.0));
-  float lineDir = 0.22 + topArc * 0.78 + botArc * 0.46;
-  vec3 hairlineCol = mix(vec3(1.0, 1.0, 1.0), vec3(0.92, 0.98, 1.0), uTheme * 0.45);
-  hairlineCol = mix(hairlineCol, vec3(1.0, 0.68, 0.58), uWarmTint * 0.55);
-  glassCol += hairlineCol * outerLine * lineDir * mix(0.74, 0.50, uTheme);
+  // Whisper spectral dispersion glint tucked subtly inside curved corners (never neon)
+  float prismBand = exp(-pow((edgeDist - 1.9) / 1.0, 2.0));
+  vec3 prismCol = mix(vec3(0.62, 0.78, 0.95), vec3(0.90, 0.62, 0.56), smoothstep(-0.65, 0.65, grad.x - grad.y));
+  glassCol += prismCol * prismBand * (topArc * 0.36 + botArc * 0.28) * mix(0.08, 0.10, uTheme) * (1.0 - isStrong * 0.6);
 
-  // Subtle chromatic prism glint tucked just inside the hairline on sharp corners
-  vec3 prismCol = mix(vec3(0.32, 0.92, 0.98), vec3(1.0, 0.56, 0.44), smoothstep(-0.6, 0.6, grad.x - grad.y));
-  glassCol += prismCol * prismOuter * (topArc * 0.58 + botArc * 0.48) * mix(0.16, 0.18, uTheme);
-
-  // Composite anti-aliased interior glass smoothly over exterior drop shadow
   vec3 outCol = mix(shadowCol, clamp(glassCol, 0.0, 1.0), insideMask);
   float outAlpha = mix(shadowAlpha, 1.0, insideMask) * uOpacity;
-
   fragColor = vec4(outCol, clamp(outAlpha, 0.0, 1.0));
 }
 `;
@@ -866,6 +908,7 @@ function computeCornerRadii(style, width, height) {
 function computeLayerTier(el) {
   if (el.closest(".modal-backdrop")) return 60;
   if (el.closest(".trace-drawer-backdrop")) return 50;
+  if (el.closest(".control-sheet-backdrop")) return 45;
   if (el.id === "workspaceMenuPopover" || el.closest(".workspace-popover")) return 40;
   if (el.closest(".nb-header")) return 30;
   if (el.closest(".composer-dock")) return 20;
@@ -957,8 +1000,17 @@ export class LiquidGlassCompositor {
     this.texAspects = [16 / 9, 16 / 9, 16 / 9, 16 / 9];
     this.loadedImgs = [];
 
-    this.themeTarget = 0;
-    this.themeCurrent = 0;
+    this.themeTarget = 1;
+    this.themeCurrent = 1;
+    this.vortexSpeedTarget = 0.42;
+    this.vortexSpeedCurrent = 0.42;
+    this.vortexEnergyTarget = 0.16;
+    this.vortexEnergyCurrent = 0.16;
+    this.coreContractTarget = 0.12;
+    this.coreContractCurrent = 0.12;
+    this.vortexPulseBoost = 0.0;
+    this.activeNodeCount = 1;
+    this.indexNodeCount = 0;
     this.startTimeMs = 0;
     this.rafId = null;
     this.rafTimerId = null;
@@ -1042,7 +1094,7 @@ export class LiquidGlassCompositor {
     this.shadersCompiled = true;
     this.startTimeMs = typeof performance !== "undefined" ? performance.now() : Date.now();
 
-    const initialTheme = doc.documentElement?.dataset?.theme === "dark" ? "dark" : "light";
+    const initialTheme = doc.documentElement?.dataset?.theme === "light" ? "light" : "dark";
     this.themeTarget = initialTheme === "dark" ? 1 : 0;
     this.themeCurrent = this.themeTarget;
 
@@ -1098,6 +1150,11 @@ export class LiquidGlassCompositor {
       uTime: gl.getUniformLocation(pBack.program, "uTime"),
       uTheme: gl.getUniformLocation(pBack.program, "uTheme"),
       uScrollY: gl.getUniformLocation(pBack.program, "uScrollY"),
+      uVortexSpeed: gl.getUniformLocation(pBack.program, "uVortexSpeed"),
+      uVortexEnergy: gl.getUniformLocation(pBack.program, "uVortexEnergy"),
+      uCoreContract: gl.getUniformLocation(pBack.program, "uCoreContract"),
+      uActiveNodes: gl.getUniformLocation(pBack.program, "uActiveNodes"),
+      uIndexNodes: gl.getUniformLocation(pBack.program, "uIndexNodes"),
     };
 
     this.blitProg = pBlit.program;
@@ -1790,11 +1847,37 @@ export class LiquidGlassCompositor {
     gl.uniform2f(this.backdropLoc.uResolution, this.viewW, this.viewH);
     gl.uniform1f(this.backdropLoc.uTime, elapsedSec);
     gl.uniform1f(this.backdropLoc.uTheme, this.themeCurrent);
+    const damp = 1.0 - Math.exp(-Math.min(Math.max(dtSec, 0.001), 0.1) * 4.2);
+    this.vortexSpeedCurrent += (this.vortexSpeedTarget - this.vortexSpeedCurrent) * damp;
+    this.vortexEnergyCurrent += (this.vortexEnergyTarget - this.vortexEnergyCurrent) * damp;
+    this.coreContractCurrent += (this.coreContractTarget - this.coreContractCurrent) * damp;
+    if (this.vortexPulseBoost > 0.001) {
+      this.vortexPulseBoost *= Math.exp(-Math.min(Math.max(dtSec, 0.001), 0.1) * 1.45);
+    } else {
+      this.vortexPulseBoost = 0;
+    }
+    const effEnergy = Math.min(1.0, Math.max(0.0, this.vortexEnergyCurrent + this.vortexPulseBoost));
+    const effContract = Math.min(1.0, Math.max(0.0, this.coreContractCurrent + this.vortexPulseBoost * 0.72));
     gl.uniform1f(this.backdropLoc.uScrollY, normScroll);
+    if (this.backdropLoc.uVortexSpeed) {
+      gl.uniform1f(this.backdropLoc.uVortexSpeed, this.vortexSpeedCurrent + this.vortexPulseBoost * 0.85);
+    }
+    if (this.backdropLoc.uVortexEnergy) {
+      gl.uniform1f(this.backdropLoc.uVortexEnergy, effEnergy);
+    }
+    if (this.backdropLoc.uCoreContract) {
+      gl.uniform1f(this.backdropLoc.uCoreContract, effContract);
+    }
+    if (this.backdropLoc.uActiveNodes) {
+      gl.uniform1f(this.backdropLoc.uActiveNodes, this.activeNodeCount);
+    }
+    if (this.backdropLoc.uIndexNodes) {
+      gl.uniform1f(this.backdropLoc.uIndexNodes, this.indexNodeCount);
+    }
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    // --- PASS 2a: Screen blit of gently defocused living ocean backdrop ---
+    // --- PASS 2a: Screen blit of crisp living consciousness vortex ---
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.disable(gl.BLEND);
@@ -1837,8 +1920,43 @@ export class LiquidGlassCompositor {
     gl.bindVertexArray(null);
   }
 
+  setVortexState(next = {}) {
+    if (!next || typeof next !== "object") return;
+    if (typeof next.mode === "string") {
+      const m = next.mode.toLowerCase();
+      if (m === "task" || m === "task_positive") {
+        this.vortexSpeedTarget = 1.05;
+        this.vortexEnergyTarget = 0.38;
+        this.coreContractTarget = 0.44;
+      } else if (m === "sleep" || m === "synthetic_sleep") {
+        this.vortexSpeedTarget = 0.18;
+        this.vortexEnergyTarget = 0.06;
+        this.coreContractTarget = 0.04;
+      } else {
+        this.vortexSpeedTarget = 0.32;
+        this.vortexEnergyTarget = 0.11;
+        this.coreContractTarget = 0.09;
+      }
+    }
+    if (Number.isFinite(Number(next.energy))) {
+      this.vortexEnergyTarget = Math.min(1.0, Math.max(0.0, Number(next.energy)));
+    }
+    if (Number.isFinite(Number(next.contract))) {
+      this.coreContractTarget = Math.min(1.0, Math.max(0.0, Number(next.contract)));
+    }
+    if (Number.isFinite(Number(next.activeNodes))) {
+      this.activeNodeCount = Math.min(6, Math.max(1, Math.round(Number(next.activeNodes))));
+    }
+    if (Number.isFinite(Number(next.indexNodes))) {
+      this.indexNodeCount = Math.min(6, Math.max(0, Math.round(Number(next.indexNodes))));
+    }
+    if (next.pulse) {
+      this.vortexPulseBoost = Math.min(1.0, Math.max(this.vortexPulseBoost, Number(next.pulse) || 0.78));
+    }
+  }
+
   setTheme(theme) {
-    const isDark = theme === "dark" || (theme !== "light" && this.doc?.documentElement?.dataset?.theme === "dark");
+    const isDark = theme === "dark" || (theme !== "light" && this.doc?.documentElement?.dataset?.theme !== "light");
     this.themeTarget = isDark ? 1 : 0;
     this.themeCurrent = this.themeTarget;
     if (this.active && !this.paused) {
@@ -1880,6 +1998,8 @@ export class LiquidGlassCompositor {
       paused: this.paused,
       shadersCompiled: this.shadersCompiled,
       fallbackReason: this.fallbackReason,
+      activeNodeCount: this.activeNodeCount,
+      indexNodeCount: this.indexNodeCount,
     };
   }
 
@@ -1887,6 +2007,7 @@ export class LiquidGlassCompositor {
     const self = this;
     const handle = {
       setTheme: (theme) => self.setTheme(theme),
+      setVortexState: (next) => self.setVortexState(next),
       forceSync: () => self.forceSync(),
       pause: () => self.pause(),
       resume: () => self.resume(),

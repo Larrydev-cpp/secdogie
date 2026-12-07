@@ -199,6 +199,11 @@ export const I18N = {
     edgeInquiryDismiss: "稍后",
     edgeInquiryPlaceholder: "输入该维度的事实锚定值…",
     edgeInquiryGrounded: "已持久化锚定",
+    monolithHistory: "记录",
+    monolithFocus: "聚焦",
+    monolithDismiss: "收起至漩涡",
+    monolithRestore: "展开当前思绪",
+    controlSheetTitle: "意识脉络 · 节点与联邦",
   },
   en: {
     heroLine1: "A living intelligence",
@@ -390,6 +395,11 @@ export const I18N = {
     edgeInquiryDismiss: "Later",
     edgeInquiryPlaceholder: "Enter grounding value for this dimension…",
     edgeInquiryGrounded: "Grounded",
+    monolithHistory: "Stream",
+    monolithFocus: "Focus",
+    monolithDismiss: "Return to vortex",
+    monolithRestore: "Surface thought",
+    controlSheetTitle: "Consciousness · Nodes & Federation",
   },
   ja: {
     heroLine1: "自分のデバイス間で、",
@@ -581,6 +591,11 @@ export const I18N = {
     edgeInquiryDismiss: "後で",
     edgeInquiryPlaceholder: "この次元のアンカー値を入力…",
     edgeInquiryGrounded: "定着済",
+    monolithHistory: "履歴",
+    monolithFocus: "集中",
+    monolithDismiss: "渦へ戻す",
+    monolithRestore: "思考を表示",
+    controlSheetTitle: "意識脈動 · ノードと連邦",
   },
 };
 
