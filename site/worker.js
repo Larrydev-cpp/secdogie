@@ -13,12 +13,21 @@
  */
 
 import { base64ToBytes, hexToBytes, pubkeyFromDid, verifyEd25519 } from "./ed25519.js";
+import {
+  EdgeConsciousnessDO,
+  findForbiddenStimulusKey,
+  parseAllowlistDids,
+} from "./edge_brain_do.js";
+
+export { EdgeConsciousnessDO };
 
 const SUPPORTED_LOCALES = new Set(["zh", "en", "ja"]);
 const SESSION_COOKIE = "sd_session";
+const EDGE_SESSION_COOKIE = "sd_edge_session";
 const OAUTH_STATE_COOKIE = "sd_oauth_state";
 const NODE_TTL_MS = 90_000;
 const CHALLENGE_TTL_MS = 5 * 60_000;
+const EDGE_DID_CLOCK_SKEW_MS = 5 * 60_000;
 const PAIR_CODE_TTL_MS = 10 * 60_000;
 const PAIRING_HUB_NAME = "__pairing_registry__";
 
@@ -749,14 +758,174 @@ async function verifyDidProof(body, env) {
   return { ok: true, did, pubkey };
 }
 
+export async function constantTimeSecretEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || !a || !b) {
+    return false;
+  }
+  const enc = new TextEncoder();
+  const [haBuf, hbBuf] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(a)),
+    crypto.subtle.digest("SHA-256", enc.encode(b)),
+  ]);
+  const ha = new Uint8Array(haBuf);
+  const hb = new Uint8Array(hbBuf);
+  let diff = 0;
+  for (let i = 0; i < 32; i += 1) {
+    diff |= ha[i] ^ hb[i];
+  }
+  return diff === 0;
+}
+
+function resolveAllowedOriginsList(url, env) {
+  const allowedRaw =
+    env.ALLOWED_ORIGINS || "https://secdogie.com,https://www.secdogie.com,https://ai.am000.dpdns.org";
+  const set = new Set(
+    String(allowedRaw)
+      .split(",")
+      .map((s) => s.trim().replace(/\/+$/, ""))
+      .filter(Boolean),
+  );
+  if (url?.origin) set.add(url.origin.replace(/\/+$/, ""));
+  return set;
+}
+
+function buildEdgeCorsHeaders(request, url, env) {
+  const origin = (request.headers.get("Origin") || "").trim().replace(/\/+$/, "");
+  if (!origin) return {};
+  const allowed = resolveAllowedOriginsList(url, env);
+  if (!allowed.has(origin)) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Credentials": "true",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers":
+      "Content-Type, Authorization, X-SecDogie-DID, X-SecDogie-Timestamp, X-SecDogie-Signature",
+    Vary: "Origin",
+  };
+}
+
+function withExtraHeaders(resp, extraHeaders = {}) {
+  const entries = Object.entries(extraHeaders);
+  if (!entries.length) return resp;
+  const headers = new Headers(resp.headers);
+  for (const [k, v] of entries) {
+    if (v !== undefined && v !== null) headers.set(k, String(v));
+  }
+  return new Response(resp.body, {
+    status: resp.status,
+    statusText: resp.statusText,
+    headers,
+  });
+}
+
+async function authorizeEdgeRequest(request, env, path) {
+  const signingSecret = env.SESSION_SECRET || env.ADMIN_KEY || "";
+
+  // 1. Signed HttpOnly sd_edge_session cookie
+  const cookies = parseCookies(request);
+  if (cookies[EDGE_SESSION_COOKIE] && signingSecret) {
+    const sess = await verifySessionToken(cookies[EDGE_SESSION_COOKIE], signingSecret);
+    if (sess && sess.scope === "edge_brain") {
+      return { ok: true, mode: "edge_cookie", principal: String(sess.sub || "edge_admin") };
+    }
+  }
+
+  // 2. Authorization: Bearer <ADMIN_KEY | edge_session_token>
+  const authHeader = request.headers.get("Authorization") || "";
+  if (authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token && env.ADMIN_KEY && (await constantTimeSecretEqual(token, String(env.ADMIN_KEY)))) {
+      return { ok: true, mode: "admin_key", principal: "edge_admin" };
+    }
+    if (token && signingSecret) {
+      const sess = await verifySessionToken(token, signingSecret);
+      if (sess && sess.scope === "edge_brain") {
+        return { ok: true, mode: "edge_bearer", principal: String(sess.sub || "edge_admin") };
+      }
+    }
+  }
+
+  // 3. Explicit Ed25519 DID allowlist proof headers (fail-closed when ALLOWLIST_DIDS is empty)
+  const did = (request.headers.get("X-SecDogie-DID") || "").trim();
+  const tsRaw = (request.headers.get("X-SecDogie-Timestamp") || "").trim();
+  const sigRaw = (request.headers.get("X-SecDogie-Signature") || "").trim();
+  if (did && tsRaw && sigRaw) {
+    const allow = parseAllowlistDids(env.ALLOWLIST_DIDS || "");
+    if (allow.size === 0 || !allow.has(did)) {
+      return { ok: false, error: "did_not_in_allowlist" };
+    }
+    const tsNum = Number(tsRaw);
+    if (!Number.isFinite(tsNum) || Math.abs(Date.now() - tsNum) > EDGE_DID_CLOCK_SKEW_MS) {
+      return { ok: false, error: "edge_signature_timestamp_expired" };
+    }
+    let pubkey;
+    let sigBytes;
+    try {
+      pubkey = pubkeyFromDid(did);
+      sigBytes = /^[0-9a-fA-F]{128}$/.test(sigRaw) ? hexToBytes(sigRaw) : base64ToBytes(sigRaw);
+    } catch {
+      return { ok: false, error: "invalid_edge_did_signature_encoding" };
+    }
+    if (!pubkey || !sigBytes || sigBytes.length !== 64) {
+      return { ok: false, error: "ed25519_signature_64_bytes_required" };
+    }
+    const canonical = `${request.method.toUpperCase()}:${path}:${tsRaw}`;
+    const valid = await verifyEd25519(sigBytes, new TextEncoder().encode(canonical), pubkey);
+    if (valid) {
+      return { ok: true, mode: "ed25519_allowlist", principal: did };
+    }
+    return { ok: false, error: "ed25519_signature_verification_failed" };
+  }
+
+  return { ok: false, error: "unauthorized_edge_brain" };
+}
+
 export default {
   async fetch(request, env = {}) {
     const url = new URL(request.url);
     const path = url.pathname;
     const secureCookie = isSecureRequest(url);
+    const isWriteMethod =
+      request.method === "POST" || request.method === "PUT" || request.method === "PATCH";
+
+    // Explicit R6 zero-plaintext gate on public relay & WebRTC signaling namespaces
+    if (path.startsWith("/api/relay/") || path.startsWith("/api/webrtc/")) {
+      if (isWriteMethod) {
+        const cloned = request.clone();
+        const body = await cloned.json().catch(() => null);
+        if (body && typeof body === "object") {
+          const badCloud = containsForbiddenCloudField(body);
+          if (badCloud) {
+            return jsonResponse(
+              { error: "plaintext_forbidden_on_public_relay", field: badCloud },
+              400,
+            );
+          }
+          const badStim = findForbiddenStimulusKey(body);
+          if (badStim) {
+            return jsonResponse(
+              { error: "plaintext_forbidden_on_public_relay", field: badStim },
+              400,
+            );
+          }
+        }
+      }
+      const user = await resolveSession(request, env);
+      if (!user) {
+        return jsonResponse({ error: "unauthorized" }, 401);
+      }
+      if (!env.USER_EDGE_HUB) {
+        return jsonResponse({ error: "hub_binding_unavailable" }, 503);
+      }
+      const stub = env.USER_EDGE_HUB.get(env.USER_EDGE_HUB.idFromName(user.sub));
+      const innerPath = path.startsWith("/api/webrtc/")
+        ? `/signal${url.search}`
+        : `${path.slice("/api/relay".length) || "/signal"}${url.search}`;
+      return stub.fetch(new Request(`https://hub.internal${innerPath}`, request));
+    }
 
     // Hard global guard: never accept external API keys or chat plaintext on any backend endpoint!
-    if (path.startsWith("/api/") && (request.method === "POST" || request.method === "PUT")) {
+    if (path.startsWith("/api/") && isWriteMethod) {
       const cloned = request.clone();
       const body = await cloned.json().catch(() => null);
       if (body) {
@@ -771,6 +940,107 @@ export default {
           );
         }
       }
+    }
+
+    // Private self-hosted Elastic Edge Brain routes (/api/edge/* — Milestones 101-C & 101-D, R6)
+    if (path === "/api/edge" || path.startsWith("/api/edge/")) {
+      const corsHeaders = buildEdgeCorsHeaders(request, url, env);
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: corsHeaders });
+      }
+      if (path === "/api/edge/auth" && request.method === "POST") {
+        if (!env.ADMIN_KEY || !String(env.ADMIN_KEY).trim()) {
+          return jsonResponse({ error: "edge_admin_key_not_configured" }, 503, corsHeaders);
+        }
+        const body = await request.json().catch(() => null);
+        if (body && typeof body === "object") {
+          const badField = findForbiddenStimulusKey(body);
+          if (badField) {
+            return jsonResponse({ error: "forbidden_edge_field", field: badField }, 400, corsHeaders);
+          }
+        }
+        const authHdr = request.headers.get("Authorization") || "";
+        const supplied =
+          typeof body?.admin_key === "string" && body.admin_key
+            ? body.admin_key
+            : authHdr.startsWith("Bearer ")
+              ? authHdr.slice(7).trim()
+              : "";
+        const matched = await constantTimeSecretEqual(supplied, String(env.ADMIN_KEY));
+        if (!matched) {
+          return jsonResponse({ error: "invalid_admin_key" }, 401, corsHeaders);
+        }
+        const now = Date.now();
+        const signingSecret = env.SESSION_SECRET || env.ADMIN_KEY;
+        const sessionPayload = {
+          sub: "edge_admin",
+          scope: "edge_brain",
+          iat: now,
+          exp: now + 7 * 24 * 60 * 60 * 1000,
+        };
+        const token = await signSessionToken(sessionPayload, signingSecret);
+        return jsonResponse(
+          { authenticated: true, scope: "edge_brain", token },
+          200,
+          {
+            ...corsHeaders,
+            "Set-Cookie": sessionCookieHeader(
+              EDGE_SESSION_COOKIE,
+              token,
+              60 * 60 * 24 * 7,
+              secureCookie,
+            ),
+          },
+        );
+      }
+      if (path === "/api/edge/logout" && request.method === "POST") {
+        return jsonResponse(
+          { ok: true },
+          200,
+          {
+            ...corsHeaders,
+            "Set-Cookie": sessionCookieHeader(EDGE_SESSION_COOKIE, "", 0, secureCookie),
+          },
+        );
+      }
+      const auth = await authorizeEdgeRequest(request, env, path);
+      if (!auth.ok) {
+        return jsonResponse(
+          { error: auth.error },
+          401,
+          { ...corsHeaders, "WWW-Authenticate": 'Bearer realm="secdogie-edge"' },
+        );
+      }
+      if (isWriteMethod) {
+        const cloned = request.clone();
+        const body = await cloned.json().catch(() => null);
+        if (body && typeof body === "object") {
+          const badStim = findForbiddenStimulusKey(body);
+          if (badStim) {
+            return jsonResponse(
+              { error: "forbidden_edge_field", field: badStim },
+              400,
+              corsHeaders,
+            );
+          }
+        }
+      }
+      if (!env.EDGE_CONSCIOUSNESS) {
+        return jsonResponse(
+          { error: "edge_consciousness_binding_unavailable" },
+          503,
+          corsHeaders,
+        );
+      }
+      const stub = env.EDGE_CONSCIOUSNESS.get(env.EDGE_CONSCIOUSNESS.idFromName("primary"));
+      const subPath = path === "/api/edge" ? "/status" : path.slice("/api/edge".length) || "/status";
+      const doResp = await stub.fetch(
+        new Request(`https://edge.internal${subPath}${url.search}`, request),
+      );
+      return withExtraHeaders(doResp, {
+        ...corsHeaders,
+        "X-SecDogie-Edge-Auth": auth.mode,
+      });
     }
 
     // 1. Health & release manifest APIs

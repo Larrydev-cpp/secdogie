@@ -29,14 +29,22 @@ from secdogie_citadel.cortex import (
     RESEARCH_ROLES,
     VALID_TRACK_FILTERS,
     AutonomousDiscoveryEngine,
+    BeliefEntry,
+    BlanketObservation,
+    BoundaryShiftReport,
     CandidateConjecture,
+    ConsciousnessForkManager,
+    ConsciousnessRole,
     DiscoverySeed,
     DiscoveryTickReport,
+    DynamicSocraticArcGate,
     FrontierReasoningResult,
     FrontierTask,
     HippocampalAnchor,
     HippocampalAnchorStore,
     HippoPPRGraph,
+    InquiryIntent,
+    MarkovBlanketProbe,
     MeshDiscoveryReport,
     MeshResearchReport,
     MultiShardMemoryPool,
@@ -46,6 +54,7 @@ from secdogie_citadel.cortex import (
     ResearchCandidate,
     ResearchStation,
     RVQ16KQuantizer,
+    SelfModel,
     UnifiedFrontierReasoner,
     crc16_ccitt,
     format_discovery_proactive_message,
@@ -57,6 +66,7 @@ from secdogie_citadel.cortex import (
 from secdogie_citadel.mind import AbstractionLibrary, SleepAbstractionReport
 from secdogie_identity import Identity
 
+from .ambient_stream import AmbientStreamAbsorber
 from .edge_bridge import EdgeSignalingClient
 from .genesis_bootstrap import (
     GenesisBootstrapConfig,
@@ -200,12 +210,29 @@ class LifeDaemon:
         self.genesis: GenesisBootstrapper | None = None
         self.local_api: LocalLifeBridge | None = None
         self._load_last_record()
+        self.blanket_probe = MarkovBlanketProbe(probe_dir=self.cfg.state_dir)
+        self.self_model = SelfModel(
+            node_id=self.cfg.node_id,
+            storage_path=self.cfg.state_dir / "self_model.json",
+            quantizer=self.quantizer,
+            now_fn=now_sec_fn,
+        )
+        self.socratic_gate = DynamicSocraticArcGate()
         self.reasoner = UnifiedFrontierReasoner(
             memory_pool=self.memory_pool,
             ppr_graph=self.ppr_graph,
             abstractions=self.abstractions,
             node_id=self.cfg.node_id,
+            self_model=self.self_model,
+            socratic_gate=self.socratic_gate,
         )
+        self.fork_manager = ConsciousnessForkManager(
+            node_id=self.cfg.node_id,
+            self_model=self.self_model,
+            primary_mupc=self.reasoner.mupc,
+        )
+        self.reasoner.fork_manager = self.fork_manager
+        self.ambient_stream = AmbientStreamAbsorber(quantizer=self.quantizer)
         self.discovery_engine = AutonomousDiscoveryEngine(
             node_id=self.cfg.node_id,
             archive_dir=self.discovery_dir,
@@ -223,6 +250,14 @@ class LifeDaemon:
             num_plates=max(2, int(self.cfg.research_plates)),
         )
         self._research_spent_sec: float = 0.0
+        # Initial endogenous boundary probe (in-memory only until explicit persist)
+        self.self_model.observe_blanket(
+            self.blanket_probe.probe(
+                memory_pool=self.memory_pool,
+                has_network_relay=bool(self.cfg.hub_url),
+            ),
+            persist=False,
+        )
 
         if self.cfg.genesis_config is not None or self.cfg.auto_genesis:
             gcfg = self.cfg.genesis_config or GenesisBootstrapConfig(
@@ -1167,6 +1202,137 @@ class LifeDaemon:
         res_peer = peer.merge_research_checkpoint(ckpt_self, allowed_dids=trust, require_did_signatures=True)
         res_self = self.merge_research_checkpoint(ckpt_peer, allowed_dids=trust, require_did_signatures=True)
         return res_self, res_peer
+
+    def probe_markov_blanket(
+        self,
+        *,
+        observation: BlanketObservation | None = None,
+        peer_node_count: int = 1,
+        amnesia_reset: bool = False,
+        persist: bool = True,
+    ) -> tuple[BoundaryShiftReport, list[str]]:
+        """Run a real Markov blanket boundary probe and update the persistent endogenous ``SelfModel``."""
+        with self._lock:
+            obs = observation or self.blanket_probe.probe(
+                memory_pool=self.memory_pool,
+                peer_node_count=peer_node_count,
+                has_network_relay=bool(self.cfg.hub_url),
+            )
+            shift, updated = self.self_model.observe_blanket(
+                obs,
+                amnesia_reset=amnesia_reset,
+                persist=persist,
+            )
+            if shift.shifted:
+                anc = HippocampalAnchor.from_bytes(self.self_model.self_anchor_30b)
+                self.dag.add_anchor(anc)
+                self.anchor_store.append_anchor(anc)
+            return shift, updated
+
+    def ground_self_belief(
+        self,
+        dimension: str,
+        value: str,
+        *,
+        confidence: float = 0.95,
+        evidence_note: str = "",
+        persist: bool = True,
+    ) -> BeliefEntry:
+        """Persist user-supplied grounding for an unanchored self dimension (e.g. ``identity.who``)."""
+        with self._lock:
+            entry = self.self_model.ground_from_user(
+                dimension,
+                value,
+                confidence=confidence,
+                evidence_note=evidence_note,
+                persist=persist,
+            )
+            anc = HippocampalAnchor.from_bytes(self.self_model.self_anchor_30b)
+            self.dag.add_anchor(anc)
+            self.anchor_store.append_anchor(anc)
+            if persist:
+                self.save_last_record()
+            return entry
+
+    def check_endogenous_inquiry(self, *, mark_asked: bool = False) -> tuple[InquiryIntent | None, dict[str, object]]:
+        """Evaluate the Single Dynamic Arc Socratic Gate for an ungrounded self dimension."""
+        with self._lock:
+            intent = self.self_model.pending_inquiry(mark_asked=mark_asked, persist=mark_asked)
+            if intent is None:
+                dec = self.socratic_gate.evaluate(
+                    epistemic_entropy=self.self_model.epistemic_entropy(),
+                    surprise=self.self_model.current_surprise(),
+                    verification_confidence=1.0 - self.self_model.epistemic_entropy(),
+                    internal_resolvability=0.9,
+                )
+                return None, dec.to_dict()
+            dec = self.socratic_gate.evaluate(
+                epistemic_entropy=intent.entropy,
+                surprise=intent.surprise,
+                verification_confidence=intent.confidence,
+                internal_resolvability=0.1,
+                target_dimension=intent.dimension,
+            )
+            return intent, dec.to_dict()
+
+    def ingest_ambient_event(self, raw_event: dict[str, object]) -> dict[str, object]:
+        """Validate & absorb a non-pixel cross-site / OS A11y focus event into ``<= 256 B`` pulse."""
+        with self._lock:
+            res = self.ambient_stream.absorb(
+                raw_event,
+                hlc_6b=self.clock.tick(),
+                memory_pool=self.memory_pool,
+                research_agenda=self.research_station.agenda,
+            )
+            return dict(res)
+
+    def spawn_consciousness_fork(
+        self,
+        role: ConsciousnessRole | str,
+        *,
+        task_boundary: dict[str, object] | None = None,
+    ):
+        """Spawn a lightweight ``< 4 KB`` concurrent consciousness fork with isolated fast weights."""
+        with self._lock:
+            return self.fork_manager.fork(role, task_boundary=task_boundary)
+
+    def merge_consciousness_fork(
+        self,
+        envelope,
+        *,
+        allowed_dids: set[str] | None,
+        require_signature: bool = True,
+    ):
+        """Fail-closed merge of a signed ``ForkDeltaEnvelope`` using explicit ``Allowlist``."""
+        with self._lock:
+            rep = self.fork_manager.merge(
+                envelope,
+                allowed_dids=allowed_dids,
+                require_signature=require_signature,
+            )
+            if rep.accepted and rep.added_anchors > 0:
+                for hx in self.fork_manager.merged_anchor_hexes()[-rep.added_anchors :]:
+                    anc = HippocampalAnchor.from_bytes(bytes.fromhex(hx))
+                    self.dag.add_anchor(anc)
+                    self.anchor_store.append_anchor(anc)
+            return rep
+
+    def consciousness_snapshot(self) -> dict[str, object]:
+        """Return structured snapshot of ``SelfModel``, dynamic arc gate, forks & ambient pulses."""
+        with self._lock:
+            intent, arc_dec = self.check_endogenous_inquiry(mark_asked=False)
+            return {
+                "node_id": self.cfg.node_id,
+                "did": self.identity.did,
+                "mode": self.mode.value,
+                "self_model": self.self_model.snapshot(),
+                "pending_inquiry": intent.to_dict() if intent is not None else None,
+                "arc_decision": arc_dec,
+                "forks": self.fork_manager.snapshot(),
+                "ambient_pulse_count": len(self.ambient_stream),
+                "ambient_rejected_count": self.ambient_stream.rejected_count,
+                "recent_ambient": [p.to_dict() for p in self.ambient_stream.recent_pulses(limit=8)],
+            }
 
     def set_user_focus(self, state: UserFocusState) -> list[ProactiveEvent]:
         with self._lock:

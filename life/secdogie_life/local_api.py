@@ -622,6 +622,10 @@ class LocalLifeBridge:
                         self._send_json(500, {"ok": False, "error": "shard_read_error"}, origin)
                     return
 
+                if path == "/api/local/self-model":
+                    self._send_json(200, {"ok": True, **bridge.daemon.consciousness_snapshot()}, origin)
+                    return
+
                 self._send_json(404, {"ok": False, "error": "not_found"}, origin)
 
             def do_POST(self) -> None:  # noqa: N802
@@ -811,6 +815,33 @@ class LocalLifeBridge:
                         },
                         origin,
                     )
+                    return
+
+                if path == "/api/local/self-model/ground":
+                    dim = str(body.get("dimension") or "").strip()
+                    val = str(body.get("value") or "").strip()
+                    if not dim or not val:
+                        self._send_json(400, {"ok": False, "error": "dimension_and_value_required"}, origin)
+                        return
+                    try:
+                        entry = bridge.daemon.ground_self_belief(dim, val)
+                    except ValueError as exc:
+                        self._send_json(400, {"ok": False, "error": str(exc)}, origin)
+                        return
+                    self._send_json(
+                        200,
+                        {"ok": True, "belief": entry.to_dict(), "self_model": bridge.daemon.self_model.snapshot()},
+                        origin,
+                    )
+                    return
+
+                if path in ("/api/local/ambient", "/api/ambient"):
+                    try:
+                        res = bridge.daemon.ingest_ambient_event(body)
+                    except ValueError as exc:
+                        self._send_json(400, {"ok": False, "error": str(exc)}, origin)
+                        return
+                    self._send_json(200, {"ok": True, **res}, origin)
                     return
 
                 self._send_json(404, {"ok": False, "error": "not_found"}, origin)
