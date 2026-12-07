@@ -1,16 +1,15 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>SecDogie — Artificial Life Intelligence across your own devices</title>
   <meta name="description" content="SecDogie — 24/7 local-first Artificial Life Intelligence with proactive dialogue stream, super-additive multi-node topology, and zero cloud plaintext." />
-  <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" content="#FAF7F2" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#0C131C" media="(prefers-color-scheme: dark)" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="theme-color" content="#040811" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="SecDogie" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./assets/coral-icon.svg" />
@@ -19,15 +18,9 @@
     (function () {
       try {
         var saved = localStorage.getItem("secdogie_theme_v1");
-        if (saved === "dark" || saved === "light") {
-          document.documentElement.dataset.theme = saved;
-          return;
-        }
-        if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-          document.documentElement.dataset.theme = "dark";
-        }
+        document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
       } catch (e) {
-        // Fallback to light theme
+        document.documentElement.dataset.theme = "dark";
       }
     })();
   </script>
@@ -320,33 +313,34 @@
       </div>
     </section>
 
-    <!-- VIEW 2: ALI v2.1 4-Tab Ocean Canvas + Liquid Glass Workspace -->
-    <div id="workspaceShell" class="notebook-shell hidden">
-      <header class="nb-header">
-        <!-- Segment 1 (Left): Pure-vector canonical Ocean Coral back to portal -->
-        <button id="btnSignOut" class="nb-brand liquid-glass liquid-glass-btn" data-liquid-glass="pill" type="button" title="SecDogie" aria-label="Return to portal">
-          <svg class="nb-brand-coral" viewBox="0 0 512 512" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <path d="M 118 394 Q 230 290 338 116" stroke-width="28" />
-            <path d="M 188.6 322.8 C 180 272, 156 228, 118 200" stroke-width="21" />
-            <path d="M 229 272.5 C 240 210, 230 158, 202 112" stroke-width="21" />
-            <path d="M 281.9 200.4 C 322 179, 362 157, 396 131" stroke-width="20" />
-            <path d="M 250.9 244.6 C 302 249, 354 240, 400 216" stroke-width="20" />
-            <path d="M 229 272.5 C 262 338, 312 374, 384 374" stroke-width="21" />
-          </svg>
-        </button>
+    <!-- VIEW 2: Living Vortex + Pro Liquid Glass 3-Element Consciousness Stage -->
+    <div id="workspaceShell" class="notebook-shell vortex-stage-shell hidden">
+      <canvas id="intakeParticleCanvas" class="intake-particle-canvas" aria-hidden="true"></canvas>
 
-        <!-- Segment 2 (Center): Floating Liquid Glass tab capsule -->
-        <nav class="nb-tabs liquid-glass liquid-glass-pill" data-liquid-glass="pill" aria-label="ALI Workspace">
-          <span id="nbTabIndicator" class="nb-tab-indicator" aria-hidden="true"></span>
-          <button class="nb-tab active" data-zone="dialogue" data-i18n="navDialogue"></button>
-          <button class="nb-tab" data-zone="pulse" data-i18n="navPulse"></button>
-          <button class="nb-tab" data-zone="sync" data-i18n="navSync"></button>
-          <button class="nb-tab" data-zone="downloads" data-i18n="navDownloads"></button>
-        </nav>
+      <header class="nb-header corner-orbs-header">
+        <!-- Top-Left Corner: SecDogie Ocean Coral Orb (opens slide-over Nodes / Federation / Pulse / Sync sheet) + whisper status dot -->
+        <div class="nb-left-corner">
+          <button id="btnOpenControlSheet" class="nb-brand liquid-glass liquid-glass-btn corner-orb" data-liquid-glass="pill" type="button" title="Nodes · Federation · Pulse" aria-label="Open consciousness sheet" aria-haspopup="dialog" aria-expanded="false" aria-controls="controlSheetBackdrop">
+            <svg class="nb-brand-coral" viewBox="0 0 512 512" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <path d="M 118 394 Q 230 290 338 116" stroke-width="28" />
+              <path d="M 188.6 322.8 C 180 272, 156 228, 118 200" stroke-width="21" />
+              <path d="M 229 272.5 C 240 210, 230 158, 202 112" stroke-width="21" />
+              <path d="M 281.9 200.4 C 322 179, 362 157, 396 131" stroke-width="20" />
+              <path d="M 250.9 244.6 C 302 249, 354 240, 400 216" stroke-width="20" />
+              <path d="M 229 272.5 C 262 338, 312 374, 384 374" stroke-width="21" />
+            </svg>
+          </button>
+          <button id="dialogueWhisperBtn" class="dialogue-whisper-trigger whisper-corner-dot" type="button" aria-expanded="false" aria-controls="standaloneBanner" title="Node status">
+            <span id="dialogueStatusDot" class="status-breath-dot mode-dmn" aria-hidden="true"></span>
+            <span id="dialogueStatusText" class="dialogue-status-text"></span>
+            <span id="whisperConnectAction" class="whisper-action-text sr-whisper"></span>
+          </button>
+          <span id="deferredPill" class="deferred-pill hidden"></span>
+        </div>
 
-        <!-- Segment 3 (Right): Strictly 2 circular Liquid Glass buttons + floating More popover -->
+        <!-- Top-Right Corner: Strictly 2 tiny circular Pro Liquid Glass orbs (Ocean Wave theme + Settings / ADMIN_KEY) -->
         <div class="nb-right">
-          <button id="btnThemeWorkspace" class="liquid-glass liquid-glass-btn theme-toggle-btn" data-liquid-glass="pill" type="button" aria-label="Toggle theme">
+          <button id="btnThemeWorkspace" class="liquid-glass liquid-glass-btn corner-orb theme-toggle-btn" data-liquid-glass="pill" type="button" aria-label="Toggle theme">
             <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="4.1" />
               <path d="M12 2.6v2.2M12 19.2v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.6 12h2.2M19.2 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" />
@@ -356,7 +350,7 @@
             </svg>
           </button>
 
-          <button id="btnWorkspaceMenu" class="liquid-glass liquid-glass-btn workspace-menu-btn" data-liquid-glass="pill" type="button" aria-label="Node & preferences" aria-haspopup="true" aria-expanded="false" aria-controls="workspaceMenuPopover">
+          <button id="btnWorkspaceMenu" class="liquid-glass liquid-glass-btn corner-orb workspace-menu-btn" data-liquid-glass="pill" type="button" aria-label="Settings & ADMIN_KEY" aria-haspopup="true" aria-expanded="false" aria-controls="workspaceMenuPopover">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <circle cx="5.5" cy="12" r="1.65" />
               <circle cx="12" cy="12" r="1.65" />
@@ -364,7 +358,7 @@
             </svg>
           </button>
 
-          <!-- Floating Liquid Glass Popover (houses handle/profile, language, coral vortex sync, API key, focus, genesis & node bridge) -->
+          <!-- Floating Pro Liquid Glass Settings / ADMIN_KEY Popover -->
           <div id="workspaceMenuPopover" class="workspace-popover liquid-glass liquid-glass-strong hidden" data-liquid-glass="strong" role="menu" aria-label="Node & preferences">
             <button id="userHandleChip" class="popover-profile-row" type="button" role="menuitem" title="Profile & Pairing">
               <span class="popover-avatar" aria-hidden="true">
@@ -391,6 +385,17 @@
             </div>
 
             <div class="popover-sep" role="separator"></div>
+
+            <button id="btnOpenEdgeAdmin" class="popover-item" type="button" role="menuitem">
+              <span class="popover-item-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M3.6 9h16.8M3.6 15h16.8M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18" />
+                </svg>
+                <span data-i18n="menuEdgeAdmin"></span>
+              </span>
+              <span id="edgeAdminStatusBadge" class="popover-meta-tag"></span>
+            </button>
 
             <button id="btnSyncVortex" class="popover-item sync-vortex-btn" type="button" role="menuitem" aria-label="Save & Sync">
               <span class="popover-item-left">
@@ -426,15 +431,14 @@
               <span class="popover-chevron" aria-hidden="true">›</span>
             </button>
 
-            <button id="btnOpenEdgeAdmin" class="popover-item" type="button" role="menuitem">
+            <button id="btnSignOut" class="popover-item" type="button" role="menuitem" aria-label="Return to portal">
               <span class="popover-item-left">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M3.6 9h16.8M3.6 15h16.8M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18" />
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <path d="M16 17l5-5-5-5M21 12H9" />
                 </svg>
-                <span data-i18n="menuEdgeAdmin"></span>
+                <span data-i18n="menuBackPortal"></span>
               </span>
-              <span id="edgeAdminStatusBadge" class="popover-meta-tag"></span>
             </button>
 
             <div class="popover-sep" role="separator"></div>
@@ -447,40 +451,39 @@
         </div>
       </header>
 
-      <main class="nb-main">
-        <!-- TAB 1: ALI Proactive Dialogue Stream (clean floating ocean + Liquid Glass surface) -->
-        <section id="zone-dialogue" class="zone-panel">
-          <div class="dialogue-whisper-wrap" aria-live="polite">
-            <button id="dialogueWhisperBtn" class="dialogue-whisper-trigger" type="button" aria-expanded="false" aria-controls="standaloneBanner">
-              <span id="dialogueStatusDot" class="status-breath-dot mode-dmn" aria-hidden="true"></span>
-              <span id="dialogueStatusText" class="dialogue-status-text"></span>
-              <span class="whisper-sep" aria-hidden="true">·</span>
-              <span id="whisperConnectAction" class="whisper-action-text"></span>
-            </button>
-            <span id="deferredPill" class="deferred-pill hidden"></span>
+      <main class="nb-main vortex-stage-main">
+        <!-- Collapsible Liquid Glass node connection popover (hidden by default; zero exposed CLI bar above stage!) -->
+        <div id="standaloneBanner" class="connect-glass-sheet liquid-glass liquid-glass-strong hidden" data-liquid-glass="strong" role="region" aria-live="polite">
+          <div class="connect-glass-head">
+            <span id="standaloneBannerText" class="connect-glass-title"></span>
+            <button id="btnCloseConnectSheet" class="connect-glass-close" type="button" aria-label="Close">×</button>
           </div>
-
-          <!-- Collapsible Liquid Glass node connection panel (hidden by default; zero exposed CLI bar above chat!) -->
-          <div id="standaloneBanner" class="connect-glass-sheet liquid-glass liquid-glass-strong hidden" data-liquid-glass="strong" role="region" aria-live="polite">
-            <div class="connect-glass-head">
-              <span id="standaloneBannerText" class="connect-glass-title"></span>
-              <button id="btnCloseConnectSheet" class="connect-glass-close" type="button" aria-label="Close">×</button>
-            </div>
-            <p class="connect-glass-hint" data-i18n="connectSheetHint"></p>
-            <button id="btnCopyLaunchCmd" class="cmd-copy-pill" type="button" title="Copy launch command">
-              <span id="launchCmdLabel" class="cmd-copy-text">secdogie-life --hub https://ai.am000.dpdns.org</span>
-              <span id="launchCmdTag" class="cmd-copy-tag" data-i18n="copyCmd"></span>
-            </button>
-            <div class="connect-glass-actions">
-              <button id="btnRetryLocalProbe" class="glass-action-chip" data-liquid-glass="pill" type="button" data-i18n="btnRetryLocal"></button>
-              <button id="btnOpenPairFromBar" class="glass-action-chip" data-liquid-glass="pill" type="button" data-i18n="btnDidPair"></button>
-            </div>
+          <p class="connect-glass-hint" data-i18n="connectSheetHint"></p>
+          <button id="btnCopyLaunchCmd" class="cmd-copy-pill" type="button" title="Copy launch command">
+            <span id="launchCmdLabel" class="cmd-copy-text">secdogie-life --hub https://ai.am000.dpdns.org</span>
+            <span id="launchCmdTag" class="cmd-copy-tag" data-i18n="copyCmd"></span>
+          </button>
+          <div class="connect-glass-actions">
+            <button id="btnRetryLocalProbe" class="glass-action-chip" data-liquid-glass="pill" type="button" data-i18n="btnRetryLocal"></button>
+            <button id="btnOpenPairFromBar" class="glass-action-chip" data-liquid-glass="pill" type="button" data-i18n="btnDidPair"></button>
           </div>
+        </div>
 
-          <!-- Dynamic Socratic Arc Endogenous Inquiry Grounding Host (hidden unless epistemic entropy >= 0.75) -->
-          <div id="socraticInquiryHost" class="socratic-inquiry-host hidden" role="region" aria-live="polite"></div>
+        <!-- ELEMENT 2: Center Focal Monolith over Full-Viewport Living Consciousness Vortex (80%+ breathing room) -->
+        <section id="zone-dialogue" class="zone-panel vortex-dialogue-stage">
+          <div class="monolith-stage">
+            <!-- Dynamic Socratic Arc Endogenous Inquiry Grounding Card (hidden unless epistemic entropy >= 0.75) -->
+            <div id="socraticInquiryHost" class="socratic-inquiry-host hidden" role="region" aria-live="polite"></div>
 
-          <div id="dialogueStream" class="proactive-stream"></div>
+            <!-- Single serene floating Pro Liquid Glass squircle monolith (or expanded history stack when toggled) -->
+            <div id="dialogueStream" class="proactive-stream monolith-host"></div>
+
+            <!-- Quiet floating restore jewel shown ONLY after dismissing the monolith back into the Vortex -->
+            <button id="btnRestoreMonolith" class="monolith-restore-pill liquid-glass hidden" data-liquid-glass="pill" type="button">
+              <span class="status-breath-dot mode-dmn" aria-hidden="true"></span>
+              <span id="restoreMonolithLabel" data-i18n="monolithRestore"></span>
+            </button>
+          </div>
 
           <!-- Hidden in production; revealed strictly when URL includes ?demo=1 -->
           <details id="demoSimDock" class="demo-sim-dock hidden">
@@ -496,6 +499,7 @@
             </div>
           </details>
 
+          <!-- ELEMENT 3: Bottom Razor-Clean Pro Liquid Glass Input Pill -->
           <div class="composer-dock">
             <div id="replyContextBar" class="reply-context-bar liquid-glass hidden" data-liquid-glass="pill">
               <span id="replyContextText"></span>
@@ -504,16 +508,30 @@
             <form id="chatForm" class="composer-row">
               <div class="composer-pill liquid-glass liquid-glass-pill" data-liquid-glass="pill">
                 <input id="chatInput" type="text" autocomplete="off" />
+                <button class="send-circle-btn send-inline-orb" type="submit" aria-label="Send">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 19V5M6 11l6-6 6 6" />
+                  </svg>
+                </button>
               </div>
-              <button class="send-circle-btn liquid-glass liquid-glass-btn" data-liquid-glass="pill" type="submit" aria-label="Send">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M12 19V5M6 11l6-6 6 6" />
-                </svg>
-              </button>
             </form>
           </div>
         </section>
 
+        <!-- Slide-Over Pro Liquid Glass Control Sheet (Nodes / Multi-Domain Federation / Pulse / Sync / Apps) -->
+        <div id="controlSheetBackdrop" class="control-sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="controlSheetTitle">
+          <aside id="controlSheet" class="control-sheet liquid-glass liquid-glass-strong" data-liquid-glass="strong">
+            <div class="control-sheet-head">
+              <span id="controlSheetTitle" class="control-sheet-title" data-i18n="controlSheetTitle"></span>
+              <button id="btnCloseControlSheet" class="connect-glass-close" type="button" aria-label="Close">×</button>
+            </div>
+            <nav class="nb-tabs sheet-tabs liquid-glass liquid-glass-pill" data-liquid-glass="pill" aria-label="ALI Workspace">
+              <span id="nbTabIndicator" class="nb-tab-indicator" aria-hidden="true"></span>
+              <button class="nb-tab active" data-zone="pulse" data-i18n="navPulse"></button>
+              <button class="nb-tab" data-zone="sync" data-i18n="navSync"></button>
+              <button class="nb-tab" data-zone="downloads" data-i18n="navDownloads"></button>
+            </nav>
+            <div class="control-sheet-body">
         <!-- TAB 2: Living Stream-of-Computation Pulse + Super-Additive Multi-Node Topology -->
         <section id="zone-pulse" class="zone-panel hidden">
           <div class="editorial-head">
@@ -681,6 +699,9 @@
           <div class="sub-heading" data-i18n="fullRelHeading"></div>
           <div id="fullRelGrid" class="paper-list glass-list-panel liquid-glass" data-liquid-glass="card"></div>
         </section>
+          </div>
+        </aside>
+      </div>
       </main>
     </div>
   </div>

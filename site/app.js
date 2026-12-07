@@ -298,18 +298,16 @@ const FALLBACK_DOWNLOADS = {
 const COGNITIVE_MODES = ["dmn", "task", "sleep"];
 
 function getInitialTheme() {
-  const fromDom = document.documentElement.dataset.theme;
-  if (fromDom === "dark" || fromDom === "light") return fromDom;
   try {
     const saved = localStorage.getItem(STORAGE_THEME);
-    if (saved === "dark" || saved === "light") return saved;
+    if (saved === "light") return "light";
+    if (saved === "dark") return "dark";
   } catch {
     // Ignore storage access errors
   }
-  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-    return "dark";
-  }
-  return "light";
+  const fromDom = document.documentElement.dataset.theme;
+  if (fromDom === "light") return "light";
+  return "dark";
 }
 
 function safeGetStorage(key, fallback = "") {
@@ -3052,6 +3050,34 @@ function setConnectSheetOpen(open) {
   glassCompositor?.forceSync();
 }
 
+function setControlSheetOpen(open, zone = "") {
+  const backdrop = document.getElementById("controlSheetBackdrop");
+  const orb = document.getElementById("btnOpenControlSheet");
+  const next = Boolean(open);
+  if (backdrop) backdrop.classList.toggle("hidden", !next);
+  if (orb) orb.setAttribute("aria-expanded", next ? "true" : "false");
+  document.getElementById("zone-dialogue")?.classList.toggle("is-sheet-dimmed", next);
+  if (next) {
+    setWorkspaceMenuOpen(false);
+    setConnectSheetOpen(false);
+    const targetZone = zone && zone !== "dialogue" ? zone : state.sheetZone || "pulse";
+    state.sheetZone = targetZone;
+    for (const tab of document.querySelectorAll(".nb-tab")) {
+      tab.classList.toggle("active", tab.dataset.zone === targetZone);
+    }
+    for (const sec of document.querySelectorAll(".control-sheet-body .zone-panel")) {
+      sec.classList.toggle("hidden", sec.id !== `zone-${targetZone}`);
+    }
+    requestAnimationFrame(() => {
+      updateTabIndicator(true);
+      glassCompositor?.forceSync();
+    });
+  } else {
+    state.activeZone = "dialogue";
+    requestAnimationFrame(() => glassCompositor?.forceSync());
+  }
+}
+
 function showWorkspace(openStep2 = false, zone = "") {
   safeSetStorage(STORAGE_ENTERED, "1");
   stopPortalEngine();
@@ -3060,12 +3086,18 @@ function showWorkspace(openStep2 = false, zone = "") {
   document.getElementById("gardenScreen").classList.add("hidden");
   resetPortalLayers();
   document.getElementById("workspaceShell").classList.remove("hidden");
-  if (zone) switchZone(zone);
+  document.getElementById("zone-dialogue")?.classList.remove("hidden");
+  if (zone && zone !== "dialogue") {
+    setControlSheetOpen(true, zone);
+  } else {
+    setControlSheetOpen(false);
+  }
   if (openStep2) {
     document.getElementById("step2Modal").classList.remove("hidden");
   }
   syncUsernameInputs();
   glassCompositor?.resume();
+  syncVortexPhysics();
   requestAnimationFrame(() => {
     updateTabIndicator(true);
     glassCompositor?.forceSync();
@@ -3081,6 +3113,7 @@ function showCover() {
   }
   setWorkspaceMenuOpen(false);
   setConnectSheetOpen(false);
+  setControlSheetOpen(false);
   document.getElementById("workspaceShell").classList.add("hidden");
   document.getElementById("step2Modal").classList.add("hidden");
   document.getElementById("traceDrawerBackdrop").classList.add("hidden");
@@ -3094,13 +3127,13 @@ function showCover() {
 function switchZone(zone) {
   state.activeZone = zone;
   setWorkspaceMenuOpen(false);
-  if (zone !== "dialogue") setConnectSheetOpen(false);
-  for (const tab of document.querySelectorAll(".nb-tab")) {
-    tab.classList.toggle("active", tab.dataset.zone === zone);
+  document.getElementById("zone-dialogue")?.classList.remove("hidden");
+  if (zone === "dialogue" || !zone) {
+    setControlSheetOpen(false);
+    return;
   }
-  for (const sec of document.querySelectorAll(".zone-panel")) {
-    sec.classList.toggle("hidden", sec.id !== `zone-${zone}`);
-  }
+  state.sheetZone = zone;
+  setControlSheetOpen(true, zone);
   requestAnimationFrame(() => {
     updateTabIndicator(false);
     glassCompositor?.forceSync();
@@ -3263,139 +3296,357 @@ function renderDialogueStream() {
   }
 
   const stream = document.getElementById("dialogueStream");
+  const restoreBtn = document.getElementById("btnRestoreMonolith");
   if (!stream) return;
   stream.innerHTML = "";
   const freshId = state.freshStreamId;
+  const items = state.streamItems || [];
+  const aliItems = items.filter((x) => x.role !== "user");
 
-  for (const item of state.streamItems) {
-    if (item.role === "user") {
-      const uDiv = document.createElement("div");
-      uDiv.className = `stream-user-turn liquid-glass${item.id === freshId ? " is-fresh" : ""}`;
-      uDiv.dataset.liquidGlass = "user";
-      if (item.replyToProv) {
-        const ref = document.createElement("div");
-        ref.className = "stream-reply-ref";
-        ref.textContent = `↩ ${item.replyToProv}`;
-        uDiv.appendChild(ref);
+  if (!items.length) {
+    stream.classList.add("is-empty");
+    stream.classList.remove("is-history-open");
+    if (restoreBtn) restoreBtn.classList.add("hidden");
+    state.freshStreamId = null;
+    syncVortexPhysics();
+    glassCompositor?.forceSync();
+    return;
+  }
+
+  stream.classList.remove("is-empty");
+
+  // Dismissed state: pure unobstructed Living Vortex with one quiet floating restore jewel
+  if (state.monolithDismissed && !state.historyExpanded) {
+    stream.classList.remove("is-history-open");
+    if (restoreBtn) restoreBtn.classList.remove("hidden");
+    state.freshStreamId = null;
+    syncVortexPhysics();
+    glassCompositor?.forceSync();
+    return;
+  }
+  if (restoreBtn) restoreBtn.classList.add("hidden");
+
+  if (state.historyExpanded) {
+    // Expandable scrollable Pro Liquid Glass stream (opened only via toggle or upward swipe)
+    stream.classList.add("is-history-open");
+    const strip = document.createElement("div");
+    strip.className = "history-header-strip";
+    const countSpan = document.createElement("span");
+    countSpan.textContent = `${t("monolithHistory")} · ${items.length}`;
+    const focusBtn = document.createElement("button");
+    focusBtn.type = "button";
+    focusBtn.className = "monolith-icon-btn";
+    focusBtn.textContent = `${t("monolithFocus")} ⌃`;
+    focusBtn.addEventListener("click", () => {
+      state.historyExpanded = false;
+      renderDialogueStream();
+    });
+    strip.append(countSpan, focusBtn);
+    stream.appendChild(strip);
+
+    for (const item of items) {
+      if (item.role === "user") {
+        const uCard = document.createElement("div");
+        uCard.className = "history-turn-card is-user-turn liquid-glass";
+        uCard.dataset.liquidGlass = "user";
+        uCard.textContent = item.text;
+        stream.appendChild(uCard);
+        continue;
       }
-      const txt = document.createElement("div");
-      txt.textContent = item.text;
-      uDiv.appendChild(txt);
-      stream.appendChild(uDiv);
-      continue;
-    }
-
-    const card = document.createElement("article");
-    card.className = `stream-card-ali liquid-glass${item.kind === "risk" ? " is-risk" : ""}${item.id === freshId ? " is-fresh" : ""}`;
-    card.dataset.liquidGlass = "card";
-
-    const head = document.createElement("div");
-    head.className = "stream-card-head";
-    const prov = document.createElement("div");
-    prov.className = "stream-provenance";
-    const dot = document.createElement("span");
-    dot.className = `prov-dot ${item.kind || ""}`;
-    const provText = document.createElement("span");
-    provText.textContent = itemProv(item);
-    prov.append(dot, provText);
-
-    const ts = document.createElement("span");
-    ts.className = "paper-row-mono";
-    ts.style.marginTop = "0";
-    ts.textContent = item.ts;
-    head.append(prov, ts);
-
-    const body = document.createElement("div");
-    body.className = "stream-body";
-    body.textContent = itemText(item);
-
-    card.append(head, body);
-
-    if (item.fuzzyCandidate && !item.aliasResolved) {
-      const confirmRow = document.createElement("div");
-      confirmRow.className = "alias-confirm-row";
-      const okBtn = document.createElement("button");
-      okBtn.type = "button";
-      okBtn.className = "ink-text-link";
-      okBtn.textContent = t("confirmAlias");
-      const sep = document.createElement("span");
-      sep.className = "ink-dot";
-      sep.textContent = "·";
-      const noBtn = document.createElement("button");
-      noBtn.type = "button";
-      noBtn.className = "ink-text-link";
-      noBtn.textContent = t("rejectAlias");
-
-      okBtn.addEventListener("click", () => {
-        triggerCoralVortexSync(() => {
-          saveConfirmedAlias(item.fuzzyCandidate);
-          item.aliasResolved = `${t("aliasSaved")}：${item.fuzzyCandidate.displayQuery} → ${item.fuzzyCandidate.canonical}`;
-          renderDialogueStream();
-        });
-      });
-      noBtn.addEventListener("click", () => {
-        item.aliasResolved = t("aliasDismissed");
+      const hCard = document.createElement("article");
+      hCard.className = `history-turn-card liquid-glass${item.kind === "risk" ? " is-risk" : ""}`;
+      hCard.dataset.liquidGlass = "card";
+      const meta = document.createElement("div");
+      meta.className = "history-turn-meta";
+      const pSpan = document.createElement("span");
+      pSpan.textContent = itemProv(item);
+      const tSpan = document.createElement("span");
+      tSpan.textContent = item.ts || "";
+      meta.append(pSpan, tSpan);
+      const body = document.createElement("div");
+      body.className = "history-turn-text";
+      body.textContent = itemText(item);
+      hCard.append(meta, body);
+      hCard.addEventListener("click", () => {
+        state.focusedItemId = item.id;
+        state.historyExpanded = false;
         renderDialogueStream();
       });
-      confirmRow.append(okBtn, sep, noBtn);
-      card.appendChild(confirmRow);
-    } else if (item.aliasResolved) {
-      const note = document.createElement("div");
-      note.className = "paper-row-meta";
-      note.style.marginTop = "6px";
-      note.textContent = item.aliasResolved;
-      card.appendChild(note);
+      stream.appendChild(hCard);
     }
-
-    const hasArcTrace = Boolean(item.arcDecision && item.arcDecision.action);
-    if ((item.traces && item.traces.length) || hasArcTrace) {
-      const details = document.createElement("details");
-      details.className = "self-trace-details";
-      const summary = document.createElement("summary");
-      summary.className = "self-trace-summary";
-      const stepCount = (item.traces ? item.traces.length : 0) + (hasArcTrace ? 1 : 0);
-      summary.textContent = `${t("edgeSelfTraceSummary")} (${stepCount})`;
-      details.appendChild(summary);
-      const list = document.createElement("div");
-      list.className = "self-trace-list";
-      if (hasArcTrace) {
-        const arcRow = document.createElement("div");
-        arcRow.className = "self-trace-row";
-        arcRow.textContent = `arc=${item.arcDecision.action} · ${item.arcDecision.rationale_code || ""}`;
-        list.appendChild(arcRow);
-      }
-      for (const tr of item.traces || []) {
-        const row = document.createElement("div");
-        row.className = "self-trace-row";
-        row.textContent = `${tr.title}: ${tr.detail}`;
-        list.appendChild(row);
-      }
-      details.appendChild(list);
-      card.appendChild(details);
-    }
-
-    const footer = document.createElement("div");
-    footer.className = "stream-footer";
-    const replyBtn = document.createElement("button");
-    replyBtn.type = "button";
-    replyBtn.className = "ink-text-link";
-    replyBtn.textContent = t("replyToThis");
-    replyBtn.addEventListener("click", () => setReplyContext(item));
-    footer.appendChild(replyBtn);
-
-    if (item.traces && item.traces.length) {
-      const traceBtn = document.createElement("button");
-      traceBtn.type = "button";
-      traceBtn.className = "trace-whisper-btn";
-      traceBtn.textContent = `· ${t("traceToggle")}`;
-      traceBtn.addEventListener("click", () => openTraceDrawer(item.traces));
-      footer.appendChild(traceBtn);
-    }
-
-    card.appendChild(footer);
-    stream.appendChild(card);
+    state.freshStreamId = null;
+    syncVortexPhysics();
+    glassCompositor?.forceSync();
+    return;
   }
+
+  // DEFAULT STAGE: Active floating Pro Liquid Glass conversation emerging out of the Living Vortex
+  stream.classList.remove("is-history-open");
+  const isRestoring = Boolean(state.restoringFromVortex);
+  const freshUserId = state.freshUserId || null;
+  let activeIdx = items.length - 1;
+  if (state.focusedItemId) {
+    const found = items.findIndex((x) => x.id === state.focusedItemId);
+    if (found >= 0) activeIdx = found;
+  }
+
+  // Helper: smoothly fold the dialogue back into the vortex eye before revealing the restore jewel
+  const dismissIntoVortex = (cardEl) => {
+    if (cardEl && !prefersReducedMotion()) {
+      cardEl.classList.add("is-dissolving-to-vortex");
+      spawnVortexEmergeRipple("inward");
+      setTimeout(() => {
+        state.monolithDismissed = true;
+        renderDialogueStream();
+      }, 210);
+    } else {
+      state.monolithDismissed = true;
+      renderDialogueStream();
+    }
+  };
+
+  // Helper: build sleek right-aligned user liquid glass bubble
+  const buildUserBubble = (uItem, receding = false) => {
+    const uEl = document.createElement("div");
+    const isFreshUser = !receding && uItem.id === freshUserId;
+    uEl.className = `vortex-bubble-user liquid-glass${receding ? " is-receding" : ""}${isFreshUser ? " is-user-emerge" : ""}`;
+    uEl.dataset.liquidGlass = "user";
+    uEl.textContent = uItem.text;
+    if (receding) {
+      uEl.title = t("monolithHistory");
+      uEl.addEventListener("click", () => {
+        state.historyExpanded = true;
+        renderDialogueStream();
+      });
+    }
+    return uEl;
+  };
+
+  const activeItem = items[activeIdx];
+  // Build compact floating window (up to 4 items: 1 receding prior exchange + active exchange)
+  const windowStart = state.focusedItemId
+    ? Math.max(0, activeItem.role !== "user" && activeIdx > 0 && items[activeIdx - 1].role === "user" ? activeIdx - 1 : activeIdx)
+    : Math.max(0, activeIdx - 3);
+  const hiddenCount = windowStart;
+
+  if (hiddenCount > 0) {
+    const olderBtn = document.createElement("button");
+    olderBtn.type = "button";
+    olderBtn.className = "vortex-older-pill liquid-glass";
+    olderBtn.dataset.liquidGlass = "pill";
+    olderBtn.textContent = `↑ ${hiddenCount} · ${t("monolithHistory")}`;
+    olderBtn.addEventListener("click", () => {
+      state.historyExpanded = true;
+      renderDialogueStream();
+    });
+    stream.appendChild(olderBtn);
+  }
+
+  // Render receding prior turns & the paired active user bubble above the focal monolith
+  const pairedUserIdx =
+    activeItem.role !== "user" && activeIdx > 0 && items[activeIdx - 1].role === "user"
+      ? activeIdx - 1
+      : -1;
+  for (let i = windowStart; i < activeIdx; i += 1) {
+    const prev = items[i];
+    if (prev.role === "user") {
+      stream.appendChild(buildUserBubble(prev, i !== pairedUserIdx));
+      continue;
+    }
+    const rCard = document.createElement("article");
+    rCard.className = "vortex-bubble-receding liquid-glass";
+    rCard.dataset.liquidGlass = "card";
+    rCard.title = t("monolithFocus");
+    const rMeta = document.createElement("div");
+    rMeta.className = "history-turn-meta";
+    const rProv = document.createElement("span");
+    rProv.textContent = itemProv(prev);
+    const rTs = document.createElement("span");
+    rTs.textContent = prev.ts || "";
+    rMeta.append(rProv, rTs);
+    const rTxt = document.createElement("div");
+    rTxt.className = "vortex-receding-text";
+    rTxt.textContent = itemText(prev);
+    rCard.append(rMeta, rTxt);
+    rCard.addEventListener("click", () => {
+      state.focusedItemId = prev.id;
+      state.restoringFromVortex = true;
+      renderDialogueStream();
+    });
+    stream.appendChild(rCard);
+  }
+
+  // When user just pressed Enter and SecDogie is thinking: float the user bubble + live thinking jewel in the vortex eye!
+  if (activeItem.role === "user") {
+    stream.appendChild(buildUserBubble(activeItem, false));
+    if (state.busySending) {
+      const think = document.createElement("div");
+      think.className = "vortex-thinking-bubble liquid-glass";
+      think.dataset.liquidGlass = "pill";
+      think.setAttribute("role", "status");
+      think.setAttribute("aria-label", "Thinking");
+      for (let d = 0; d < 3; d += 1) {
+        const dotEl = document.createElement("span");
+        dotEl.className = "vortex-thinking-dot";
+        dotEl.setAttribute("aria-hidden", "true");
+        think.appendChild(dotEl);
+      }
+      stream.appendChild(think);
+    }
+    state.freshStreamId = null;
+    state.freshUserId = null;
+    state.restoringFromVortex = false;
+    syncVortexPhysics();
+    glassCompositor?.forceSync();
+    return;
+  }
+
+  const shouldEmerge = activeItem.id === freshId || isRestoring;
+  const card = document.createElement("article");
+  card.className = `focal-monolith liquid-glass${activeItem.kind === "risk" ? " is-risk" : ""}${activeItem.id === freshId ? " is-fresh" : ""}${shouldEmerge ? " is-emerging-from-vortex" : ""}`;
+  card.dataset.liquidGlass = "card";
+
+  // Subtle touch swipe gestures: swipe up -> history stream, swipe down -> dissolve back into Vortex
+  let touchStartY = 0;
+  card.addEventListener(
+    "touchstart",
+    (ev) => {
+      touchStartY = ev.touches?.[0]?.clientY || 0;
+    },
+    { passive: true },
+  );
+  card.addEventListener(
+    "touchend",
+    (ev) => {
+      if (!touchStartY) return;
+      const dy = (ev.changedTouches?.[0]?.clientY || touchStartY) - touchStartY;
+      touchStartY = 0;
+      if (dy < -48 && items.length > 1) {
+        state.historyExpanded = true;
+        renderDialogueStream();
+      } else if (dy > 58) {
+        dismissIntoVortex(card);
+      }
+    },
+    { passive: true },
+  );
+
+  const bar = document.createElement("div");
+  bar.className = "monolith-bar";
+
+  const ident = document.createElement("div");
+  ident.className = "monolith-identity";
+  const dot = document.createElement("span");
+  dot.className = `prov-dot ${activeItem.kind || "dmn"}`;
+  const provSpan = document.createElement("span");
+  provSpan.textContent = itemProv(activeItem);
+  ident.append(dot, provSpan);
+
+  const controls = document.createElement("div");
+  controls.className = "monolith-controls";
+
+  if (items.length > 1) {
+    const histBtn = document.createElement("button");
+    histBtn.id = "btnToggleHistory";
+    histBtn.type = "button";
+    histBtn.className = "monolith-icon-btn";
+    histBtn.title = t("monolithHistory");
+    const aliPos = Math.max(1, aliItems.indexOf(activeItem) + 1);
+    histBtn.textContent = aliItems.length > 1 ? `${aliPos}/${aliItems.length} ⌄` : `${items.length} ⌄`;
+    histBtn.addEventListener("click", () => {
+      state.historyExpanded = true;
+      renderDialogueStream();
+    });
+    controls.appendChild(histBtn);
+  }
+
+  if (activeItem.traces && activeItem.traces.length) {
+    const trBtn = document.createElement("button");
+    trBtn.type = "button";
+    trBtn.className = "monolith-icon-btn";
+    trBtn.title = t("traceToggle");
+    trBtn.setAttribute("aria-label", t("traceToggle"));
+    trBtn.textContent = "◌";
+    trBtn.addEventListener("click", () => openTraceDrawer(activeItem.traces));
+    controls.appendChild(trBtn);
+  }
+
+  const dismissBtn = document.createElement("button");
+  dismissBtn.type = "button";
+  dismissBtn.className = "monolith-icon-btn";
+  dismissBtn.title = t("monolithDismiss");
+  dismissBtn.setAttribute("aria-label", t("monolithDismiss"));
+  dismissBtn.textContent = "×";
+  dismissBtn.addEventListener("click", () => {
+    dismissIntoVortex(card);
+  });
+  controls.appendChild(dismissBtn);
+
+  bar.append(ident, controls);
+  card.appendChild(bar);
+
+  const body = document.createElement("div");
+  body.className = "monolith-body";
+  body.textContent = itemText(activeItem);
+  card.appendChild(body);
+
+  if (activeItem.fuzzyCandidate && !activeItem.aliasResolved) {
+    const confirmRow = document.createElement("div");
+    confirmRow.className = "alias-confirm-row";
+    const okBtn = document.createElement("button");
+    okBtn.type = "button";
+    okBtn.className = "ink-text-link";
+    okBtn.textContent = t("confirmAlias");
+    const sep = document.createElement("span");
+    sep.className = "ink-dot";
+    sep.textContent = "·";
+    const noBtn = document.createElement("button");
+    noBtn.type = "button";
+    noBtn.className = "ink-text-link";
+    noBtn.textContent = t("rejectAlias");
+    okBtn.addEventListener("click", () => {
+      triggerCoralVortexSync(() => {
+        saveConfirmedAlias(activeItem.fuzzyCandidate);
+        activeItem.aliasResolved = `${t("aliasSaved")}：${activeItem.fuzzyCandidate.displayQuery} → ${activeItem.fuzzyCandidate.canonical}`;
+        renderDialogueStream();
+      });
+    });
+    noBtn.addEventListener("click", () => {
+      activeItem.aliasResolved = t("aliasDismissed");
+      renderDialogueStream();
+    });
+    confirmRow.append(okBtn, sep, noBtn);
+    card.appendChild(confirmRow);
+  } else if (activeItem.aliasResolved) {
+    const note = document.createElement("div");
+    note.className = "paper-row-meta";
+    note.style.marginTop = "10px";
+    note.textContent = activeItem.aliasResolved;
+    card.appendChild(note);
+  }
+
+  if (activeItem.arcDecision && activeItem.arcDecision.action) {
+    const details = document.createElement("details");
+    details.className = "self-trace-details";
+    const summary = document.createElement("summary");
+    summary.className = "self-trace-summary";
+    summary.textContent = `${t("edgeSelfTraceSummary")} · ${activeItem.arcDecision.action}`;
+    details.appendChild(summary);
+    const list = document.createElement("div");
+    list.className = "self-trace-list";
+    const arcRow = document.createElement("div");
+    arcRow.className = "self-trace-row";
+    arcRow.textContent = `arc=${activeItem.arcDecision.action} · ${activeItem.arcDecision.rationale_code || ""}`;
+    list.appendChild(arcRow);
+    details.appendChild(list);
+    card.appendChild(details);
+  }
+
+  stream.appendChild(card);
   state.freshStreamId = null;
+  state.freshUserId = null;
+  state.restoringFromVortex = false;
+  syncVortexPhysics();
   glassCompositor?.forceSync();
 }
 
@@ -3403,6 +3654,11 @@ async function handleHumanReply(raw) {
   const text = (raw || "").trim();
   if (!text || state.busySending) return;
   state.busySending = true;
+  state.monolithDismissed = false;
+  state.focusedItemId = null;
+
+  spawnVortexIntakeParticles();
+  glassCompositor?.setVortexState({ mode: "task", energy: 0.44, contract: 0.52, pulse: 0.34 });
 
   try {
     const replyCtx = state.replyingTo;
@@ -3419,6 +3675,7 @@ async function handleHumanReply(raw) {
       ts: nowTimeLabel(),
       ts_ms: Date.now(),
     };
+    state.freshUserId = userItem.id;
     state.streamItems.push(userItem);
     renderDialogueStream();
 
@@ -3553,13 +3810,19 @@ async function handleHumanReply(raw) {
       await callBrain("append_dialogue", { entry: replyItem }).catch(() => {});
     }
 
+    spawnVortexEmergeRipple("outward");
+    glassCompositor?.setVortexState({ mode: "dmn", energy: 0.24, contract: 0.18, pulse: 0.18 });
     renderDialogueStream();
     renderPulseCanvas();
     renderSyncInspector();
-    window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+    if (state.historyExpanded) {
+      const streamEl = document.getElementById("dialogueStream");
+      if (streamEl) streamEl.scrollTop = streamEl.scrollHeight;
+    }
     await persistE2EETurn(text, replyText);
   } finally {
     state.busySending = false;
+    syncVortexPhysics();
   }
 }
 
@@ -4825,6 +5088,7 @@ function renderEdgeFederationPanel() {
   }
   renderEdgePeerRows("edgePeerList", false);
   renderEdgePeerRows("edgeModalPeerList", true);
+  if (typeof syncVortexPhysics === "function") syncVortexPhysics();
 }
 
 function renderSocraticInquiryCard(intent) {
@@ -5111,6 +5375,268 @@ function initEdgeFederationControls() {
     await syncEdgePeersToWorker();
     await probeEdgePeersHealth();
   });
+
+  // Slide-over Pro Liquid Glass Control Sheet (Nodes / Multi-Domain Federation / Pulse / Sync / Apps)
+  document.getElementById("btnOpenControlSheet")?.addEventListener("click", () => {
+    const backdrop = document.getElementById("controlSheetBackdrop");
+    const isOpen = backdrop && !backdrop.classList.contains("hidden");
+    setControlSheetOpen(!isOpen, state.sheetZone || "pulse");
+  });
+  document.getElementById("btnCloseControlSheet")?.addEventListener("click", () => {
+    setControlSheetOpen(false);
+  });
+  document.getElementById("controlSheetBackdrop")?.addEventListener("click", (ev) => {
+    if (ev.target && ev.target.id === "controlSheetBackdrop") setControlSheetOpen(false);
+  });
+  document.getElementById("btnRestoreMonolith")?.addEventListener("click", () => {
+    state.monolithDismissed = false;
+    state.focusedItemId = null;
+    state.restoringFromVortex = true;
+    spawnVortexEmergeRipple("outward");
+    renderDialogueStream();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      setControlSheetOpen(false);
+      closeEdgeAdminModal();
+    }
+  });
+}
+
+function syncVortexPhysics() {
+  if (!glassCompositor || typeof glassCompositor.setVortexState !== "function") return;
+  const onlineNodes = state.nodes.filter((n) => n && n.online !== false).length;
+  let activeWorkers = 0;
+  let indexWorkers = 0;
+  if (edgeState.unlocked) {
+    if (String(edgeState.morphState || "").toUpperCase() === "EXTERNAL_SEARCH_INDEX") {
+      indexWorkers += 1;
+    } else {
+      activeWorkers += 1;
+    }
+  }
+  for (const origin of edgeState.peers) {
+    const h = edgeState.peerHealth[origin];
+    if (h?.reachable === false) continue;
+    if (String(h?.morphState || "").toUpperCase() === "EXTERNAL_SEARCH_INDEX") {
+      indexWorkers += 1;
+    } else {
+      activeWorkers += 1;
+    }
+  }
+  glassCompositor.setVortexState({
+    mode: state.busySending ? "task" : state.cognitiveMode || "dmn",
+    activeNodes: Math.max(1, onlineNodes + activeWorkers),
+    indexNodes: indexWorkers,
+  });
+}
+
+let intakeRafId = 0;
+const vortexVfxState = {
+  streaks: [],
+  ripples: [],
+  motes: [],
+};
+
+function ensureVortexVfxLoop() {
+  if (intakeRafId || typeof window === "undefined" || prefersReducedMotion()) return;
+  const canvas = document.getElementById("intakeParticleCanvas");
+  if (!canvas || !canvas.getContext) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const resize = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 800;
+    const bw = Math.round(w * dpr);
+    const bh = Math.round(h * dpr);
+    if (canvas.width !== bw || canvas.height !== bh) {
+      canvas.width = bw;
+      canvas.height = bh;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { w, h };
+  };
+
+  const step = (now) => {
+    const { w, h } = resize();
+    ctx.clearRect(0, 0, w, h);
+
+    // 1. Intake Bezier streams curving from bottom pill into the vortex eye
+    const nextStreaks = [];
+    for (const p of vortexVfxState.streaks) {
+      const elapsed = (now - p.t0) / 1000;
+      const local = (elapsed - p.delay) / p.dur;
+      if (local < 0) {
+        nextStreaks.push(p);
+        continue;
+      }
+      if (local >= 1) continue;
+      nextStreaks.push(p);
+      const e = 1 - Math.pow(1 - local, 2.35);
+      const inv = 1 - e;
+      const x = inv * inv * p.sx + 2 * inv * e * p.ctrlX + e * e * p.tx;
+      const y = inv * inv * p.sy + 2 * inv * e * p.ctrlY + e * e * p.ty;
+      const ePrev = Math.max(0, e - 0.12);
+      const invP = 1 - ePrev;
+      const px = invP * invP * p.sx + 2 * invP * ePrev * p.ctrlX + ePrev * ePrev * p.tx;
+      const py = invP * invP * p.sy + 2 * invP * ePrev * p.ctrlY + ePrev * ePrev * p.ty;
+      const alpha = Math.sin(local * Math.PI) * 0.68;
+
+      ctx.strokeStyle = `rgba(${p.color}, ${(alpha * 0.62).toFixed(3)})`;
+      ctx.lineWidth = p.radius;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(${p.color}, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, p.radius * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    vortexVfxState.streaks = nextStreaks;
+
+    // 2. Concentric liquid wave rings when a dialogue card emerges from / dissolves into the vortex
+    const nextRipples = [];
+    for (const r of vortexVfxState.ripples) {
+      const elapsed = (now - r.t0) / 1000;
+      const local = (elapsed - r.delay) / r.dur;
+      if (local < 0) {
+        nextRipples.push(r);
+        continue;
+      }
+      if (local >= 1) continue;
+      nextRipples.push(r);
+      const e = 1 - Math.pow(1 - local, 2.6);
+      const prog = r.inward ? 1 - e : e;
+      const radius = r.rMin + (r.rMax - r.rMin) * prog;
+      const alpha = Math.sin(local * Math.PI) * r.maxAlpha * (1 - local * 0.35);
+      ctx.strokeStyle = `rgba(${r.color}, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = r.width * (1 - prog * 0.45);
+      ctx.beginPath();
+      ctx.ellipse(r.cx, r.cy, radius * 1.16, radius * 0.78, r.tilt, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    vortexVfxState.ripples = nextRipples;
+
+    // 3. Soft spiraling mist motes emerging outward from the eye behind the rising glass card
+    const nextMotes = [];
+    for (const m of vortexVfxState.motes) {
+      const elapsed = (now - m.t0) / 1000;
+      const local = (elapsed - m.delay) / m.dur;
+      if (local < 0) {
+        nextMotes.push(m);
+        continue;
+      }
+      if (local >= 1) continue;
+      nextMotes.push(m);
+      const e = 1 - Math.pow(1 - local, 2.2);
+      const prog = m.inward ? 1 - e : e;
+      const ang = m.ang0 + m.spin * e;
+      const dist = m.rMin + (m.rMax - m.rMin) * prog;
+      const mx = m.cx + Math.cos(ang) * dist * 1.18;
+      const my = m.cy + Math.sin(ang) * dist * 0.72;
+      const alpha = Math.sin(local * Math.PI) * 0.56;
+      ctx.fillStyle = `rgba(${m.color}, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, m.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    vortexVfxState.motes = nextMotes;
+
+    if (vortexVfxState.streaks.length || vortexVfxState.ripples.length || vortexVfxState.motes.length) {
+      intakeRafId = requestAnimationFrame(step);
+    } else {
+      ctx.clearRect(0, 0, w, h);
+      intakeRafId = 0;
+    }
+  };
+
+  intakeRafId = requestAnimationFrame(step);
+}
+
+function spawnVortexIntakeParticles() {
+  if (typeof window === "undefined" || prefersReducedMotion()) return;
+  const form = document.getElementById("chatForm");
+  const w = window.innerWidth || 1280;
+  const h = window.innerHeight || 800;
+  const rect = form?.getBoundingClientRect();
+  const originX = rect ? rect.left + rect.width * 0.5 : w * 0.5;
+  const originY = rect ? rect.top + rect.height * 0.5 : h - 54;
+  const spanX = rect ? Math.min(rect.width * 0.40, 190) : 130;
+  const targetX = w * 0.5;
+  const targetY = h * 0.49;
+  const now = performance.now();
+
+  for (let i = 0; i < 18; i += 1) {
+    const spread = ((i / 17) * 2 - 1) * spanX + (Math.random() - 0.5) * 24;
+    const isCoral = i % 6 === 0;
+    vortexVfxState.streaks.push({
+      t0: now,
+      sx: originX + spread,
+      sy: originY + (Math.random() - 0.5) * 8,
+      tx: targetX + (Math.random() - 0.5) * 18,
+      ty: targetY + (Math.random() - 0.5) * 14,
+      ctrlX: targetX + spread * 0.72 + (Math.random() > 0.5 ? 1 : -1) * (46 + Math.random() * 64),
+      ctrlY: (originY + targetY) * 0.5 + (Math.random() - 0.5) * 38,
+      delay: Math.random() * 0.14,
+      dur: 0.48 + Math.random() * 0.24,
+      radius: 1.2 + Math.random() * 1.6,
+      color: isCoral ? "223, 108, 93" : i % 2 === 0 ? "136, 174, 214" : "222, 234, 248",
+    });
+  }
+  ensureVortexVfxLoop();
+}
+
+function spawnVortexEmergeRipple(direction = "outward") {
+  if (typeof window === "undefined" || prefersReducedMotion()) return;
+  const inward = direction === "inward";
+  const w = window.innerWidth || 1280;
+  const h = window.innerHeight || 800;
+  const cx = w * 0.5;
+  const cy = h * 0.49;
+  const baseR = Math.min(w, h) * 0.34;
+  const now = performance.now();
+
+  const rings = inward ? 1 : 2;
+  for (let i = 0; i < rings; i += 1) {
+    vortexVfxState.ripples.push({
+      t0: now,
+      cx,
+      cy,
+      inward,
+      delay: i * 0.11,
+      dur: inward ? 0.32 : 0.72 + i * 0.16,
+      rMin: 26,
+      rMax: baseR * (0.86 + i * 0.28),
+      width: i === 0 ? 1.4 : 1.0,
+      maxAlpha: i === 0 ? 0.34 : 0.20,
+      tilt: (i === 0 ? -0.06 : 0.08),
+      color: i === 0 ? "220, 234, 248" : "136, 174, 214",
+    });
+  }
+  const moteCount = inward ? 8 : 14;
+  for (let j = 0; j < moteCount; j += 1) {
+    const isCoral = j % 5 === 0;
+    vortexVfxState.motes.push({
+      t0: now,
+      cx,
+      cy,
+      inward,
+      ang0: (j / moteCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.32,
+      spin: (inward ? -1 : 1) * (0.45 + Math.random() * 0.40),
+      rMin: 22 + Math.random() * 16,
+      rMax: baseR * (0.55 + Math.random() * 0.58),
+      delay: Math.random() * 0.10,
+      dur: inward ? 0.30 : 0.62 + Math.random() * 0.26,
+      radius: 1.1 + Math.random() * 1.4,
+      color: isCoral ? "223, 108, 93" : j % 2 === 0 ? "148, 182, 218" : "226, 237, 248",
+    });
+  }
+  ensureVortexVfxLoop();
 }
 
 boot();
