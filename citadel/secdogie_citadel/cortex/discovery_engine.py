@@ -3497,6 +3497,74 @@ class AutonomousDiscoveryEngine:
             elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 3),
         )
 
+    def create_research_station(
+        self,
+        *,
+        station_dir: str | Path | None = None,
+        agenda: Any | None = None,
+        role: str = "solo",
+        num_plates: int = 8,
+        plate_codec: str = "auto",
+        limits: SandboxLimits | None = None,
+        scheduler: Any | None = None,
+        on_proactive_brief: Any | None = None,
+        seed: int = 261206,
+    ) -> Any:
+        """Upgrade this engine into a persistent multi-generation ``ResearchStation`` (v2)."""
+        from .research_station import ResearchStation
+
+        root = Path(station_dir) if station_dir is not None else (
+            self.archive.archive_dir / "research_station" if self.archive.archive_dir is not None else None
+        )
+        return ResearchStation(
+            self,
+            station_dir=root,
+            agenda=agenda,
+            node_id=self.node_id,
+            role=role,
+            num_plates=num_plates,
+            plate_codec=plate_codec,
+            limits=limits,
+            scheduler=scheduler,
+            on_proactive_brief=on_proactive_brief,
+            seed=seed,
+        )
+
+    def run_research_campaign(
+        self,
+        *,
+        track: str = "all",
+        problem_ids: Sequence[str] = (),
+        max_generations: int = 3,
+        budget_minutes: float | None = None,
+        time_budget_sec: float | None = None,
+        station_dir: str | Path | None = None,
+        agenda: Any | None = None,
+        role: str = "solo",
+        scheduler: Any | None = None,
+        emit_proactive: bool = True,
+        locale: str = "zh",
+    ) -> Any:
+        """Run a bounded multi-generation ``ResearchStation`` v2 campaign on this engine."""
+        station = self.create_research_station(
+            station_dir=station_dir,
+            agenda=agenda,
+            role=role,
+            scheduler=scheduler,
+        )
+        try:
+            return station.run_campaign(
+                track=track,
+                problem_ids=problem_ids,
+                max_generations=max_generations,
+                budget_minutes=budget_minutes,
+                time_budget_sec=time_budget_sec,
+                emit_proactive=emit_proactive,
+                locale=locale,
+            )
+        finally:
+            station.close()
+
 
 def run_specialized_mesh_cycle(
     seed: DiscoverySeed,

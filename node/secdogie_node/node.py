@@ -257,7 +257,13 @@ class Node:
                                                    active=Endpoint("local", *self.channel.address)))
             self.router = SessionRouter(self.mux, accept=self._accept)
             self.policy.attach(self.mux, may_send=self.apps.contains)
-            admin.serve(self.mux, {"status": self.status, "genesis_status": self.genesis_status},
+            admin.serve(
+                self.mux,
+                {
+                    "status": self.status,
+                    "genesis_status": self.genesis_status,
+                    "research_status": self.research_status,
+                },
                         may_send=self.apps.contains)
         except Exception:
             self.channel.close()
@@ -1285,6 +1291,78 @@ class Node:
             if text:
                 self._send(system_status(f"proactive[{prov}]: {text}"))
         return emitted
+
+    def research_status(self) -> dict[str, Any]:
+        """Return read-only status of the attached ``ResearchStation v2`` (if ``life_daemon`` is attached)."""
+        with self._lock:
+            daemon = self.life_daemon
+        if daemon is None or not hasattr(daemon, "research_snapshot"):
+            return {
+                "state": "detached",
+                "node_did": self.identity.did,
+                "notebook_entries": 0,
+                "archive_verified_count": 0,
+                "v4_plate_count": 0,
+            }
+        snap = dict(daemon.research_snapshot())
+        snap["state"] = "attached"
+        return snap
+
+    def run_idle_research(
+        self,
+        *,
+        track: str = "all",
+        budget_minutes: float = 0.25,
+        max_generations: int = 2,
+        problem_ids: tuple[str, ...] = (),
+        locale: str = "zh",
+    ) -> dict[str, Any] | None:
+        """Run a bounded multi-generation research slice via the attached ``LifeDaemon``."""
+        with self._lock:
+            daemon = self.life_daemon
+        if daemon is None or not hasattr(daemon, "run_research_cycle"):
+            return None
+        rep, events = daemon.run_research_cycle(
+            track=track,
+            budget_minutes=budget_minutes,
+            max_generations=max_generations,
+            problem_ids=problem_ids,
+            locale=locale,
+        )
+        self.flush_proactive_events()
+        out = rep.to_dict() if hasattr(rep, "to_dict") else dict(rep)
+        out["proactive_emitted"] = len(events)
+        return out
+
+    def export_research_checkpoint(self) -> dict[str, Any] | None:
+        """Export signed Pareto frontier checkpoint (30B ``HippocampalAnchor`` slab + DID envelope)."""
+        with self._lock:
+            daemon = self.life_daemon
+        if daemon is None or not hasattr(daemon, "export_research_checkpoint"):
+            return None
+        return dict(daemon.export_research_checkpoint())
+
+    def merge_research_checkpoint(
+        self,
+        checkpoint: dict[str, Any],
+        *,
+        allowed_dids: set[str] | None = None,
+        require_did_signatures: bool = True,
+    ) -> dict[str, int]:
+        """Fail-closed merge of a peer's signed Pareto frontier checkpoint (requires explicit ``allowed_dids``)."""
+        with self._lock:
+            daemon = self.life_daemon
+        if daemon is None or not hasattr(daemon, "merge_research_checkpoint"):
+            return {"added_discoveries": 0, "added_pareto": 0, "added_anchors": 0, "rejected": 1}
+        if require_did_signatures and not allowed_dids:
+            return {"added_discoveries": 0, "added_pareto": 0, "added_anchors": 0, "rejected": 1}
+        return dict(
+            daemon.merge_research_checkpoint(
+                checkpoint,
+                allowed_dids=set(allowed_dids) if allowed_dids else set(),
+                require_did_signatures=require_did_signatures,
+            )
+        )
 
     # -- the work -----------------------------------------------------------------------
 
