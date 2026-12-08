@@ -1,0 +1,103 @@
+name: rufa-ios-ipa
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: rufa-ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-and-package-ipa:
+    name: Build rufa iOS (macos-26), XCTest & Unsigned IPA
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Print Xcode & Swift toolchain versions
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Validate 1024x1024 opaque RGB AppIcon (mirrored Delta mark, zero alpha)
+        run: |
+          ICON="ios/SecDogieLifeApp/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+          test -f "$ICON"
+          sips -g pixelWidth -g pixelHeight -g hasAlpha "$ICON"
+          WIDTH="$(sips -g pixelWidth "$ICON" | awk '/pixelWidth:/ {print $2}')"
+          HEIGHT="$(sips -g pixelHeight "$ICON" | awk '/pixelHeight:/ {print $2}')"
+          HAS_ALPHA="$(sips -g hasAlpha "$ICON" | awk '/hasAlpha:/ {print $2}')"
+          test "$WIDTH" = "1024"
+          test "$HEIGHT" = "1024"
+          test "$HAS_ALPHA" = "no"
+
+      - name: Verify zero did:key UI exposure & strict Keychain-only ADMIN_KEY storage
+        run: |
+          if grep -Rn '"did:key' ios/SecDogieLifeApp/Sources/; then
+            echo "::error::User-facing iOS UI must never expose did:key strings"
+            exit 1
+          fi
+          if grep -Rn 'UserDefaults.*adminKey\|UserDefaults.*admin_key' ios/SecDogieLifeApp/Sources/; then
+            echo "::error::ADMIN_KEY must strictly reside in iOS Keychain, never UserDefaults"
+            exit 1
+          fi
+          grep -q 'kSecClassGenericPassword' ios/SecDogieLifeApp/Sources/RufaKeychainStore.swift
+          echo "iOS security & zero-friction UI gate passed."
+
+      - name: Run SwiftPM XCTest suite (15B Decay Memory, 16K VSA, SDMEM001 & BackgroundTasks)
+        working-directory: ios/SecDogieLife
+        run: swift test --verbose
+
+      - name: Install XcodeGen & generate SecDogieLifeApp.xcodeproj
+        working-directory: ios
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate --spec project.yml
+          test -d SecDogieLifeApp.xcodeproj
+
+      - name: Build unsigned iOS Release app (generic/platform=iOS)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project SecDogieLifeApp.xcodeproj \
+            -scheme SecDogieLifeApp \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package unsigned rufa-v1.1.0-unsigned.ipa artifact
+        working-directory: ios
+        run: |
+          APP_BUNDLE="build/DerivedData/Build/Products/Release-iphoneos/SecDogieLifeApp.app"
+          test -d "$APP_BUNDLE"
+          DISPLAY_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP_BUNDLE/Info.plist")"
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_BUNDLE/Info.plist")"
+          echo "Bundled iOS App: CFBundleDisplayName=$DISPLAY_NAME, CFBundleShortVersionString=$VERSION"
+          test "$DISPLAY_NAME" = "rufa"
+          test "$VERSION" = "1.1.0"
+
+          rm -rf build/ipa_stage dist
+          mkdir -p build/ipa_stage/Payload dist
+          cp -R "$APP_BUNDLE" build/ipa_stage/Payload/SecDogieLifeApp.app
+
+          (cd build/ipa_stage && zip -qry ../../dist/rufa-v1.1.0-unsigned.ipa Payload)
+          test -f dist/rufa-v1.1.0-unsigned.ipa
+          unzip -l dist/rufa-v1.1.0-unsigned.ipa | grep -q "Payload/SecDogieLifeApp.app/Info.plist"
+          ls -lh dist/rufa-v1.1.0-unsigned.ipa
+          shasum -a 256 dist/rufa-v1.1.0-unsigned.ipa
+
+      - name: Upload unsigned rufa IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rufa-v1.1.0-unsigned-ipa
+          path: ios/dist/rufa-v1.1.0-unsigned.ipa
+          retention-days: 30
+          if-no-files-found: error

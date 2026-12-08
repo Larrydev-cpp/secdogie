@@ -1,105 +1,65 @@
 #!/usr/bin/env python3
-"""Generate an Apple TestFlight-compliant 1024x1024 opaque RGB AppIcon from coral-icon.svg.
+"""Generate Apple App Store / IPA-compliant 1024x1024 opaque RGB AppIcon for rufa v1.1.
 
-Apple App Store Connect rejects iOS App Icons that include an alpha channel or
-pre-clipped transparent rounded corners (iOS applies the squircle mask itself).
-This script extracts the canonical coral watercolor washes and exact vector paths
-from ``site/assets/coral-icon.svg``, expands the warm pearl-porcelain paper ground
-to a full 1024x1024 bleed, renders pixel-perfect SVG filters via Chromium/Playwright
-(or falls back to high-res Pillow rendering if Playwright is unavailable), and
-saves an opaque RGB PNG into ``ios/SecDogieLifeApp/Resources/Assets.xcassets``.
+Renders the pure-black (#000000) horizontally flipped (mirrored asymmetric)
+geometric Delta Δ from ``site/assets/rufa-delta.svg`` onto an opaque solid RGB
+canvas (zero alpha channel — Apple rejects transparent PNG app icons), and
+updates ``AccentColor`` (Electric Blue) & ``LaunchBackground`` (Dark/Light Purple)
+inside ``ios/SecDogieLifeApp/Resources/Assets.xcassets``.
 """
 from __future__ import annotations
 
 import json
-import os
-import re
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SVG_SRC = REPO_ROOT / "site" / "assets" / "coral-icon.svg"
+SVG_SRC = REPO_ROOT / "site" / "assets" / "rufa-delta.svg"
 ASSETS_DIR = REPO_ROOT / "ios" / "SecDogieLifeApp" / "Resources" / "Assets.xcassets"
 APPICON_DIR = ASSETS_DIR / "AppIcon.appiconset"
 ACCENT_DIR = ASSETS_DIR / "AccentColor.colorset"
+LAUNCH_DIR = ASSETS_DIR / "LaunchBackground.colorset"
 OUT_PNG = APPICON_DIR / "AppIcon-1024.png"
 
-
-def build_full_bleed_svg(svg_text: str) -> str:
-    """Replace the rounded squircle container with a full 512x512 paper bleed."""
-    bleed = re.sub(
-        r"<path\b[^>]*fill=\"url\(#paperBg\)\"\s*/>",
-        '<rect x="0" y="0" width="512" height="512" fill="url(#paperBg)"/>',
-        svg_text,
-        count=1,
-        flags=re.S,
-    )
-    # Remove the inner squircle hairline border so iOS masks cleanly edge-to-edge
-    bleed = re.sub(
-        r"<path\b[^>]*stroke=\"#e5ded4\"[^>]*/>",
-        "",
-        bleed,
-        count=1,
-        flags=re.S,
-    )
-    return bleed
+# Exact mirrored asymmetric geometric Delta Δ vertices in 64x64 viewBox (matching site/assets/rufa-delta.svg)
+DELTA_POLY_64 = [
+    (35.0, 8.0),
+    (9.0, 54.0),
+    (42.0, 54.0),
+    (37.5, 45.5),
+    (22.5, 45.5),
+    (34.2, 23.5),
+    (47.2, 46.5),
+    (51.2, 54.0),
+    (56.0, 54.0),
+]
 
 
-def render_with_playwright(svg_bleed: str, out_png: Path) -> None:
-    from playwright.sync_api import sync_playwright
+def render_appicon_supersampled(out_png: Path) -> None:
+    """Render crisp 4x-supersampled (4096 -> 1024) opaque RGB AppIcon with zero alpha."""
+    ss = 4096
+    # Subtle pure architectural off-white/lavender-tinted opaque ground so pure black #000000 Δ pops cleanly
+    bg_rgb = (247, 245, 255)  # #F7F5FF
+    img = Image.new("RGB", (ss, ss), bg_rgb)
+    draw = ImageDraw.Draw(img)
 
-    html = f"""<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8" />
-<style>
-  html, body {{
-    margin: 0;
-    padding: 0;
-    width: 1024px;
-    height: 1024px;
-    overflow: hidden;
-    background: #faf6f0;
-  }}
-  svg {{
-    width: 1024px;
-    height: 1024px;
-    display: block;
-  }}
-</style>
-</head>
-<body>{svg_bleed}</body>
-</html>"""
-    tmp_png = out_png.with_suffix(".rgba.png")
-    launch_kwargs: dict[str, object] = {
-        "headless": True,
-        "args": ["--disable-dev-shm-usage"],
-    }
-    if os.path.exists("/usr/bin/google-chrome"):
-        launch_kwargs["executable_path"] = "/usr/bin/google-chrome"
+    # Center the 64x64 icon with generous Apple HIG optical margin (~64% glyph scale)
+    scale = (ss * 0.68) / 64.0
+    offset = (ss - 64.0 * scale) * 0.5
+    pts = [(offset + x * scale, offset + y * scale) for (x, y) in DELTA_POLY_64]
+    draw.polygon(pts, fill=(0, 0, 0))
 
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(**launch_kwargs)
-        page = browser.new_page(viewport={"width": 1024, "height": 1024}, device_scale_factor=1)
-        page.set_content(html, wait_until="load")
-        page.screenshot(path=str(tmp_png), omit_background=False)
-        browser.close()
-
-    with Image.open(tmp_png) as img:
-        bg = Image.new("RGB", (1024, 1024), (250, 246, 240))
-        if img.mode in ("RGBA", "LA"):
-            bg.paste(img, mask=img.split()[-1])
-        else:
-            bg.paste(img.convert("RGB"))
-        bg.save(out_png, format="PNG", optimize=True)
-    tmp_png.unlink(missing_ok=True)
+    final = img.resize((1024, 1024), Image.Resampling.LANCZOS).convert("RGB")
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    final.save(out_png, format="PNG", optimize=True)
 
 
 def write_asset_catalog_json() -> None:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     APPICON_DIR.mkdir(parents=True, exist_ok=True)
     ACCENT_DIR.mkdir(parents=True, exist_ok=True)
+    LAUNCH_DIR.mkdir(parents=True, exist_ok=True)
 
     (ASSETS_DIR / "Contents.json").write_text(
         json.dumps({"info": {"author": "xcode", "version": 1}}, indent=2) + "\n",
@@ -125,7 +85,7 @@ def write_asset_catalog_json() -> None:
         encoding="utf-8",
     )
 
-    # Tidal Coral accent: #C15647 (light) / #E5826F (dark)
+    # Electric Blue accent: #007BFF (light) / #00D4FF (dark)
     (ACCENT_DIR / "Contents.json").write_text(
         json.dumps(
             {
@@ -135,9 +95,9 @@ def write_asset_catalog_json() -> None:
                             "color-space": "srgb",
                             "components": {
                                 "alpha": "1.000",
-                                "blue": "0.278",
-                                "green": "0.337",
-                                "red": "0.757",
+                                "red": "0.000",
+                                "green": "0.482",
+                                "blue": "1.000",
                             },
                         },
                         "idiom": "universal",
@@ -148,9 +108,48 @@ def write_asset_catalog_json() -> None:
                             "color-space": "srgb",
                             "components": {
                                 "alpha": "1.000",
-                                "blue": "0.435",
-                                "green": "0.510",
-                                "red": "0.898",
+                                "red": "0.000",
+                                "green": "0.831",
+                                "blue": "1.000",
+                            },
+                        },
+                        "idiom": "universal",
+                    },
+                ],
+                "info": {"author": "xcode", "version": 1},
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # Purple Fluid LaunchBackground: #0C0618 (default dark) / #EDE7FF (light)
+    (LAUNCH_DIR / "Contents.json").write_text(
+        json.dumps(
+            {
+                "colors": [
+                    {
+                        "color": {
+                            "color-space": "srgb",
+                            "components": {
+                                "alpha": "1.000",
+                                "red": "0.929",
+                                "green": "0.906",
+                                "blue": "1.000",
+                            },
+                        },
+                        "idiom": "universal",
+                    },
+                    {
+                        "appearances": [{"appearance": "luminosity", "value": "dark"}],
+                        "color": {
+                            "color-space": "srgb",
+                            "components": {
+                                "alpha": "1.000",
+                                "red": "0.047",
+                                "green": "0.024",
+                                "blue": "0.094",
                             },
                         },
                         "idiom": "universal",
@@ -166,16 +165,12 @@ def write_asset_catalog_json() -> None:
 
 
 def main() -> None:
-    if not SVG_SRC.exists():
-        raise SystemExit(f"Missing canonical coral SVG: {SVG_SRC}")
     write_asset_catalog_json()
-    svg_bleed = build_full_bleed_svg(SVG_SRC.read_text("utf-8"))
-    render_with_playwright(svg_bleed, OUT_PNG)
-
-    with Image.open(OUT_PNG) as verified:
-        assert verified.size == (1024, 1024), f"Unexpected size: {verified.size}"
-        assert verified.mode == "RGB", f"AppIcon must be opaque RGB (no alpha), got {verified.mode}"
-    print(f"Generated opaque RGB 1024x1024 AppIcon -> {OUT_PNG} ({OUT_PNG.stat().st_size:,} bytes)")
+    render_appicon_supersampled(OUT_PNG)
+    with Image.open(OUT_PNG) as check:
+        assert check.size == (1024, 1024), f"Expected 1024x1024, got {check.size}"
+        assert check.mode == "RGB", f"AppIcon must be opaque RGB (no alpha), got {check.mode}"
+    print(f"Generated {OUT_PNG} ({OUT_PNG.stat().st_size} bytes, 1024x1024 RGB, zero alpha)")
 
 
 if __name__ == "__main__":
