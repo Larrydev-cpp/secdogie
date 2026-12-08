@@ -22,17 +22,16 @@ ACCENT_DIR = ASSETS_DIR / "AccentColor.colorset"
 LAUNCH_DIR = ASSETS_DIR / "LaunchBackground.colorset"
 OUT_PNG = APPICON_DIR / "AppIcon-1024.png"
 
-# Exact mirrored asymmetric geometric Delta Δ vertices in 64x64 viewBox (matching site/assets/rufa-delta.svg)
-DELTA_POLY_64 = [
-    (35.0, 8.0),
-    (9.0, 54.0),
-    (42.0, 54.0),
-    (37.5, 45.5),
-    (22.5, 45.5),
-    (34.2, 23.5),
-    (47.2, 46.5),
-    (51.2, 54.0),
+# Exact geometric Delta Δ (bold right edge) in 64x64 viewBox (matching site/assets/rufa-delta.svg)
+DELTA_OUTER_64 = [
+    (32.0, 8.0),
     (56.0, 54.0),
+    (8.0, 54.0),
+]
+DELTA_INNER_64 = [
+    (27.1, 26.6),
+    (15.2, 49.5),
+    (39.0, 49.5),
 ]
 
 
@@ -44,11 +43,13 @@ def render_appicon_supersampled(out_png: Path) -> None:
     img = Image.new("RGB", (ss, ss), bg_rgb)
     draw = ImageDraw.Draw(img)
 
-    # Center the 64x64 icon with generous Apple HIG optical margin (~64% glyph scale)
+    # Center the 64x64 icon with generous Apple HIG optical margin (~68% glyph scale)
     scale = (ss * 0.68) / 64.0
     offset = (ss - 64.0 * scale) * 0.5
-    pts = [(offset + x * scale, offset + y * scale) for (x, y) in DELTA_POLY_64]
-    draw.polygon(pts, fill=(0, 0, 0))
+    outer_pts = [(offset + x * scale, offset + y * scale) for (x, y) in DELTA_OUTER_64]
+    inner_pts = [(offset + x * scale, offset + y * scale) for (x, y) in DELTA_INNER_64]
+    draw.polygon(outer_pts, fill=(0, 0, 0))
+    draw.polygon(inner_pts, fill=bg_rgb)
 
     final = img.resize((1024, 1024), Image.Resampling.LANCZOS).convert("RGB")
     out_png.parent.mkdir(parents=True, exist_ok=True)

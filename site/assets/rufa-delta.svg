@@ -1,4 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512" role="img" aria-label="rufa">
-  <!-- rufa v1.1 — Minimalist mirrored asymmetric geometric Delta Δ -->
-  <path d="M35 8L9 54H42L37.5 45.5H22.5L34.2 23.5L47.2 46.5L51.2 54H56L35 8Z" fill="#000000" />
+  <!-- rufa v1.1 — Minimalist geometric Delta Δ with bold right edge -->
+  <path fill-rule="evenodd" d="M32 8L56 54H8ZM27.1 26.6L15.2 49.5H39Z" fill="#000000" />
 </svg>

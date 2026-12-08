@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// Exact pure minimalist geometric horizontally flipped (mirrored asymmetric) Delta Δ
+/// Exact pure minimalist geometric Delta Δ with bold right edge
 /// matching ``site/assets/rufa-delta.svg`` (64x64 viewBox).
+/// Outer subpath is clockwise and inner cutout is counter-clockwise so both
+/// non-zero and even-odd fill rules produce a crisp hollow Delta mark.
 struct RufaDeltaShape: Shape {
     func path(in rect: CGRect) -> Path {
         let sx = rect.width / 64.0
@@ -14,21 +16,22 @@ struct RufaDeltaShape: Shape {
         }
 
         var path = Path()
-        path.move(to: pt(35.0, 8.0))
-        path.addLine(to: pt(9.0, 54.0))
-        path.addLine(to: pt(42.0, 54.0))
-        path.addLine(to: pt(37.5, 45.5))
-        path.addLine(to: pt(22.5, 45.5))
-        path.addLine(to: pt(34.2, 23.5))
-        path.addLine(to: pt(47.2, 46.5))
-        path.addLine(to: pt(51.2, 54.0))
+        // Outer equilateral triangle (clockwise)
+        path.move(to: pt(32.0, 8.0))
         path.addLine(to: pt(56.0, 54.0))
+        path.addLine(to: pt(8.0, 54.0))
+        path.closeSubpath()
+
+        // Inner cutout shifted left so the right diagonal leg is bold (counter-clockwise)
+        path.move(to: pt(27.1, 26.6))
+        path.addLine(to: pt(15.2, 49.5))
+        path.addLine(to: pt(39.0, 49.5))
         path.closeSubpath()
         return path
     }
 }
 
-/// Crisp pure-black geometric badge displaying the mirrored Delta Δ mark.
+/// Crisp pure-black geometric badge displaying the right-bolded Delta Δ mark.
 struct RufaDeltaBadge: View {
     var size: CGFloat = 40
     var cornerRadius: CGFloat = 12
@@ -49,7 +52,10 @@ struct RufaDeltaBadge: View {
                 )
 
             RufaDeltaShape()
-                .fill(invertedOnBlack ? Color.white : Color.black)
+                .fill(
+                    invertedOnBlack ? Color.white : Color.black,
+                    style: FillStyle(eoFill: true)
+                )
                 .frame(width: size * 0.56, height: size * 0.56)
         }
         .frame(width: size, height: size)

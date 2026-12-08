@@ -685,7 +685,7 @@ test("Tidal Coral UI purity: zero water-drop remnants, Ocean Wave & Coral Vortex
   // Avoid slow per-frame CPU feDisplacementMap SVG filter on iOS Safari WebKit
   assert.equal(html.includes("feDisplacementMap"), false);
   // Exact canonical rufa v1.1 mirrored geometric Delta SVG path (and zero legacy coral paths!)
-  assert.ok(html.includes("M35 8L9 54H42L37.5 45.5H22.5L34.2 23.5L47.2 46.5L51.2 54H56L35 8Z"));
+  assert.ok(html.includes("M32 8L56 54H8ZM27.1 26.6L15.2 49.5H39Z"));
   assert.equal(html.includes("M 118 394 Q 230 290 338 116"), false, "Legacy coral SVG path must be removed");
   assert.equal(html.includes("pairCodeInput"), false, "User-facing 6-digit pairing UI must be removed");
   assert.equal(html.includes("btnAuthDid"), false, "User-facing did:key login button must be removed");
@@ -693,7 +693,7 @@ test("Tidal Coral UI purity: zero water-drop remnants, Ocean Wave & Coral Vortex
   assert.ok(html.includes("museSocraticAuditList") && html.includes("museMem15bVal"), "Muse grouped Settings sheet required");
   // Verify rufa mirrored Delta vector asset is bundled
   const deltaSvg = readFileSync(new URL("../assets/rufa-delta.svg", import.meta.url), "utf8");
-  assert.ok(deltaSvg.includes("#000000") && deltaSvg.includes("M35 8L9 54H42L37.5 45.5H22.5L34.2 23.5L47.2 46.5L51.2 54H56L35 8Z"));
+  assert.ok(deltaSvg.includes("#000000") && deltaSvg.includes("M32 8L56 54H8ZM27.1 26.6L15.2 49.5H39Z"));
 
   const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   assert.ok(css.includes(':root[data-theme="light"]'));
