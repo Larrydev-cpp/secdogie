@@ -483,6 +483,157 @@ def iter_local_dir_plate_records(roots: Sequence[Path], *, max_records: int = 0)
                         return
 
 
+FRONTIER_PYRAMID_RATIOS: dict[int, float] = {
+    1: 0.03,  # Tier 1 · Low (basic arithmetic/axioms/single-step facts)
+    2: 0.10,  # Tier 2 · Low-Mid (linear/multi-var equations, single-function syntax)
+    3: 0.27,  # Tier 3 · Mid (rationals/variance/geometry, multi-module code)
+    4: 0.38,  # Tier 4 · High (competition math, multi-file debugging, crypto/protocol invariants)
+    5: 0.22,  # Tier 5 · Ultra-High (open frontier conjectures, formal theorem proving, extremal constructions)
+}
+assert abs(sum(FRONTIER_PYRAMID_RATIOS.values()) - 1.0) < 1e-9
+
+_TIER5_DOMAINS: frozenset[str] = frozenset(
+    {"formal_proof", "theorem_proving", "lean4", "z3", "open_frontier", "extremal", "research_station"}
+)
+_TIER4_DOMAINS: frozenset[str] = frozenset(
+    {"cryptography", "crypto", "protocol", "olympiad", "competition_math", "systems_debug", "security", "number_theory"}
+)
+_TIER3_DOMAINS: frozenset[str] = frozenset(
+    {"code", "python", "algorithms", "geometry", "statistics", "probability", "physics", "chemistry", "docs"}
+)
+_TIER2_DOMAINS: frozenset[str] = frozenset({"algebra", "equations", "syntax", "grammar", "intro_code"})
+
+
+def classify_curriculum_tier(record: PlateRecord) -> int:
+    """Assign a deterministic 1..5 difficulty tier for ``--curriculum frontier-pyramid``."""
+    payload = record.payload if isinstance(record.payload, dict) else {}
+    explicit = payload.get("difficulty_tier") or payload.get("tier") or payload.get("curriculum_tier")
+    if explicit is not None:
+        try:
+            t_int = int(explicit)
+            if 1 <= t_int <= 5:
+                return t_int
+        except (TypeError, ValueError):
+            pass
+
+    dom = str(record.domain or payload.get("domain") or "").strip().lower()
+    txt = str(record.text or "").lower()
+    n_triples = len(record.triples)
+
+    if dom in _TIER5_DOMAINS or any(
+        tok in txt for tok in ("theorem", "lean4", "smt2", "conjecture", "pareto frontier", "ramsey", "golomb", "sidon")
+    ):
+        return 5
+    if dom in _TIER4_DOMAINS or any(
+        tok in txt
+        for tok in ("ed25519", "invariant", "counterexample", "byzantine", "merkle", "replay", "threshold", "olympiad")
+    ):
+        return 4
+    if dom in _TIER3_DOMAINS or n_triples >= 3 or len(txt) >= 260:
+        return 3
+    if dom in _TIER2_DOMAINS or any(tok in txt for tok in ("solve", "equation", "function", "def ", "class ")):
+        return 2
+    return 1
+
+
+def apply_frontier_pyramid_curriculum(
+    records: Sequence[PlateRecord],
+    *,
+    target_total: int = 0,
+    seed: int = 261012,
+) -> tuple[list[PlateRecord], dict[str, Any]]:
+    """Filter and stratify ``records`` into the 5-tier inverted pyramid (3% / 10% / 27% / 38% / 22%).
+
+    Maximizes intelligence density per compressed GB by capping trivial Tier-1 samples
+    and concentrating capacity into Tier 3–5 multi-step, competition, crypto/protocol,
+    and open-frontier formal records.
+    """
+    buckets: dict[int, list[PlateRecord]] = {t: [] for t in range(1, 6)}
+    for rec in records:
+        buckets[classify_curriculum_tier(rec)].append(rec)
+
+    # Sort each tier deterministically by richness (triples + content length + stable hash tiebreak)
+    for tier, items in buckets.items():
+        items.sort(
+            key=lambda r: (
+                -len(r.triples),
+                -len(r.text),
+                hashlib.blake2b(f"{seed}:{tier}:{r.concept_id}".encode(), digest_size=8).hexdigest(),
+            )
+        )
+
+    avail = {t: len(buckets[t]) for t in range(1, 6)}
+    total_in = sum(avail.values())
+    if total_in == 0:
+        return [], {
+            "mode": "frontier-pyramid",
+            "target_ratios": dict(FRONTIER_PYRAMID_RATIOS),
+            "input_counts": avail,
+            "selected_counts": {t: 0 for t in range(1, 6)},
+            "actual_ratios": {t: 0.0 for t in range(1, 6)},
+            "input_total": 0,
+            "selected_total": 0,
+        }
+
+    # Determine total cohort budget: if all 5 tiers have samples and target_total==0, pick the
+    # largest exact-ratio cohort feasible without starving high tiers or letting Tier 1 dominate.
+    if target_total > 0:
+        budget = min(int(target_total), total_in)
+    else:
+        populated = [t for t in range(1, 6) if avail[t] > 0]
+        if len(populated) == 5:
+            # Largest N where every tier can supply its exact ratio share
+            max_exact = min(int(avail[t] / FRONTIER_PYRAMID_RATIOS[t]) for t in range(1, 6))
+            budget = max(1, min(total_in, max_exact))
+        else:
+            # Partial-tier corpus: preserve all Tier 3-5 while capping Tier 1 <= 5% and Tier 2 <= 15% of selected
+            high_count = avail[3] + avail[4] + avail[5]
+            if high_count > 0:
+                budget = min(total_in, max(high_count, round(high_count / 0.87)))
+            else:
+                budget = total_in
+
+    # Allocate exact quotas via largest-remainder rounding clipped to bucket availability
+    raw_quotas = {t: budget * FRONTIER_PYRAMID_RATIOS[t] for t in range(1, 6)}
+    quotas = {t: min(avail[t], int(raw_quotas[t])) for t in range(1, 6)}
+    remaining = max(0, budget - sum(quotas.values()))
+    # Distribute remainder prioritizing highest fractional deficit, preferring Tiers 4/3/5 over Tier 1
+    order = sorted(
+        range(1, 6),
+        key=lambda t: (-(raw_quotas[t] - int(raw_quotas[t])), -FRONTIER_PYRAMID_RATIOS[t]),
+    )
+    for t in order:
+        if remaining <= 0:
+            break
+        if quotas[t] < avail[t]:
+            quotas[t] += 1
+            remaining -= 1
+
+    # Hard cap: if Tier 3-5 exist, Tier 1 must never exceed max(1, ceil(budget * 0.05))
+    if (avail[3] + avail[4] + avail[5]) > 0:
+        t1_cap = max(1, int(round(budget * 0.05))) if avail[1] > 0 and budget >= 15 else min(avail[1], quotas[1])
+        quotas[1] = min(quotas[1], t1_cap)
+
+    selected: list[PlateRecord] = []
+    # Interleave high-to-low tiers deterministically so plate frames retain rich variety
+    for tier in (4, 3, 5, 2, 1):
+        selected.extend(buckets[tier][: quotas[tier]])
+
+    sel_total = len(selected)
+    sel_counts = {t: quotas[t] for t in range(1, 6)}
+    actual_ratios = {t: round(sel_counts[t] / max(1, sel_total), 4) for t in range(1, 6)}
+    report = {
+        "mode": "frontier-pyramid",
+        "target_ratios": dict(FRONTIER_PYRAMID_RATIOS),
+        "input_counts": avail,
+        "selected_counts": sel_counts,
+        "actual_ratios": actual_ratios,
+        "input_total": total_in,
+        "selected_total": sel_total,
+    }
+    return selected, report
+
+
 def compile_coordinate_plates(
     out_dir: str | Path,
     records: Sequence[PlateRecord] = (),
@@ -498,6 +649,8 @@ def compile_coordinate_plates(
     resume: bool = False,
     seed: int = 261012,
     register_weight_manifest: bool = False,
+    curriculum: str = "none",
+    curriculum_target: int = 0,
 ) -> dict[str, Any]:
     """Compile a resumable, SHA-256 verified ``SDMEM001`` v4 Coordinate-Plate store."""
     if target_compressed_gb <= 0:
@@ -508,9 +661,20 @@ def compile_coordinate_plates(
     if hot_plate_extra:
         hot_recs.extend(hot_plate_extra)
 
+    curriculum_report: dict[str, Any] | None = None
+    compile_records: Sequence[PlateRecord] = records
+    if curriculum == "frontier-pyramid":
+        compile_records, curriculum_report = apply_frontier_pyramid_curriculum(
+            records,
+            target_total=curriculum_target,
+            seed=seed,
+        )
+    elif curriculum != "none":
+        raise ValueError(f"Unsupported curriculum mode: {curriculum!r}")
+
     manifest = CoordinatePlateStore.build_from_records(
         out_dir,
-        records,
+        compile_records,
         num_plates=num_plates,
         vector_dim=vector_dim,
         codec=codec,
@@ -521,6 +685,13 @@ def compile_coordinate_plates(
         resume=resume,
         seed=seed,
     )
+    if curriculum_report is not None:
+        manifest["curriculum"] = curriculum_report
+        mp = Path(out_dir) / "plate_manifest.json"
+        if mp.is_file():
+            tmp_mp = mp.with_suffix(".json.tmp")
+            tmp_mp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp_mp, mp)
     if register_weight_manifest:
         root = Path(out_dir)
         wm_path = root / "weight_manifest.json"
@@ -541,6 +712,7 @@ def compile_coordinate_plates(
             "hot_plates": manifest["hot_plates"],
             "target_compressed_gb": manifest["target_compressed_gb"],
             "overall_compression_ratio": manifest["overall_compression_ratio"],
+            "curriculum": curriculum_report or {"mode": "none"},
         }
         tmp = wm_path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(wm, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -614,6 +786,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--codec", choices=("auto", "zstd", "lzma", "zlib"), default="auto", help="Per-plate frame codec (default: auto).")
     parser.add_argument("--frame-bytes", type=int, default=DEFAULT_V4_FRAME_BYTES, help="Seekable frame target size in bytes (default: 65536).")
     parser.add_argument("--dict-bytes", type=int, default=DEFAULT_V4_DICT_BYTES, help="Per-plate dictionary budget in bytes (default: 65536).")
+    parser.add_argument(
+        "--curriculum",
+        choices=("none", "frontier-pyramid"),
+        default="none",
+        help="Optional difficulty stratification curriculum (frontier-pyramid = 3%/10%/27%/38%/22% inverted pyramid).",
+    )
+    parser.add_argument(
+        "--curriculum-target",
+        type=int,
+        default=0,
+        help="Optional target selected record count under --curriculum frontier-pyramid (0 = maximal balanced cohort).",
+    )
     parser.add_argument("--source-jsonl", type=Path, action="append", default=[], help="Optional JSONL corpus file(s) (zero-pixel filtered).")
     parser.add_argument("--source-dir", type=Path, action="append", default=[], help="Optional authorized local code/doc directory.")
     parser.add_argument("--max-records", type=int, default=0, help="Optional max ingested extra records (0 = unlimited).")
@@ -646,6 +830,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         include_core_hot_plate=not args.no_core_plate,
         resume=args.resume,
         register_weight_manifest=args.register_weight_manifest,
+        curriculum=args.curriculum,
+        curriculum_target=args.curriculum_target,
     )
     ver_info: dict[str, Any] | None = None
     if args.verify:
@@ -675,7 +861,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 __all__ = [
     "DEFAULT_TARGET_COMPRESSED_GB",
+    "FRONTIER_PYRAMID_RATIOS",
+    "apply_frontier_pyramid_curriculum",
     "build_core_hot_plate_records",
+    "classify_curriculum_tier",
     "compile_coordinate_plates",
     "hot_mount_plate_store",
     "iter_jsonl_plate_records",

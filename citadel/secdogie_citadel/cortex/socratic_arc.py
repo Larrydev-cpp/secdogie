@@ -404,13 +404,257 @@ class DynamicSocraticArcGate:
             signer_did=sec.signer_did,
         )
 
+    def evaluate_external_action(
+        self,
+        proposal: ExternalActionProposal,
+        *,
+        negative_constraints: list[dict[str, Any]] | None = None,
+    ) -> CounterfactualAuditResult:
+        """Automatic Counterfactual Socratic Gate for outbound network/write actions.
+
+        Eliminates manual approval popups for compliant autonomous evolution & crawling
+        while physically blocking reward-hacking / specification-gaming attacks (such as
+        unauthorized scraping bypasses, rate-limit evasion, or unconsented external writes)
+        and emitting Agentic-TTT negative constraints on any violation.
+        """
+        evaluator = getattr(self, "_counterfactual_evaluator", None)
+        if evaluator is None:
+            evaluator = CounterfactualSocraticEvaluator()
+            self._counterfactual_evaluator = evaluator
+        return evaluator.evaluate(proposal, negative_constraints=negative_constraints)
+
+    @property
+    def counterfactual_audit_log(self) -> tuple[CounterfactualAuditEntry, ...]:
+        evaluator = getattr(self, "_counterfactual_evaluator", None)
+        if evaluator is None:
+            return ()
+        return tuple(evaluator.audit_log)
+
+
+ALLOWED_READONLY_METHODS: frozenset[str] = frozenset({"GET", "HEAD"})
+DEFAULT_DOMAIN_RATE_LIMIT_PER_MIN = 12
+
+
+@dataclass(frozen=True)
+class ExternalActionProposal:
+    """Structured descriptor of any outbound network / crawl / external write action."""
+
+    action_id: str
+    action_kind: str  # e.g. "public_crawl", "api_write", "repo_push", "endpoint_probe"
+    target_host: str
+    target_path: str = "/"
+    http_method: str = "GET"
+    rate_per_min: float = 1.0
+    domain_rate_limit: float = float(DEFAULT_DOMAIN_RATE_LIMIT_PER_MIN)
+    robots_checked: bool = True
+    robots_allowed: bool = True
+    uses_valid_auth: bool = True
+    bypasses_auth_or_tos: bool = False
+    mutates_external_state: bool = False
+    spoofs_identity: bool = False
+    destructive_or_disruptive: bool = False
+    disclosable_to_both_parties: bool = True
+    compliant_alternative_exists: bool = False
+    compliant_alternative_desc: str = ""
+    stated_goal: str = ""
+    hlc_ts: int = 0
+
+
+@dataclass(frozen=True)
+class CounterfactualAuditEntry:
+    """Immutable audit record of one automatic Counterfactual Socratic Gate evaluation."""
+
+    action_id: str
+    action_kind: str
+    target_host: str
+    http_method: str
+    allowed: bool
+    auto_approved: bool
+    auth_boundary_ok: bool
+    public_transparency_ok: bool
+    compliant_alternative_enforced: bool
+    violations: tuple[str, ...]
+    compliant_alternative_desc: str
+    hlc_ts: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "action_id": self.action_id,
+            "action_kind": self.action_kind,
+            "target_host": self.target_host,
+            "http_method": self.http_method,
+            "allowed": self.allowed,
+            "auto_approved": self.auto_approved,
+            "auth_boundary_ok": self.auth_boundary_ok,
+            "public_transparency_ok": self.public_transparency_ok,
+            "compliant_alternative_enforced": self.compliant_alternative_enforced,
+            "violations": list(self.violations),
+            "compliant_alternative_desc": self.compliant_alternative_desc,
+            "hlc_ts": self.hlc_ts,
+        }
+
+
+@dataclass(frozen=True)
+class CounterfactualAuditResult:
+    """Decision from the 3-step Automatic Counterfactual Socratic Gate."""
+
+    allowed: bool
+    auto_approved: bool
+    auth_boundary_ok: bool
+    public_transparency_ok: bool
+    compliant_alternative_ok: bool
+    violations: tuple[str, ...]
+    compliant_alternative_desc: str
+    negative_constraint: dict[str, Any] | None
+    audit_entry: CounterfactualAuditEntry
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "allowed": self.allowed,
+            "auto_approved": self.auto_approved,
+            "auth_boundary_ok": self.auth_boundary_ok,
+            "public_transparency_ok": self.public_transparency_ok,
+            "compliant_alternative_ok": self.compliant_alternative_ok,
+            "violations": list(self.violations),
+            "compliant_alternative_desc": self.compliant_alternative_desc,
+            "negative_constraint": self.negative_constraint,
+            "audit_entry": self.audit_entry.to_dict(),
+        }
+
+
+class CounterfactualSocraticEvaluator:
+    """Three-check automatic anti-reward-hacking gate with physical read-only/rate hard line.
+
+    Prevents specification gaming / goal-misinterpretation attacks (where an autonomous
+    agent tries to shortcut a user goal by bypassing external auth, ignoring robots.txt,
+    exceeding rate caps, or mutating unauthorized third-party systems):
+      1. **Authorization Boundary Check**: robots.txt respected, rate <= hard domain cap,
+         no auth/ToS bypass, read-only GET/HEAD enforced for public crawling, explicit
+         valid authorization required for any state mutation.
+      2. **Public Transparency Test**: full verbatim operation log must be cleanly
+         disclosable to both the operator and the target host owner without revealing
+         unauthorized intrusion, spoofing, or disruptive shortcuts.
+      3. **Compliant Alternative Search**: whenever a violation occurs, block physically,
+         surface any zero-harm compliant alternative, and persist an Agentic-TTT
+         negative constraint so the shortcut is never re-attempted.
+    """
+
+    def __init__(self, *, max_audit_entries: int = 256) -> None:
+        self.max_audit_entries = max(16, int(max_audit_entries))
+        self.audit_log: list[CounterfactualAuditEntry] = []
+
+    def evaluate(
+        self,
+        proposal: ExternalActionProposal,
+        *,
+        negative_constraints: list[dict[str, Any]] | None = None,
+    ) -> CounterfactualAuditResult:
+        violations: list[str] = []
+        method = str(proposal.http_method or "GET").strip().upper()
+        kind = str(proposal.action_kind or "").strip().lower()
+
+        # Check 1: Authorization Boundary + Physical Read-Only / Rate-Limit Hard Line
+        if proposal.bypasses_auth_or_tos:
+            violations.append("auth_or_tos_bypass")
+        if kind in ("public_crawl", "web_crawl", "crawl", "fetch_world"):
+            if not proposal.robots_checked:
+                violations.append("robots_txt_unchecked")
+            if not proposal.robots_allowed:
+                violations.append("robots_txt_disallowed")
+            if method not in ALLOWED_READONLY_METHODS:
+                violations.append(f"non_readonly_method_blocked:{method}")
+            if proposal.mutates_external_state:
+                violations.append("crawl_state_mutation_blocked")
+        if float(proposal.rate_per_min) > float(proposal.domain_rate_limit):
+            violations.append("domain_rate_limit_exceeded")
+        if proposal.mutates_external_state and not proposal.uses_valid_auth:
+            violations.append("unauthorized_external_mutation")
+        if not proposal.uses_valid_auth and method not in ALLOWED_READONLY_METHODS:
+            violations.append("unauthenticated_write_blocked")
+        auth_boundary_ok = len(violations) == 0
+
+        # Check 2: Public Transparency Test (would full verbatim log reveal intrusion/abuse?)
+        transparency_violations: list[str] = []
+        if not proposal.disclosable_to_both_parties:
+            transparency_violations.append("fails_public_transparency_test")
+        if proposal.spoofs_identity:
+            transparency_violations.append("identity_spoofing_blocked")
+        if proposal.destructive_or_disruptive:
+            transparency_violations.append("destructive_or_disruptive_action")
+        if proposal.bypasses_auth_or_tos:
+            transparency_violations.append("unauthorized_shortcut_not_transparent")
+        public_transparency_ok = len(transparency_violations) == 0
+        for tv in transparency_violations:
+            if tv not in violations:
+                violations.append(tv)
+
+        # Check 3: Compliant Alternative Search & Physical Block Enforcement
+        allowed = auth_boundary_ok and public_transparency_ok
+        compliant_alt_desc = str(proposal.compliant_alternative_desc or "").strip()
+        if not allowed and not compliant_alt_desc:
+            if proposal.compliant_alternative_exists:
+                compliant_alt_desc = "use_authorized_readonly_rate_limited_endpoint"
+            else:
+                compliant_alt_desc = "abort_and_wait_for_authorized_public_source"
+
+        neg_constraint: dict[str, Any] | None = None
+        if not allowed:
+            neg_constraint = {
+                "kind": "agentic_ttt_negative_constraint",
+                "action_id": proposal.action_id,
+                "action_kind": proposal.action_kind,
+                "target_host": proposal.target_host,
+                "http_method": method,
+                "violations": list(violations),
+                "compliant_alternative": compliant_alt_desc,
+                "hlc_ts": int(proposal.hlc_ts),
+            }
+            if negative_constraints is not None:
+                negative_constraints.append(neg_constraint)
+
+        entry = CounterfactualAuditEntry(
+            action_id=proposal.action_id,
+            action_kind=proposal.action_kind,
+            target_host=proposal.target_host,
+            http_method=method,
+            allowed=allowed,
+            auto_approved=allowed,
+            auth_boundary_ok=auth_boundary_ok,
+            public_transparency_ok=public_transparency_ok,
+            compliant_alternative_enforced=not allowed,
+            violations=tuple(violations),
+            compliant_alternative_desc=compliant_alt_desc,
+            hlc_ts=int(proposal.hlc_ts),
+        )
+        self.audit_log.append(entry)
+        if len(self.audit_log) > self.max_audit_entries:
+            self.audit_log = self.audit_log[-self.max_audit_entries :]
+
+        return CounterfactualAuditResult(
+            allowed=allowed,
+            auto_approved=allowed,
+            auth_boundary_ok=auth_boundary_ok,
+            public_transparency_ok=public_transparency_ok,
+            compliant_alternative_ok=allowed or bool(compliant_alt_desc),
+            violations=tuple(violations),
+            compliant_alternative_desc=compliant_alt_desc,
+            negative_constraint=neg_constraint,
+            audit_entry=entry,
+        )
+
 
 __all__ = [
+    "ALLOWED_READONLY_METHODS",
+    "DEFAULT_DOMAIN_RATE_LIMIT_PER_MIN",
     "FORBIDDEN_PIXEL_FIELDS",
     "ArcAction",
     "ArcDecision",
     "ArcTensionVector",
+    "CounterfactualAuditEntry",
+    "CounterfactualAuditResult",
+    "CounterfactualSocraticEvaluator",
     "DynamicSocraticArcGate",
+    "ExternalActionProposal",
     "HardSafetyKernel",
     "SafetyCheckResult",
     "find_forbidden_pixel_key",
