@@ -207,11 +207,11 @@ vec3 renderOrbitFilaments(vec2 p, float phase, float activeCount, float indexCou
     vec2 headPos = vec2(cos(targetAng), sin(targetAng)) * ringOff;
     float head = exp(-dot(p - headPos, p - headPos) * 5800.0);
     vec3 nodeCol = mix(
-      vec3(0.56, 0.71, 0.87),  // moonlit slate-silver
-      vec3(0.86, 0.46, 0.40),  // muted deep-sea coral accent
-      mod(fi, 3.0) == 0.0 ? 0.55 : 0.08
+      vec3(0.54, 0.45, 0.86),  // soft amethyst-lilac filament
+      vec3(0.00, 0.68, 1.00),  // high-clarity electric blue accent (#00AEFF)
+      mod(fi, 2.0) == 0.0 ? 0.62 : 0.14
     );
-    float inten = mix(0.18, 0.21, isDark) * (0.68 + 0.44 * energy);
+    float inten = mix(0.18, 0.24, isDark) * (0.65 + 0.50 * energy);
     outGlow += nodeCol * (radialHair * pow(wake, 2.4) * inten + head * (inten * 1.45));
   }
 
@@ -219,8 +219,8 @@ vec3 renderOrbitFilaments(vec2 p, float phase, float activeCount, float indexCou
   int nIdx = int(clamp(floor(indexCount + 0.5), 0.0, 6.0));
   if (nIdx > 0) {
     float outerR = 0.56;
-    float track = exp(-pow((r - outerR) / 0.0016, 2.0)) * mix(0.04, 0.055, isDark);
-    outGlow += vec3(0.50, 0.65, 0.82) * track;
+    float track = exp(-pow((r - outerR) / 0.0016, 2.0)) * mix(0.045, 0.065, isDark);
+    outGlow += vec3(0.42, 0.58, 0.96) * track;
     for (int j = 0; j < 6; j++) {
       if (j >= nIdx) break;
       float fj = float(j);
@@ -230,7 +230,7 @@ vec3 renderOrbitFilaments(vec2 p, float phase, float activeCount, float indexCou
       float radialHair = exp(-pow((r - outerR) / 0.0032, 2.0));
       vec2 headPos = vec2(cos(targetAng), sin(targetAng)) * outerR;
       float head = exp(-dot(p - headPos, p - headPos) * 6600.0);
-      outGlow += vec3(0.68, 0.80, 0.93) * (radialHair * pow(wake, 2.5) * 0.18 + head * 0.30);
+      outGlow += vec3(0.00, 0.83, 1.00) * (radialHair * pow(wake, 2.5) * 0.20 + head * 0.34);
     }
   }
 
@@ -238,126 +238,126 @@ vec3 renderOrbitFilaments(vec2 p, float phase, float activeCount, float indexCou
 }
 
 vec3 renderDarkVortex(vec2 uv, float viewAspect, float t, float scrollOff) {
-  // Nocturnal Nordic midnight-slate ocean palette (#040811 -> #162b4b) — calm, moody, never glaring
+  // rufa v1.1 Dark Purple Fluid (#0c0618 -> #1b0b36 -> #2d1159) — calm breathing void + Electric Blue inward pulse
   vec2 center = vec2(0.50, 0.49 - scrollOff * 0.04);
   vec2 p = (uv - center) * vec2(max(viewAspect, 0.56), 1.0);
   p *= mix(1.12, 0.88, clamp((viewAspect - 0.6) / 1.2, 0.0, 1.0));
 
   float r = length(p);
-  vec3 obsidianSea = vec3(0.014, 0.026, 0.052);   // #04070d deep night ocean bottom
-  vec3 midnightZen = vec3(0.036, 0.072, 0.142);   // #091224 upper starry sky zenith
-  vec3 slateHorizon = vec3(0.088, 0.162, 0.285);  // #162949 muted midnight-slate horizon
-  vec3 basaltDark = vec3(0.032, 0.044, 0.068);    // #080b11 cool charcoal trough for crisp glass contrast
+  vec3 voidPurple = vec3(0.047, 0.024, 0.094);    // #0c0618 deep cosmic plum void
+  vec3 royalNight = vec3(0.106, 0.043, 0.212);    // #1b0b36 dark purple zenith
+  vec3 velvetIris = vec3(0.176, 0.067, 0.349);    // #2d1159 silky violet mid-band
+  vec3 obsidianTrough = vec3(0.031, 0.014, 0.068);// #080411 dark trough for crisp glass contrast
 
-  // Soft vertical atmospheric sky-to-ocean wash (grounds floating silver-rimmed liquid glass)
-  float horizonBand = exp(-pow((uv.y - 0.62) / 0.28, 2.0));
-  vec3 col = mix(obsidianSea, midnightZen, smoothstep(0.08, 0.94, uv.y));
-  col = mix(col, slateHorizon, horizonBand * 0.68);
+  // Soft vertical atmospheric plum-to-indigo wash
+  float horizonBand = exp(-pow((uv.y - 0.56) / 0.32, 2.0));
+  vec3 col = mix(voidPurple, royalNight, smoothstep(0.06, 0.94, uv.y));
+  col = mix(col, velvetIris, horizonBand * 0.56);
 
-  // Subtle whisper of original Abyssal Reef silhouette at very low opacity for organic texture depth
-  vec2 drift = vec2(sin(t * 0.035) * 0.009, cos(t * 0.030) * 0.007);
+  // Preserve texture uniform bindings with whisper-low desaturated depth
+  vec2 drift = vec2(sin(t * 0.032) * 0.008, cos(t * 0.028) * 0.006);
   if (uTexReady.z > 0.5) {
     vec4 cave = texture(uCaveDark, reefCoverUv(uv, viewAspect, uTexAspects.z, 1.08, drift));
-    col = mix(col, adjustSat(cave.rgb, 0.32) * 0.14, cave.a * 0.09);
+    col = mix(col, adjustSat(cave.rgb, 0.20) * vec3(0.16, 0.10, 0.24), cave.a * 0.05);
   }
   if (uTexReady.w > 0.5) {
     vec4 frame = texture(uFrameDark, reefCoverUv(uv, viewAspect, uTexAspects.w, 1.06, -drift));
-    col = mix(col, adjustSat(frame.rgb, 0.28) * 0.12, frame.a * 0.08);
+    col = mix(col, adjustSat(frame.rgb, 0.18) * vec3(0.14, 0.09, 0.22), frame.a * 0.04);
   }
 
   float phase = t * max(uVortexSpeed, 0.10);
-  vec4 vf = sampleVortexField(p, phase, uVortexEnergy, uCoreContract);
+  // Centripetal inward vortex pull intensifies smoothly as uVortexEnergy / uCoreContract engage
+  float inwardPull = clamp(uCoreContract * 0.65 + uVortexEnergy * 0.55, 0.0, 1.2);
+  vec4 vf = sampleVortexField(p, phase * (1.0 + 0.45 * inwardPull), uVortexEnergy, uCoreContract);
   float billow = vf.x;
   float ridge = vf.y;
-  float coralFil = vf.z;
+  float accentFil = vf.z;
   float rs = vf.w;
 
-  // Desaturated nocturnal slate-blue & moonlit mist vortex folds (zero harsh neon cobalt/cyan)
-  vec3 deepSlate = vec3(0.055, 0.105, 0.192);     // #0e1b31 quiet deep current
-  vec3 mutedSteel = vec3(0.135, 0.228, 0.365);    // #223a5d soft dusk wave crest
-  vec3 moonMist = vec3(0.460, 0.585, 0.725);      // #7595b9 subtle moonlit sea-foam ridge
-  vec3 emberCoral = vec3(0.840, 0.435, 0.375);    // #d66f60 restrained coral hairline whisper
+  // Deep amethyst silk folds + cool lilac ridges + Electric Blue centripetal energy hairlines
+  vec3 deepAmethyst = vec3(0.145, 0.068, 0.285);   // #251149 velvety current
+  vec3 orchidSilk = vec3(0.295, 0.165, 0.515);     // #4b2a83 luminous violet fold
+  vec3 lilacMist = vec3(0.675, 0.580, 0.925);      // #ac94ec soft lavender ridge
+  vec3 electricBlue = vec3(0.000, 0.565, 1.000);   // #0090ff Electric Blue core accent
+  vec3 electricCyan = vec3(0.000, 0.831, 1.000);   // #00d4ff Electric Cyan rim shimmer
 
-  // Carve quiet basalt shadow troughs between liquid arms so refraction bends clear dark/light tones
-  col = mix(col, basaltDark, smoothstep(0.05, 0.52, 1.0 - billow) * smoothstep(0.95, 0.18, r) * 0.42);
-  col = mix(col, deepSlate, smoothstep(0.12, 0.72, billow) * 0.72);
-  col = mix(col, mutedSteel, smoothstep(0.44, 1.08, billow) * (0.44 + 0.14 * uVortexEnergy));
+  // Sculpt velvet shadow troughs between fluid arms so bottom pill glass bends rich contrast
+  col = mix(col, obsidianTrough, smoothstep(0.06, 0.54, 1.0 - billow) * smoothstep(0.98, 0.18, r) * 0.46);
+  col = mix(col, deepAmethyst, smoothstep(0.10, 0.72, billow) * 0.76);
+  col = mix(col, orchidSilk, smoothstep(0.42, 1.08, billow) * (0.42 + 0.18 * uVortexEnergy));
 
-  // Low-key moonlit hydrodynamic ridge caustics (~60% dimmer, velvety fluid refraction under glass bevels)
-  col += mix(mutedSteel, moonMist, 0.48) * ridge * (0.14 + 0.11 * uVortexEnergy);
+  // Silky lilac hydrodynamic ridges (brighter behind glass bevels, never glaring)
+  col += mix(orchidSilk, lilacMist, 0.52) * ridge * (0.14 + 0.16 * uVortexEnergy);
 
-  // Subtle broad slate-blue currents framing left/right edges so curved bevel lenses stay alive
-  float waveL = exp(-pow((p.x + 0.30 + sin(phase * 0.16 + p.y * 1.9) * 0.07) / 0.16, 2.0)) * smoothstep(0.74, 0.06, abs(p.y));
-  float waveR = exp(-pow((p.x - 0.31 + cos(phase * 0.14 - p.y * 1.8) * 0.07) / 0.17, 2.0)) * smoothstep(0.74, 0.06, abs(p.y + 0.05));
-  col += vec3(0.145, 0.240, 0.380) * (waveL * 0.20 + waveR * 0.16);
+  // Subtle broad violet currents framing left & right edges for effortless breathing balance
+  float waveL = exp(-pow((p.x + 0.34 + sin(phase * 0.15 + p.y * 1.8) * 0.07) / 0.18, 2.0)) * smoothstep(0.76, 0.06, abs(p.y));
+  float waveR = exp(-pow((p.x - 0.34 + cos(phase * 0.13 - p.y * 1.7) * 0.07) / 0.19, 2.0)) * smoothstep(0.76, 0.06, abs(p.y + 0.04));
+  col += vec3(0.24, 0.12, 0.44) * (waveL * 0.22 + waveR * 0.18);
 
-  // Delicate sea-foam horizontal shimmer along lower ocean fold (nods to dark moonlit tide)
-  float foamBand = exp(-pow((uv.y - 0.29 + sin(uv.x * 5.2 + phase * 0.22) * 0.018) / 0.035, 2.0));
-  if (foamBand > 0.015) {
-    float foamTex = smoothstep(0.56, 0.88, fbmFluid(vec2(uv.x * 7.5 - phase * 0.08, uv.y * 14.0)));
-    col += vec3(0.48, 0.60, 0.74) * foamBand * foamTex * 0.14 * smoothstep(0.06, 0.42, abs(uv.x - 0.48));
-  }
+  // Electric Blue vortex spiral filament wakes up dynamically as dialogue/vortex converges
+  vec3 elecMix = mix(electricBlue, electricCyan, 0.35 + 0.35 * sin(phase * 0.5 + rs * 6.0));
+  col += elecMix * accentFil * (0.08 + 0.38 * inwardPull);
 
-  // Whisper-quiet restrained bioluminescent coral silk thread (never loud)
-  col += emberCoral * coralFil * (0.10 + 0.10 * uVortexEnergy);
+  // Calm obsidian-plum vortex eye ringed by a whisper lilac -> Electric Blue contraction halo
+  float eyeRadius = mix(0.205, 0.105, clamp(uCoreContract, 0.0, 1.0));
+  float eyeRing = exp(-pow((r - eyeRadius) / mix(0.038, 0.020, uCoreContract), 2.0));
+  float innerVoid = 1.0 - smoothstep(eyeRadius * 0.16, eyeRadius * 1.04, r);
+  col = mix(col, voidPurple * 0.85, innerVoid * (0.86 - 0.20 * uVortexEnergy));
+  vec3 ringCol = mix(lilacMist, elecMix, clamp(0.18 + 0.72 * inwardPull, 0.0, 0.92));
+  col += ringCol * eyeRing * (0.07 + 0.26 * inwardPull);
 
-  // Calm deep obsidian vortex eye ringed by a barely-there moonlit horizon halo
-  float eyeRadius = mix(0.195, 0.112, clamp(uCoreContract, 0.0, 1.0));
-  float eyeRing = exp(-pow((r - eyeRadius) / mix(0.036, 0.022, uCoreContract), 2.0));
-  float innerVoid = 1.0 - smoothstep(eyeRadius * 0.18, eyeRadius * 1.02, r);
-  col = mix(col, obsidianSea * 0.88, innerVoid * (0.86 - 0.18 * uVortexEnergy));
-  vec3 ringCol = mix(moonMist, emberCoral, 0.20 + 0.10 * sin(phase * 0.32 + atan(p.y, p.x)));
-  col += ringCol * eyeRing * (0.075 + 0.13 * uVortexEnergy);
-  // Subtle breathing pinch strictly during active dialogue intake / reasoning
-  col += mix(vec3(0.54, 0.68, 0.84), emberCoral, 0.22) * exp(-rs * rs * 52.0) * (0.015 + 0.13 * uVortexEnergy);
+  // Tight centripetal Electric Blue pinch when emerging a new rufa response
+  col += elecMix * exp(-rs * rs * 46.0) * (0.012 + 0.24 * inwardPull);
 
   // Orbiting live nodes (inner ring) + EXTERNAL_SEARCH_INDEX morphed Workers (outer ring)
   col += renderOrbitFilaments(p, phase, uActiveNodes, uIndexNodes, uVortexEnergy, 1.0);
 
-  // Subtle pinpoint nocturnal sky star dust biased gently toward upper twilight sky
-  float stars = pinpointStars(uv, viewAspect, t) * smoothstep(0.24, 0.88, uv.y) * smoothstep(0.16, 0.55, r);
-  col += vec3(0.76, 0.84, 0.94) * stars * 0.28;
+  // Delicate pinpoint starlight motes
+  float stars = pinpointStars(uv, viewAspect, t) * smoothstep(0.20, 0.90, uv.y) * smoothstep(0.16, 0.55, r);
+  col += vec3(0.84, 0.82, 0.98) * stars * 0.26;
 
-  // Soft deep obsidian vignette around viewport edges
-  float vig = smoothstep(1.26, 0.38, length((uv - 0.5) * vec2(1.16, 1.04)));
-  col = mix(obsidianSea, col, 0.46 + 0.54 * vig);
+  // Deep cosmic plum edge vignette
+  float vig = smoothstep(1.28, 0.36, length((uv - 0.5) * vec2(1.14, 1.04)));
+  col = mix(voidPurple, col, 0.48 + 0.52 * vig);
 
   return clamp(col, 0.0, 1.0);
 }
 
 vec3 renderLightVortex(vec2 uv, float viewAspect, float t, float scrollOff) {
-  // Optional secondary Sunlit Crystal Ocean theme (rich turquoise-cyan fluid + warm coral hairline)
+  // rufa v1.1 Light Purple Fluid (#ede7ff -> #d9c8ff -> #c8b6ff) — crystalline lavender silk
   vec2 center = vec2(0.50, 0.50 - scrollOff * 0.04);
   vec2 p = (uv - center) * vec2(max(viewAspect, 0.56), 1.0);
   p *= mix(1.10, 0.86, clamp((viewAspect - 0.6) / 1.2, 0.0, 1.0));
 
   float r = length(p);
-  vec3 shallowLight = vec3(0.84, 0.95, 0.97);
-  vec3 crystalMid = vec3(0.24, 0.68, 0.80);
-  vec3 crystalDeep = vec3(0.08, 0.36, 0.52);
-  vec3 col = mix(shallowLight, crystalMid, smoothstep(0.08, 0.56, r));
-  col = mix(col, crystalDeep, smoothstep(0.46, 1.08, r));
+  vec3 lavenderAir = vec3(0.945, 0.922, 1.000);   // #f1ebff luminous lavender zenith
+  vec3 irisMist = vec3(0.855, 0.788, 1.000);      // #dac9ff airy lilac midtone
+  vec3 periwinkleSilk = vec3(0.765, 0.694, 0.988);// #c3b1fc crystalline violet outer drape
+  vec3 col = mix(lavenderAir, irisMist, smoothstep(0.06, 0.56, r));
+  col = mix(col, periwinkleSilk, smoothstep(0.46, 1.08, r));
 
-  vec2 drift = vec2(sin(t * 0.04) * 0.010, cos(t * 0.035) * 0.008);
+  vec2 drift = vec2(sin(t * 0.036) * 0.008, cos(t * 0.030) * 0.006);
   if (uTexReady.x > 0.5) {
     vec4 cave = texture(uCaveLight, reefCoverUv(uv, viewAspect, uTexAspects.x, 1.08, drift));
-    col = mix(col, adjustSat(cave.rgb, 1.05), cave.a * 0.16);
+    col = mix(col, mix(lavenderAir, adjustSat(cave.rgb, 0.25), 0.35), cave.a * 0.06);
   }
   if (uTexReady.y > 0.5) {
     vec4 frame = texture(uFrameLight, reefCoverUv(uv, viewAspect, uTexAspects.y, 1.06, -drift));
-    col = mix(col, adjustSat(frame.rgb, 1.08), frame.a * 0.12);
+    col = mix(col, mix(irisMist, adjustSat(frame.rgb, 0.25), 0.30), frame.a * 0.05);
   }
 
   float phase = t * max(uVortexSpeed, 0.12);
-  vec4 vf = sampleVortexField(p, phase, uVortexEnergy, uCoreContract);
-  col = mix(col, vec3(0.06, 0.36, 0.58), smoothstep(0.18, 0.90, vf.x) * 0.44);
-  col = mix(col, vec3(0.96, 0.995, 1.0), clamp(vf.y * 0.54, 0.0, 0.56));
-  col = mix(col, vec3(0.96, 0.42, 0.34), clamp(vf.z * 0.42, 0.0, 0.40));
+  float inwardPull = clamp(uCoreContract * 0.65 + uVortexEnergy * 0.55, 0.0, 1.2);
+  vec4 vf = sampleVortexField(p, phase * (1.0 + 0.40 * inwardPull), uVortexEnergy, uCoreContract);
+  col = mix(col, vec3(0.555, 0.445, 0.895), smoothstep(0.18, 0.92, vf.x) * 0.34);
+  col = mix(col, vec3(0.992, 0.988, 1.000), clamp(vf.y * 0.58, 0.0, 0.56));
+  col = mix(col, vec3(0.000, 0.525, 1.000), clamp(vf.z * (0.18 + 0.38 * inwardPull), 0.0, 0.44));
 
-  float eyeRadius = mix(0.175, 0.095, clamp(uCoreContract, 0.0, 1.0));
+  float eyeRadius = mix(0.180, 0.095, clamp(uCoreContract, 0.0, 1.0));
   float eyeRing = exp(-pow((r - eyeRadius) / 0.028, 2.0));
-  col = mix(col, vec3(0.98, 1.0, 1.0), eyeRing * (0.34 + 0.28 * uVortexEnergy));
-  col += renderOrbitFilaments(p, phase, uActiveNodes, uIndexNodes, uVortexEnergy, 0.0) * 0.58;
+  col = mix(col, vec3(1.0, 1.0, 1.0), eyeRing * (0.34 + 0.28 * uVortexEnergy));
+  col = mix(col, vec3(0.00, 0.64, 1.00), eyeRing * 0.22 * inwardPull);
+  col += renderOrbitFilaments(p, phase, uActiveNodes, uIndexNodes, uVortexEnergy, 0.0) * 0.55;
 
   return clamp(col, 0.0, 1.0);
 }
@@ -388,11 +388,11 @@ uniform sampler2D uBackdrop;
 uniform vec2 uResolution;
 uniform float uTheme;
 
-// Ultra-clean 5-tap optical anti-alias blit — keeps fluid vortex streamlines razor crisp!
+// Ultra-clean 5-tap optical anti-alias blit — keeps purple fluid vortex streamlines razor crisp
 void main() {
   vec2 texel = 1.0 / max(uResolution, vec2(1.0));
   float radial = length((vUv - vec2(0.5, 0.5)) * vec2(1.05, 0.95));
-  float blurPx = mix(0.45, 1.35, smoothstep(0.28, 0.92, radial));
+  float blurPx = mix(0.42, 1.28, smoothstep(0.28, 0.92, radial));
   vec2 stepUv = texel * blurPx;
 
   vec3 acc = texture(uBackdrop, vUv).rgb * 0.56;
@@ -404,8 +404,8 @@ void main() {
   // Whisper vignette at extreme top/bottom safe areas only
   float topEdge = smoothstep(0.84, 1.0, vUv.y);
   float botEdge = smoothstep(0.16, 0.0, vUv.y);
-  vec3 darkVeil = vec3(0.014, 0.026, 0.052);
-  vec3 lightVeil = vec3(0.86, 0.955, 0.97);
+  vec3 darkVeil = vec3(0.047, 0.024, 0.094);   // #0c0618
+  vec3 lightVeil = vec3(0.929, 0.906, 1.000);  // #ede7ff
   vec3 col = mix(
     mix(acc, lightVeil, topEdge * 0.08 + botEdge * 0.06),
     mix(acc, darkVeil, topEdge * 0.22 + botEdge * 0.22),

@@ -25,17 +25,19 @@ new_sqlite_classes = ["UserEdgeHub"]
 tag = "v2"
 new_sqlite_classes = ["EdgeConsciousnessDO"]
 
-# Optional Cloudflare R2 bucket for signed native installers, fast-op modules,
-# or encrypted SDMEM001 v4 cold coordinate plates (zero plaintext):
+# Optional Cloudflare R2 bucket for SDMEM001 v4 compressed Coordinate Plates
+# (Worker uses Range GETs to pull 1-2 x 64 KB micro-frames, peak RAM < 20 MB;
+# seamlessly falls back to local/OPFS shards when unbound):
 # [[r2_buckets]]
-# binding = "RELEASES_BUCKET"
-# bucket_name = "secdogie-releases"
+# binding = "RUFA_PLATES_R2"
+# bucket_name = "rufa-plates"
 
 [vars]
+BRAND_NAME = "rufa"
 PUBLIC_ORIGIN = "https://secdogie.com"
 ALLOWED_ORIGINS = "https://secdogie.com,https://www.secdogie.com,https://ai.am000.dpdns.org"
 SUPPORTED_LOCALES = "zh,en,ja"
-RELEASE_VERSION = "2.3.0"
+RELEASE_VERSION = "1.1.0"
 # Multi-domain elastic edge federation peers (comma-separated HTTPS origins of your own Workers):
 # FEDERATION_PEERS = "https://ai.am000.dpdns.org,https://secdogie-backup.example.workers.dev"
 # Explicit Ed25519 DID allowlist for zero-trust /api/edge/* and ForkDeltaEnvelope merges (R6):

@@ -133,12 +133,13 @@ coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, upx_exclude=[],
 if sys.platform == "darwin":
     app = BUNDLE(
         coll,
-        name="secdogie Studio.app",
+        name="rufa.app",
         icon=ICON,
         bundle_identifier="dev.secdogie.studio",
         info_plist={
-            "CFBundleName": "SecDogie",
-            "CFBundleDisplayName": "SecDogie",
+            "CFBundleName": "rufa",
+            "CFBundleDisplayName": "rufa",
+            "CFBundleShortVersionString": "1.1.0",
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "11.0",
         },

@@ -24,7 +24,7 @@ import "aesper"
 
 Window {
     id: home
-    title: "SecDogie"
+    title: "rufa"
     width: 1180
     height: 780
     minimumWidth: 880

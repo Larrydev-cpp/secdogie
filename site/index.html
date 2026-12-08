@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>SecDogie — Artificial Life Intelligence across your own devices</title>
-  <meta name="description" content="SecDogie — 24/7 local-first Artificial Life Intelligence with proactive dialogue stream, super-additive multi-node topology, and zero cloud plaintext." />
+  <title>rufa — Artificial Life Intelligence (v1.1)</title>
+  <meta name="description" content="rufa v1.1 — Minimalist Artificial Life Intelligence with 15B dynamic-decay hippocampal memory, W&amp;P R2 Coordinate-Plate Edge Brain, and zero cloud plaintext." />
   <meta name="color-scheme" content="dark light" />
-  <meta name="theme-color" content="#040811" />
+  <meta name="theme-color" content="#0c0618" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="SecDogie" />
+  <meta name="apple-mobile-web-app-title" content="rufa" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="./assets/coral-icon.svg" />
+  <link rel="icon" type="image/svg+xml" href="./assets/rufa-delta.svg" />
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
   <script>
     (function () {
@@ -26,28 +26,28 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Signature Ocean Wave Light/Dark Transition Overlay -->
+  <!-- Fluid Wave Dark/Light Purple Theme Transition Overlay -->
   <div id="oceanWaveStage" class="ocean-wave-stage" aria-hidden="true">
     <svg id="oceanWaveSvg" class="ocean-wave-svg" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="waveRimGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop id="waveRimStop0" offset="0%" stop-color="#6db3bc" stop-opacity="0.72" />
-          <stop id="waveRimStop1" offset="50%" stop-color="#fffdf9" stop-opacity="0.96" />
-          <stop id="waveRimStop2" offset="100%" stop-color="#e5826f" stop-opacity="0.78" />
+          <stop id="waveRimStop0" offset="0%" stop-color="#007BFF" stop-opacity="0.78" />
+          <stop id="waveRimStop1" offset="50%" stop-color="#00D4FF" stop-opacity="0.96" />
+          <stop id="waveRimStop2" offset="100%" stop-color="#B99BFF" stop-opacity="0.82" />
         </linearGradient>
         <linearGradient id="waveThreadGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="600">
-          <stop id="waveThreadTop" offset="0%" stop-color="#e5826f" stop-opacity="0.28" />
-          <stop id="waveThreadMid" offset="58%" stop-color="#fffdf9" stop-opacity="0.92" />
-          <stop id="waveThreadBot" offset="100%" stop-color="#fffdf9" stop-opacity="1" />
+          <stop id="waveThreadTop" offset="0%" stop-color="#007BFF" stop-opacity="0.28" />
+          <stop id="waveThreadMid" offset="58%" stop-color="#00D4FF" stop-opacity="0.92" />
+          <stop id="waveThreadBot" offset="100%" stop-color="#FFFFFF" stop-opacity="1" />
         </linearGradient>
         <linearGradient id="waveBodyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop id="waveBodyTop" offset="0%" stop-color="#fffdf9" />
-          <stop id="waveBodyMid" offset="38%" stop-color="#faf7f2" />
-          <stop id="waveBodyBot" offset="100%" stop-color="#f3ede3" />
+          <stop id="waveBodyTop" offset="0%" stop-color="#ede7ff" />
+          <stop id="waveBodyMid" offset="42%" stop-color="#d9c8ff" />
+          <stop id="waveBodyBot" offset="100%" stop-color="#c8b6ff" />
         </linearGradient>
         <filter id="waveGlow" x="-10%" y="-25%" width="120%" height="150%">
           <feGaussianBlur stdDeviation="4" />
@@ -59,119 +59,71 @@
       <path id="waveRimSoft" d="" fill="none" stroke="url(#waveRimGrad)" stroke-width="9" stroke-linecap="round" opacity="0.34" filter="url(#waveGlow)" />
       <path id="waveRim" d="" fill="none" stroke="url(#waveRimGrad)" stroke-width="2.2" stroke-linecap="round" />
       <line id="waveThread" x1="0" y1="0" x2="0" y2="0" stroke="url(#waveThreadGrad)" stroke-width="1.5" stroke-linecap="round" opacity="0" />
-      <circle id="waveTip" cx="0" cy="0" r="3.4" fill="#fffdf9" opacity="0" />
+      <circle id="waveTip" cx="0" cy="0" r="3.4" fill="#00D4FF" opacity="0" />
       <g id="waveSplash"></g>
     </svg>
   </div>
 
-  <!-- Signature Full-Page Fluid Vortex -> SecDogie Ocean Coral Morph Overlay -->
+  <!-- Signature Full-Page Purple Fluid Vortex -> rufa Mirrored Delta Seal Overlay -->
   <div id="coralVortexStage" class="coral-vortex-stage" aria-hidden="true">
     <div id="vortexScrim" class="vortex-scrim"></div>
     <canvas id="vortexCanvas" class="vortex-canvas"></canvas>
     <div id="vortexCenterWrap" class="vortex-center-wrap">
-      <svg id="vortexCoralSvg" class="vortex-coral-svg" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+      <svg id="vortexCoralSvg" class="vortex-coral-svg" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <radialGradient id="vortexSealHalo" cx="50%" cy="50%" r="50%">
             <stop class="vhalo-inner" offset="0%" />
             <stop class="vhalo-mid" offset="56%" />
             <stop class="vhalo-outer" offset="100%" />
           </radialGradient>
-          <linearGradient id="vortexCoralStroke" gradientUnits="userSpaceOnUse" x1="112" y1="404" x2="404" y2="108">
+          <linearGradient id="vortexCoralStroke" gradientUnits="userSpaceOnUse" x1="10" y1="54" x2="54" y2="10">
             <stop class="vc-stop-0" offset="0%" />
             <stop class="vc-stop-1" offset="44%" />
             <stop class="vc-stop-2" offset="78%" />
             <stop class="vc-stop-3" offset="100%" />
           </linearGradient>
-          <filter id="vortexCoralBlur" x="-24%" y="-24%" width="148%" height="148%">
-            <feGaussianBlur stdDeviation="12" />
-          </filter>
         </defs>
-
-        <!-- Expanding tidal confirmation rings -->
-        <circle id="vortexRingOuter" class="vortex-ring" cx="256" cy="256" r="196" />
-        <circle id="vortexRingInner" class="vortex-ring vortex-ring-inner" cx="256" cy="256" r="172" />
-
-        <!-- Golden squircle porcelain/abyssal editorial seal -->
-        <circle id="vortexAuraDisc" cx="256" cy="256" r="236" fill="url(#vortexSealHalo)" opacity="0" />
-        <path
-          id="vortexSquircle"
-          class="vortex-squircle"
-          d="M 164 16 L 348 16
-             C 444 16, 496 68, 496 164
-             L 496 348
-             C 496 444, 444 496, 348 496
-             L 164 496
-             C 68 496, 16 444, 16 348
-             L 16 164
-             C 16 68, 68 16, 164 16 Z"
-          opacity="0"
-        />
-
-        <!-- Soft diffused pigment halo matching canonical coral-icon.svg -->
-        <g id="vortexCoralGlow" class="vortex-coral-glow" fill="none" stroke-linecap="round" filter="url(#vortexCoralBlur)" opacity="0">
-          <path d="M 118 394 Q 230 290 338 116" stroke-width="30" />
-          <path d="M 188.6 322.8 C 180 272, 156 228, 118 200" stroke-width="21" />
-          <path d="M 229 272.5 C 240 210, 230 158, 202 112" stroke-width="21" />
-          <path d="M 281.9 200.4 C 322 179, 362 157, 396 131" stroke-width="20" />
-          <path d="M 250.9 244.6 C 302 249, 354 240, 400 216" stroke-width="20" />
-          <path d="M 229 272.5 C 262 338, 312 374, 384 374" stroke-width="21" />
+        <circle id="vortexRingOuter" class="vortex-ring" cx="32" cy="32" r="28" />
+        <circle id="vortexRingInner" class="vortex-ring vortex-ring-inner" cx="32" cy="32" r="24" />
+        <circle id="vortexAuraDisc" cx="32" cy="32" r="30" fill="url(#vortexSealHalo)" opacity="0" />
+        <rect id="vortexSquircle" class="vortex-squircle" x="4" y="4" width="56" height="56" rx="16" opacity="0" />
+        <g id="vortexCoralGlow" class="vortex-coral-glow" opacity="0">
+          <path d="M35 8L9 54H42L37.5 45.5H22.5L34.2 23.5L47.2 46.5L51.2 54H56L35 8Z" fill="#00AEFF" />
         </g>
-
-        <!-- Exact Canonical SecDogie Ocean Coral: 1 diagonal parabolic stem + 5 anchored branches -->
-        <g id="vortexCoralPaths" fill="none" stroke="url(#vortexCoralStroke)" stroke-linecap="round" stroke-linejoin="round">
-          <path class="vc-branch" data-idx="0" d="M 118 394 Q 230 290 338 116" stroke-width="21" />
-          <path class="vc-branch" data-idx="1" d="M 188.6 322.8 C 180 272, 156 228, 118 200" stroke-width="15" />
-          <path class="vc-branch" data-idx="2" d="M 229 272.5 C 240 210, 230 158, 202 112" stroke-width="15" />
-          <path class="vc-branch" data-idx="3" d="M 281.9 200.4 C 322 179, 362 157, 396 131" stroke-width="14" />
-          <path class="vc-branch" data-idx="4" d="M 250.9 244.6 C 302 249, 354 240, 400 216" stroke-width="14" />
-          <path class="vc-branch" data-idx="5" d="M 229 272.5 C 262 338, 312 374, 384 374" stroke-width="15" />
+        <g id="vortexCoralPaths">
+          <path class="vc-branch" data-idx="0" d="M35 8L9 54H42L37.5 45.5H22.5L34.2 23.5L47.2 46.5L51.2 54H56L35 8Z" fill="currentColor" stroke="url(#vortexCoralStroke)" stroke-width="0.6" />
         </g>
-
-        <!-- Botanical highlight hairlines -->
-        <g id="vortexCoralSheen" fill="none" stroke="#fffaf6" stroke-opacity="0.52" stroke-linecap="round" opacity="0">
-          <path d="M 134 378 Q 232 286 330 128" stroke-width="2.8" />
-          <path d="M 230 262 C 238 208, 228 162, 206 122" stroke-width="2.1" />
-          <path d="M 290 195 C 325 176, 360 157, 388 137" stroke-width="1.9" />
-          <path d="M 262 245 C 308 248, 352 240, 390 220" stroke-width="1.9" />
-          <path d="M 241 292 C 272 340, 316 369, 374 370" stroke-width="2.1" />
+        <g id="vortexCoralSheen" opacity="0">
+          <path d="M35 8L9 54H42L37.5 45.5H22.5L34.2 23.5L47.2 46.5L51.2 54H56L35 8Z" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="0.9" />
         </g>
       </svg>
       <span id="vortexHintLabel" class="vortex-hint-label" data-i18n="syncVortexHint"></span>
     </div>
   </div>
 
-  <!-- Live Application Viewport (warped ONLY during active save/sync vortex, stripped cleanly after) -->
+  <!-- Live Application Viewport -->
   <div id="appViewport" class="app-viewport">
-    <!-- Continuous Living Ocean Canvas (defocused full-bleed backdrop for Liquid Glass refraction) -->
+    <!-- Fluid Purple Backdrop Fallback (when WebGL2 inactive or reduced motion) -->
     <div class="paper-washes" aria-hidden="true">
-      <div class="ocean-canvas-stage">
-        <img class="ocean-canvas-img ocean-canvas-cave ocean-img-dark" src="./assets/portal-cave-dark.webp" alt="" decoding="async" draggable="false" />
-        <img class="ocean-canvas-img ocean-canvas-corals ocean-img-dark" src="./assets/portal-frame-dark.webp" alt="" decoding="async" draggable="false" />
-        <img class="ocean-canvas-img ocean-canvas-cave ocean-img-light" src="./assets/portal-cave-light.webp" alt="" decoding="async" draggable="false" />
-        <img class="ocean-canvas-img ocean-canvas-corals ocean-img-light" src="./assets/portal-frame-light.webp" alt="" decoding="async" draggable="false" />
+      <div class="ocean-canvas-stage rufa-purple-stage">
+        <div class="rufa-fluid-wash"></div>
         <div class="ocean-caustics"></div>
         <div class="ocean-depth-veil"></div>
       </div>
     </div>
 
-    <!-- VIEW 1: Abyssal Coral Portal (3-Tier Parallax Hero + Dive-In Zoom Transition) -->
-    <section id="gardenScreen" class="portal-stage" aria-label="SecDogie Abyssal Coral Portal">
-      <!-- Frameless Floating Top Navigation (dead-center pure vector Ocean Coral icon) -->
+    <!-- VIEW 1: rufa v1.1 Minimalist Purple Fluid Portal (Domain + ADMIN_KEY zero-friction connect, zero did:key UI) -->
+    <section id="gardenScreen" class="portal-stage rufa-portal-stage" aria-label="rufa v1.1 Portal">
       <header id="portalNav" class="portal-nav">
         <nav class="portal-nav-left" aria-label="Explore">
           <button class="portal-nav-link" type="button" data-portal-zone="dialogue" data-i18n="portalNavStream"></button>
-          <button class="portal-nav-link" type="button" data-portal-zone="pulse" data-i18n="portalNavPulse"></button>
-          <button class="portal-nav-link portal-nav-desktop-only" type="button" data-portal-zone="sync" data-i18n="portalNavSync"></button>
+          <button class="portal-nav-link" type="button" data-portal-zone="settings" data-i18n="portalNavSettings"></button>
+          <button class="portal-nav-link portal-nav-desktop-only" type="button" data-portal-zone="pulse" data-i18n="portalNavPulse"></button>
         </nav>
 
-        <button id="portalNavBrand" class="portal-nav-brand" type="button" aria-label="SecDogie">
-          <svg class="portal-nav-coral" viewBox="0 0 512 512" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <path d="M 118 394 Q 230 290 338 116" stroke-width="26" />
-            <path d="M 188.6 322.8 C 180 272, 156 228, 118 200" stroke-width="19" />
-            <path d="M 229 272.5 C 240 210, 230 158, 202 112" stroke-width="19" />
-            <path d="M 281.9 200.4 C 322 179, 362 157, 396 131" stroke-width="18" />
-            <path d="M 250.9 244.6 C 302 249, 354 240, 400 216" stroke-width="18" />
-            <path d="M 229 272.5 C 262 338, 312 374, 384 374" stroke-width="19" />
+        <button id="portalNavBrand" class="portal-nav-brand rufa-delta-badge" type="button" aria-label="rufa v1.1">
+          <svg class="rufa-delta-svg" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M35 8L9 54H42L37.5 45.5H22.5L34.2 23.5L47.2 46.5L51.2 54H56L35 8Z" fill="currentColor" />
           </svg>
         </button>
 
@@ -185,103 +137,65 @@
             <button data-lang="ja" type="button">日</button>
           </div>
           <button id="btnPortalLangCycle" class="portal-nav-link portal-nav-mobile-only" type="button" aria-label="Switch language">中</button>
-          <button id="btnThemeCover" class="portal-nav-link portal-theme-link" type="button" aria-label="Toggle theme">
+          <button id="btnThemeCover" class="portal-nav-link portal-theme-link" type="button" aria-label="Toggle purple theme">
             <span id="portalThemeLabel" class="portal-theme-text"></span>
           </button>
         </div>
       </header>
 
-      <!-- Multi-Plane 3D Parallax Depth Stage (strict overflow clip, zero scrollbars) -->
+      <!-- Minimal Purple Fluid Depth Stage (clean negative space, mirrored Delta Δ centerpiece) -->
       <div class="portal-depth-stage">
-        <!-- Plane 1: Deep Sea Bioluminescence / Sunlit Shallow Tyndall God-Rays -->
         <div id="portalLayerBg" class="portal-layer portal-bg-layer" aria-hidden="true">
           <div class="portal-abyss-wash"></div>
           <canvas id="portalBgCanvas" class="portal-bg-canvas"></canvas>
         </div>
-
-        <!-- Plane 2: Organic Circular Limestone & Reef Cavern Aperture -->
-        <div id="portalLayerCave" class="portal-layer portal-cave-layer" aria-hidden="true">
-          <img class="portal-art portal-art-dark" src="./assets/portal-cave-dark.webp" alt="" loading="eager" decoding="async" draggable="false" />
-          <img class="portal-art portal-art-light" src="./assets/portal-cave-light.webp" alt="" loading="eager" decoding="async" draggable="false" />
-        </div>
-
-        <!-- Plane 3: Midground Monumental Serif Wordmark (physically occluded by foreground corals) -->
-        <div id="portalLayerTitle" class="portal-layer portal-title-layer">
-          <h1 class="portal-wordmark" aria-label="SECDOGIE">
-            <span>SECD</span><span class="portal-word-gap" aria-hidden="true"></span><span>OGIE</span>
+        <div id="portalLayerCave" class="portal-layer portal-cave-layer rufa-legacy-hidden" aria-hidden="true"></div>
+        <div id="portalLayerTitle" class="portal-layer portal-title-layer rufa-title-layer">
+          <h1 class="portal-wordmark rufa-wordmark" aria-label="rufa">
+            <span>rufa</span><span class="rufa-ver-pill">v1.1</span>
           </h1>
         </div>
-
-        <!-- Plane 4: Foreground Macro Branching Coral Reef Frame (true RGBA occlusion mask) -->
-        <div id="portalLayerCorals" class="portal-layer portal-corals-layer" aria-hidden="true">
-          <img class="portal-art portal-art-dark" src="./assets/portal-frame-dark.webp" alt="" loading="eager" decoding="async" draggable="false" />
-          <img class="portal-art portal-art-light" src="./assets/portal-frame-light.webp" alt="" loading="eager" decoding="async" draggable="false" />
-        </div>
-
-        <!-- Whisper ambient edge haze for pure frameless legibility (zero boxed cards) -->
+        <div id="portalLayerCorals" class="portal-layer portal-corals-layer rufa-legacy-hidden" aria-hidden="true"></div>
         <div class="portal-edge-haze" aria-hidden="true"></div>
 
-        <!-- Plane 5: Center Floating Luminous Pure-Vector SecDogie Ocean Coral Core -->
+        <!-- Center Pure Geometric Mirrored Delta Δ Core -->
         <div id="portalLayerCore" class="portal-layer portal-core-layer">
-          <button id="portalCoreBtn" class="portal-core-btn" type="button" aria-label="Dive through the coral portal">
+          <button id="portalCoreBtn" class="portal-core-btn rufa-core-btn" type="button" aria-label="Enter rufa">
             <span class="portal-core-ring portal-core-ring-outer" aria-hidden="true"></span>
             <span class="portal-core-ring portal-core-ring-inner" aria-hidden="true"></span>
-            <svg class="portal-core-svg" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-              <defs>
-                <radialGradient id="portalHaloCeladon" cx="44%" cy="46%" r="50%">
-                  <stop class="p-halo-c0" offset="0%" />
-                  <stop class="p-halo-c1" offset="50%" />
-                  <stop class="p-halo-c2" offset="100%" />
-                </radialGradient>
-                <radialGradient id="portalHaloCoral" cx="56%" cy="54%" r="48%">
-                  <stop class="p-halo-r0" offset="0%" />
-                  <stop class="p-halo-r1" offset="52%" />
-                  <stop class="p-halo-r2" offset="100%" />
-                </radialGradient>
-                <linearGradient id="portalCoreStroke" gradientUnits="userSpaceOnUse" x1="112" y1="402" x2="402" y2="108">
-                  <stop class="p-ink-0" offset="0%" />
-                  <stop class="p-ink-1" offset="48%" />
-                  <stop class="p-ink-2" offset="100%" />
-                </linearGradient>
-                <filter id="portalGlowBlur" x="-30%" y="-30%" width="160%" height="160%">
-                  <feGaussianBlur stdDeviation="14" />
-                </filter>
-              </defs>
-              <circle cx="242" cy="248" r="218" fill="url(#portalHaloCeladon)" />
-              <circle cx="268" cy="262" r="196" fill="url(#portalHaloCoral)" />
-              <g class="portal-core-glow" fill="none" stroke-linecap="round" filter="url(#portalGlowBlur)">
-                <path d="M 118 394 Q 230 290 338 116" stroke-width="34" />
-                <path d="M 188.6 322.8 C 180 272, 156 228, 118 200" stroke-width="24" />
-                <path d="M 229 272.5 C 240 210, 230 158, 202 112" stroke-width="24" />
-                <path d="M 281.9 200.4 C 322 179, 362 157, 396 131" stroke-width="22" />
-                <path d="M 250.9 244.6 C 302 249, 354 240, 400 216" stroke-width="22" />
-                <path d="M 229 272.5 C 262 338, 312 374, 384 374" stroke-width="24" />
-              </g>
-              <g fill="none" stroke="url(#portalCoreStroke)" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M 118 394 Q 230 290 338 116" stroke-width="20" />
-                <path d="M 188.6 322.8 C 180 272, 156 228, 118 200" stroke-width="14.5" />
-                <path d="M 229 272.5 C 240 210, 230 158, 202 112" stroke-width="14.5" />
-                <path d="M 281.9 200.4 C 322 179, 362 157, 396 131" stroke-width="13.5" />
-                <path d="M 250.9 244.6 C 302 249, 354 240, 400 216" stroke-width="13.5" />
-                <path d="M 229 272.5 C 262 338, 312 374, 384 374" stroke-width="14.5" />
-              </g>
-              <g class="portal-core-sheen" fill="none" stroke-linecap="round">
-                <path d="M 134 378 Q 232 286 330 128" stroke-width="3.0" />
-                <path d="M 230 262 C 238 208, 228 162, 206 122" stroke-width="2.2" />
-                <path d="M 290 195 C 325 176, 360 157, 388 137" stroke-width="2.0" />
-                <path d="M 262 245 C 308 248, 352 240, 390 220" stroke-width="2.0" />
-                <path d="M 241 292 C 272 340, 316 369, 374 370" stroke-width="2.2" />
-              </g>
-            </svg>
+            <span class="rufa-core-emblem" aria-hidden="true">
+              <svg class="rufa-core-delta" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                <path d="M35 8L9 54H42L37.5 45.5H22.5L34.2 23.5L47.2 46.5L51.2 54H56L35 8Z" fill="currentColor" />
+              </svg>
+            </span>
           </button>
         </div>
       </div>
 
-      <!-- Whisper Bottom Entry Dock (zero box chrome, floating hairline typography) -->
-      <div id="portalDock" class="portal-dock">
+      <!-- Zero-Friction Login Dock: Deployed Domain + ADMIN_KEY (Zero did:key / Zero 6-digit pair codes) -->
+      <div id="portalDock" class="portal-dock rufa-portal-dock">
         <p class="portal-subline" data-i18n="portalSubline"></p>
 
-        <div class="portal-entry-row">
+        <form id="coverEdgeLoginForm" class="rufa-edge-connect-bar" autocomplete="off">
+          <input
+            id="coverDomainInput"
+            class="rufa-portal-input"
+            type="url"
+            inputmode="url"
+            placeholder="https://ai.am000.dpdns.org"
+            aria-label="Deployed Cloudflare Domain"
+          />
+          <input
+            id="coverAdminKeyInput"
+            class="rufa-portal-input"
+            type="password"
+            placeholder="ADMIN_KEY"
+            aria-label="ADMIN_KEY"
+          />
+          <button id="btnEdgeConnectCover" class="rufa-electric-btn" type="submit" data-i18n="portalEdgeConnectBtn"></button>
+        </form>
+
+        <div class="portal-entry-row rufa-local-entry-row">
           <input
             id="coverUsernameInput"
             class="portal-name-input"
@@ -297,8 +211,6 @@
         </div>
 
         <div class="portal-auth-row">
-          <button id="btnDidPairLogin" class="portal-auth-link" type="button" data-i18n="portalAuthDidShort"></button>
-          <span class="portal-auth-dot" aria-hidden="true">·</span>
           <button id="btnGoogle" class="portal-auth-link" type="button" data-i18n="portalAuthGoogleShort"></button>
           <span class="portal-auth-dot" aria-hidden="true">·</span>
           <button id="btnGithub" class="portal-auth-link" type="button" data-i18n="portalAuthGithubShort"></button>
@@ -306,28 +218,23 @@
 
         <p id="coverAuthNotice" class="portal-auth-notice hidden" role="status" aria-live="polite"></p>
 
-        <button id="portalScrollCue" class="portal-scroll-cue" type="button" aria-label="Scroll to dive">
+        <button id="portalScrollCue" class="portal-scroll-cue" type="button" aria-label="Scroll to enter">
           <span class="portal-scroll-line" aria-hidden="true"></span>
           <span class="portal-scroll-text" data-i18n="portalScrollCue"></span>
         </button>
       </div>
     </section>
 
-    <!-- VIEW 2: Living Vortex + Pro Liquid Glass 3-Element Consciousness Stage -->
+    <!-- VIEW 2: rufa v1.1 Living Purple Vortex Stage (Restrained Liquid Glass strictly on bottom input pill) -->
     <div id="workspaceShell" class="notebook-shell vortex-stage-shell hidden">
       <canvas id="intakeParticleCanvas" class="intake-particle-canvas" aria-hidden="true"></canvas>
 
       <header class="nb-header corner-orbs-header">
-        <!-- Top-Left Corner: SecDogie Ocean Coral Orb (opens slide-over Nodes / Federation / Pulse / Sync sheet) + whisper status dot -->
+        <!-- Top-Left: Crisp Pure-Black/Inverted Mirrored Delta Δ Button (opens Muse Settings Sheet) + quiet status whisper -->
         <div class="nb-left-corner">
-          <button id="btnOpenControlSheet" class="nb-brand liquid-glass liquid-glass-btn corner-orb" data-liquid-glass="pill" type="button" title="Nodes · Federation · Pulse" aria-label="Open consciousness sheet" aria-haspopup="dialog" aria-expanded="false" aria-controls="controlSheetBackdrop">
-            <svg class="nb-brand-coral" viewBox="0 0 512 512" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-              <path d="M 118 394 Q 230 290 338 116" stroke-width="28" />
-              <path d="M 188.6 322.8 C 180 272, 156 228, 118 200" stroke-width="21" />
-              <path d="M 229 272.5 C 240 210, 230 158, 202 112" stroke-width="21" />
-              <path d="M 281.9 200.4 C 322 179, 362 157, 396 131" stroke-width="20" />
-              <path d="M 250.9 244.6 C 302 249, 354 240, 400 216" stroke-width="20" />
-              <path d="M 229 272.5 C 262 338, 312 374, 384 374" stroke-width="21" />
+          <button id="btnOpenControlSheet" class="nb-brand rufa-corner-btn" type="button" title="rufa · Settings &amp; Edge Brain" aria-label="Open rufa settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="controlSheetBackdrop">
+            <svg class="rufa-delta-svg" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <path d="M35 8L9 54H42L37.5 45.5H22.5L34.2 23.5L47.2 46.5L51.2 54H56L35 8Z" fill="currentColor" />
             </svg>
           </button>
           <button id="dialogueWhisperBtn" class="dialogue-whisper-trigger whisper-corner-dot" type="button" aria-expanded="false" aria-controls="standaloneBanner" title="Node status">
@@ -338,9 +245,9 @@
           <span id="deferredPill" class="deferred-pill hidden"></span>
         </div>
 
-        <!-- Top-Right Corner: Strictly 2 tiny circular Pro Liquid Glass orbs (Ocean Wave theme + Settings / ADMIN_KEY) -->
+        <!-- Top-Right: Minimal clean controls (Dark/Light Purple toggle + Compact Menu) — ZERO liquid-glass spam -->
         <div class="nb-right">
-          <button id="btnThemeWorkspace" class="liquid-glass liquid-glass-btn corner-orb theme-toggle-btn" data-liquid-glass="pill" type="button" aria-label="Toggle theme">
+          <button id="btnThemeWorkspace" class="rufa-corner-btn theme-toggle-btn" type="button" aria-label="Toggle Dark/Light Purple theme">
             <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="4.1" />
               <path d="M12 2.6v2.2M12 19.2v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.6 12h2.2M19.2 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" />
@@ -350,7 +257,7 @@
             </svg>
           </button>
 
-          <button id="btnWorkspaceMenu" class="liquid-glass liquid-glass-btn corner-orb workspace-menu-btn" data-liquid-glass="pill" type="button" aria-label="Settings & ADMIN_KEY" aria-haspopup="true" aria-expanded="false" aria-controls="workspaceMenuPopover">
+          <button id="btnWorkspaceMenu" class="rufa-corner-btn workspace-menu-btn" type="button" aria-label="Settings &amp; Node" aria-haspopup="true" aria-expanded="false" aria-controls="workspaceMenuPopover">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <circle cx="5.5" cy="12" r="1.65" />
               <circle cx="12" cy="12" r="1.65" />
@@ -358,15 +265,12 @@
             </svg>
           </button>
 
-          <!-- Floating Pro Liquid Glass Settings / ADMIN_KEY Popover -->
-          <div id="workspaceMenuPopover" class="workspace-popover liquid-glass liquid-glass-strong hidden" data-liquid-glass="strong" role="menu" aria-label="Node & preferences">
-            <button id="userHandleChip" class="popover-profile-row" type="button" role="menuitem" title="Profile & Pairing">
-              <span class="popover-avatar" aria-hidden="true">
-                <svg width="14" height="14" viewBox="0 0 512 512" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M 118 394 Q 230 290 338 116" stroke-width="34" />
-                  <path d="M 229 272.5 C 240 210, 230 158, 202 112" stroke-width="26" />
-                  <path d="M 281.9 200.4 C 322 179, 362 157, 396 131" stroke-width="24" />
-                  <path d="M 229 272.5 C 262 338, 312 374, 384 374" stroke-width="26" />
+          <!-- Clean Flat-Tinted Settings Popover (Zero liquid-glass overuse) -->
+          <div id="workspaceMenuPopover" class="workspace-popover rufa-flat-panel hidden" role="menu" aria-label="rufa preferences">
+            <button id="userHandleChip" class="popover-profile-row" type="button" role="menuitem" title="Profile &amp; Settings">
+              <span class="popover-avatar rufa-mini-badge" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M35 8L9 54H42L37.5 45.5H22.5L34.2 23.5L47.2 46.5L51.2 54H56L35 8Z" fill="currentColor" />
                 </svg>
               </span>
               <span id="userHandleLabel" class="popover-profile-name"></span>
@@ -397,7 +301,7 @@
               <span id="edgeAdminStatusBadge" class="popover-meta-tag"></span>
             </button>
 
-            <button id="btnSyncVortex" class="popover-item sync-vortex-btn" type="button" role="menuitem" aria-label="Save & Sync">
+            <button id="btnSyncVortex" class="popover-item sync-vortex-btn" type="button" role="menuitem" aria-label="Save &amp; Sync">
               <span class="popover-item-left">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M20 11a8 8 0 0 0-14.5-4.6L4 8.5" />
@@ -444,7 +348,7 @@
             <div class="popover-sep" role="separator"></div>
 
             <div class="popover-status-foot">
-              <button id="genesisInlinePill" class="genesis-pill" type="button" title="First-Boot Genesis"></button>
+              <button id="genesisInlinePill" class="genesis-pill" type="button" title="Genesis SDMEM001"></button>
               <button id="btnFocusToggle" class="status-quiet-toggle" type="button"></button>
             </div>
           </div>
@@ -452,8 +356,8 @@
       </header>
 
       <main class="nb-main vortex-stage-main">
-        <!-- Collapsible Liquid Glass node connection popover (hidden by default; zero exposed CLI bar above stage!) -->
-        <div id="standaloneBanner" class="connect-glass-sheet liquid-glass liquid-glass-strong hidden" data-liquid-glass="strong" role="region" aria-live="polite">
+        <!-- Collapsible Host Daemon Bridge Sheet (hidden by default; zero did:key UI) -->
+        <div id="standaloneBanner" class="connect-glass-sheet rufa-flat-panel hidden" role="region" aria-live="polite">
           <div class="connect-glass-head">
             <span id="standaloneBannerText" class="connect-glass-title"></span>
             <button id="btnCloseConnectSheet" class="connect-glass-close" type="button" aria-label="Close">×</button>
@@ -464,28 +368,24 @@
             <span id="launchCmdTag" class="cmd-copy-tag" data-i18n="copyCmd"></span>
           </button>
           <div class="connect-glass-actions">
-            <button id="btnRetryLocalProbe" class="glass-action-chip" data-liquid-glass="pill" type="button" data-i18n="btnRetryLocal"></button>
-            <button id="btnOpenPairFromBar" class="glass-action-chip" data-liquid-glass="pill" type="button" data-i18n="btnDidPair"></button>
+            <button id="btnRetryLocalProbe" class="rufa-subtle-chip" type="button" data-i18n="btnRetryLocal"></button>
+            <button id="btnOpenEdgeFromBanner" class="rufa-subtle-chip" type="button" data-i18n="menuEdgeAdmin"></button>
           </div>
         </div>
 
-        <!-- ELEMENT 2: Center Focal Monolith over Full-Viewport Living Consciousness Vortex (80%+ breathing room) -->
+        <!-- ELEMENT 2: Center Vortex Emergence Stage (80%+ breathing purple fluid void; Electric Blue radial card fill) -->
         <section id="zone-dialogue" class="zone-panel vortex-dialogue-stage">
           <div class="monolith-stage">
-            <!-- Dynamic Socratic Arc Endogenous Inquiry Grounding Card (hidden unless epistemic entropy >= 0.75) -->
             <div id="socraticInquiryHost" class="socratic-inquiry-host hidden" role="region" aria-live="polite"></div>
 
-            <!-- Single serene floating Pro Liquid Glass squircle monolith (or expanded history stack when toggled) -->
             <div id="dialogueStream" class="proactive-stream monolith-host"></div>
 
-            <!-- Quiet floating restore jewel shown ONLY after dismissing the monolith back into the Vortex -->
-            <button id="btnRestoreMonolith" class="monolith-restore-pill liquid-glass hidden" data-liquid-glass="pill" type="button">
+            <button id="btnRestoreMonolith" class="monolith-restore-pill rufa-flat-chip hidden" type="button">
               <span class="status-breath-dot mode-dmn" aria-hidden="true"></span>
               <span id="restoreMonolithLabel" data-i18n="monolithRestore"></span>
             </button>
           </div>
 
-          <!-- Hidden in production; revealed strictly when URL includes ?demo=1 -->
           <details id="demoSimDock" class="demo-sim-dock hidden">
             <summary class="demo-sim-summary" data-i18n="demoDockLabel"></summary>
             <div class="proactive-toolbar">
@@ -499,17 +399,17 @@
             </div>
           </details>
 
-          <!-- ELEMENT 3: Bottom Razor-Clean Pro Liquid Glass Input Pill -->
+          <!-- ELEMENT 3: ONLY Persistent Pro Optical Liquid Glass Surface + Solid Electric Blue Send Button -->
           <div class="composer-dock">
-            <div id="replyContextBar" class="reply-context-bar liquid-glass hidden" data-liquid-glass="pill">
+            <div id="replyContextBar" class="reply-context-bar rufa-flat-chip hidden">
               <span id="replyContextText"></span>
               <button id="btnCancelReply" class="ink-text-link" type="button" data-i18n="cancelReply"></button>
             </div>
             <form id="chatForm" class="composer-row">
               <div class="composer-pill liquid-glass liquid-glass-pill" data-liquid-glass="pill">
                 <input id="chatInput" type="text" autocomplete="off" />
-                <button class="send-circle-btn send-inline-orb" type="submit" aria-label="Send">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <button class="send-circle-btn send-inline-orb rufa-electric-send" type="submit" aria-label="Send">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M12 19V5M6 11l6-6 6 6" />
                   </svg>
                 </button>
@@ -518,197 +418,314 @@
           </div>
         </section>
 
-        <!-- Slide-Over Pro Liquid Glass Control Sheet (Nodes / Multi-Domain Federation / Pulse / Sync / Apps) -->
+        <!-- Muse-Style Grouped List Settings Sheet (Zero Redundant Card Stack, Zero Liquid-Glass Abuse) -->
         <div id="controlSheetBackdrop" class="control-sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="controlSheetTitle">
-          <aside id="controlSheet" class="control-sheet liquid-glass liquid-glass-strong" data-liquid-glass="strong">
+          <aside id="controlSheet" class="control-sheet rufa-muse-sheet">
             <div class="control-sheet-head">
-              <span id="controlSheetTitle" class="control-sheet-title" data-i18n="controlSheetTitle"></span>
+              <div class="muse-sheet-brand">
+                <span class="rufa-mini-badge" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M35 8L9 54H42L37.5 45.5H22.5L34.2 23.5L47.2 46.5L51.2 54H56L35 8Z" fill="currentColor" />
+                  </svg>
+                </span>
+                <span id="controlSheetTitle" class="control-sheet-title" data-i18n="controlSheetTitle"></span>
+              </div>
               <button id="btnCloseControlSheet" class="connect-glass-close" type="button" aria-label="Close">×</button>
             </div>
-            <nav class="nb-tabs sheet-tabs liquid-glass liquid-glass-pill" data-liquid-glass="pill" aria-label="ALI Workspace">
+
+            <nav class="nb-tabs sheet-tabs muse-tabs" aria-label="rufa Settings &amp; Inspector">
               <span id="nbTabIndicator" class="nb-tab-indicator" aria-hidden="true"></span>
-              <button class="nb-tab active" data-zone="pulse" data-i18n="navPulse"></button>
+              <button class="nb-tab active" data-zone="settings" data-i18n="navSettings"></button>
+              <button class="nb-tab" data-zone="pulse" data-i18n="navPulse"></button>
               <button class="nb-tab" data-zone="sync" data-i18n="navSync"></button>
               <button class="nb-tab" data-zone="downloads" data-i18n="navDownloads"></button>
             </nav>
+
             <div class="control-sheet-body">
-        <!-- TAB 2: Living Stream-of-Computation Pulse + Super-Additive Multi-Node Topology -->
-        <section id="zone-pulse" class="zone-panel hidden">
-          <div class="editorial-head">
-            <div>
-              <h2 data-i18n="pulseTitle"></h2>
-              <p data-i18n="pulseSubtitle"></p>
-            </div>
-            <div class="editorial-actions">
-              <button id="btnCycleMode" class="glass-action-chip" data-liquid-glass="pill" type="button" data-i18n="btnCycleMode"></button>
-              <button id="btnSleepNow" class="glass-action-chip" data-liquid-glass="pill" type="button" data-i18n="btnSleepNow"></button>
-            </div>
-          </div>
-
-          <div class="pulse-ribbon liquid-glass" data-liquid-glass="card">
-            <div class="pulse-state-left">
-              <span id="pulseOrb" class="pulse-orb mode-dmn" aria-hidden="true"></span>
-              <div>
-                <div id="pulseModeLabel" class="pulse-mode-title"></div>
-                <div id="pulseModeDesc" class="pulse-mode-desc"></div>
-              </div>
-            </div>
-            <div id="pulseClockMeta" class="paper-row-mono" style="margin-top:0;text-align:right;"></div>
-          </div>
-
-          <!-- First-Boot Genesis Full-Scale Ingestion Observability Strip -->
-          <div class="genesis-card liquid-glass" data-liquid-glass="card" id="genesisStatusCard">
-            <div class="genesis-card-top">
-              <div>
-                <div class="genesis-title-row">
-                  <span id="genesisTitle" class="pulse-mode-title" data-i18n="genesisTitle"></span>
-                  <span id="genesisModeBadge" class="genesis-mode-badge">CORTICAL_TRAINED</span>
+              <!-- TAB 1 (DEFAULT): Muse-Style Grouped Settings List -->
+              <section id="zone-settings" class="zone-panel muse-settings-panel">
+                <!-- Group 1: Deployed Domain & Nodes -->
+                <div class="muse-group">
+                  <div class="muse-group-title" data-i18n="museGroupConnection"></div>
+                  <div class="muse-list">
+                    <div class="muse-row muse-row-input">
+                      <label class="muse-row-label" for="museDomainInput" data-i18n="museDomainLabel"></label>
+                      <input id="museDomainInput" class="muse-inline-input" type="url" placeholder="https://ai.am000.dpdns.org" />
+                    </div>
+                    <div class="muse-row muse-row-input">
+                      <label class="muse-row-label" for="museAdminKeyInput">ADMIN_KEY</label>
+                      <input id="museAdminKeyInput" class="muse-inline-input" type="password" autocomplete="off" placeholder="••••••••••••" />
+                    </div>
+                    <div class="muse-row muse-row-action">
+                      <span id="museEdgeStatus" class="muse-status-pill" data-i18n="edgeAdminLocked"></span>
+                      <div class="muse-row-btns">
+                        <button id="btnMuseEdgeConnect" class="rufa-electric-chip" type="button" data-i18n="museConnectBtn"></button>
+                        <button id="btnMuseEdgeLock" class="ink-text-link hidden" type="button" data-i18n="edgeLockBtn"></button>
+                      </div>
+                    </div>
+                    <div class="muse-row muse-row-input">
+                      <label class="muse-row-label" for="musePeerInput" data-i18n="musePeerAddLabel"></label>
+                      <div class="muse-inline-pair">
+                        <input id="musePeerInput" class="muse-inline-input" type="url" placeholder="https://edge2.example.com" />
+                        <button id="btnMuseAddPeer" class="ink-text-link" type="button" data-i18n="edgePeerAddBtn"></button>
+                      </div>
+                    </div>
+                    <div id="musePeerList" class="muse-sublist"></div>
+                  </div>
                 </div>
-                <div id="genesisMeta" class="pulse-mode-desc"></div>
-              </div>
-              <div class="editorial-actions">
-                <button id="btnGenesisTier" class="ink-text-link" type="button"></button>
-                <span class="ink-dot">·</span>
-                <button id="btnGenesisToggle" class="ink-text-link" type="button"></button>
-              </div>
-            </div>
-            <div class="genesis-track" aria-hidden="true">
-              <div id="genesisProgressFill" class="genesis-track-fill" style="width: 38%;"></div>
-            </div>
-          </div>
 
-          <!-- Multi-Domain Elastic Edge Brain & Consciousness Morph Dashboard (Milestones 101-C / 101-E) -->
-          <div id="edgeFederationPanel" class="edge-fed-card liquid-glass" data-liquid-glass="card">
-            <div class="genesis-card-top">
-              <div>
-                <div class="genesis-title-row">
-                  <span class="pulse-mode-title" data-i18n="edgeFedTitle"></span>
-                  <span id="edgeMorphBadge" class="edge-morph-badge is-active">ACTIVE_BRAIN</span>
+                <!-- Group 2: Purple Theme & Language -->
+                <div class="muse-group">
+                  <div class="muse-group-title" data-i18n="museGroupAppearance"></div>
+                  <div class="muse-list">
+                    <div class="muse-row">
+                      <span class="muse-row-label" data-i18n="museThemeLabel"></span>
+                      <div class="muse-segment" role="group" aria-label="Theme">
+                        <button id="btnMuseThemeDark" class="muse-seg-btn" type="button" data-i18n="museThemeDark"></button>
+                        <button id="btnMuseThemeLight" class="muse-seg-btn" type="button" data-i18n="museThemeLight"></button>
+                      </div>
+                    </div>
+                    <div class="muse-row">
+                      <span class="muse-row-label" data-i18n="menuLangLabel"></span>
+                      <div class="muse-segment lang-minimal" role="group" aria-label="Language">
+                        <button data-lang="zh" class="muse-seg-btn" type="button">中</button>
+                        <button data-lang="en" class="muse-seg-btn" type="button">EN</button>
+                        <button data-lang="ja" class="muse-seg-btn" type="button">日</button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div class="pulse-mode-desc" data-i18n="edgeFedSub"></div>
-              </div>
-              <div class="editorial-actions">
-                <button id="btnProbeEdgeFed" class="ink-text-link" type="button" data-i18n="edgeFedProbeBtn"></button>
-                <span class="ink-dot">·</span>
-                <button id="btnOpenEdgeAdminFromPulse" class="ink-text-link" type="button" data-i18n="edgeFedManageBtn"></button>
-              </div>
-            </div>
-            <div class="edge-fed-metrics">
-              <div class="edge-fed-stat">
-                <span class="edge-fed-stat-label" data-i18n="edgeFedLoadLabel"></span>
-                <strong id="edgeLoadVal" class="edge-fed-stat-val">0% / 0%</strong>
-              </div>
-              <div class="edge-fed-stat">
-                <span class="edge-fed-stat-label" data-i18n="edgeFedForksLabel"></span>
-                <strong id="edgeForksVal" class="edge-fed-stat-val">0</strong>
-              </div>
-              <div class="edge-fed-stat">
-                <span class="edge-fed-stat-label" data-i18n="edgeFedEntropyLabel"></span>
-                <strong id="edgeEntropyVal" class="edge-fed-stat-val">—</strong>
-              </div>
-            </div>
-            <div class="genesis-track edge-load-track" aria-hidden="true">
-              <div id="edgeLoadFill" class="genesis-track-fill" style="width: 8%;"></div>
-            </div>
-            <div id="edgePeerList" class="edge-peer-list"></div>
-          </div>
 
-          <div class="topology-section">
-            <div class="topology-head">
-              <div>
-                <h3 class="editorial-subhead" data-i18n="topologyTitle"></h3>
-                <p class="paper-row-meta" data-i18n="topologySub"></p>
-              </div>
-              <div class="editorial-actions">
-                <button id="btnAddNode" class="glass-action-chip" data-liquid-glass="pill" type="button" data-i18n="btnAddNode"></button>
-                <button id="btnToggleOffline" class="glass-action-chip" data-liquid-glass="pill" type="button" data-i18n="btnToggleOffline"></button>
-              </div>
+                <!-- Group 3: W&P Edge Brain, R2 Coordinate Plates & Autonomous Crawler -->
+                <div class="muse-group">
+                  <div class="muse-group-title" data-i18n="museGroupEdgeWp"></div>
+                  <div class="muse-list">
+                    <div class="muse-row">
+                      <span class="muse-row-label" data-i18n="edgeFedMorphLabel"></span>
+                      <span id="museMorphVal" class="muse-row-val mono">ACTIVE_BRAIN</span>
+                    </div>
+                    <div class="muse-row">
+                      <span class="muse-row-label" data-i18n="museR2Label"></span>
+                      <span id="museR2Val" class="muse-row-val mono">OPFS · &lt;20 MB</span>
+                    </div>
+                    <div class="muse-row">
+                      <span class="muse-row-label" data-i18n="museCrawlerLabel"></span>
+                      <div class="muse-row-btns">
+                        <span id="museCrawlerStats" class="muse-row-val mono">0 digested</span>
+                        <button id="btnMuseCrawlerToggle" class="muse-toggle-btn is-on" type="button" aria-pressed="true">ON</button>
+                      </div>
+                    </div>
+                    <div class="muse-row muse-row-input">
+                      <label class="muse-row-label" for="museCrawlUrlInput" data-i18n="museCrawlNowLabel"></label>
+                      <div class="muse-inline-pair">
+                        <input id="museCrawlUrlInput" class="muse-inline-input" type="url" placeholder="https://example.org/docs" />
+                        <button id="btnMuseRunCrawl" class="ink-text-link" type="button" data-i18n="museCrawlBtn"></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Group 4: 15B Dynamic-Decay Memory Policy -->
+                <div class="muse-group">
+                  <div class="muse-group-title" data-i18n="museGroupMemory15b"></div>
+                  <div class="muse-list">
+                    <div class="muse-row">
+                      <span class="muse-row-label" data-i18n="museMem15bLabel"></span>
+                      <span id="museMem15bVal" class="muse-row-val mono">0 × 15B (50% saved)</span>
+                    </div>
+                    <div class="muse-row">
+                      <span class="muse-row-label" data-i18n="museDecayPolicyLabel"></span>
+                      <button id="btnMuseDecayRun" class="ink-text-link" type="button" data-i18n="museDecayRunBtn"></button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Group 5: Automatic Counterfactual Socratic Gate Audit Log -->
+                <div class="muse-group">
+                  <div class="muse-group-title" data-i18n="museGroupSocraticAudit"></div>
+                  <div class="muse-list">
+                    <div id="museSocraticAuditList" class="muse-audit-list">
+                      <div class="muse-audit-empty" data-i18n="museAuditEmpty"></div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- TAB 2: Living Stream-of-Computation Pulse + Super-Additive Multi-Node Topology -->
+              <section id="zone-pulse" class="zone-panel hidden">
+                <div class="editorial-head">
+                  <div>
+                    <h2 data-i18n="pulseTitle"></h2>
+                    <p data-i18n="pulseSubtitle"></p>
+                  </div>
+                  <div class="editorial-actions">
+                    <button id="btnCycleMode" class="rufa-subtle-chip" type="button" data-i18n="btnCycleMode"></button>
+                    <button id="btnSleepNow" class="rufa-subtle-chip" type="button" data-i18n="btnSleepNow"></button>
+                  </div>
+                </div>
+
+                <div class="pulse-ribbon rufa-flat-card">
+                  <div class="pulse-state-left">
+                    <span id="pulseOrb" class="pulse-orb mode-dmn" aria-hidden="true"></span>
+                    <div>
+                      <div id="pulseModeLabel" class="pulse-mode-title"></div>
+                      <div id="pulseModeDesc" class="pulse-mode-desc"></div>
+                    </div>
+                  </div>
+                  <div id="pulseClockMeta" class="paper-row-mono" style="margin-top:0;text-align:right;"></div>
+                </div>
+
+                <div class="genesis-card rufa-flat-card" id="genesisStatusCard">
+                  <div class="genesis-card-top">
+                    <div>
+                      <div class="genesis-title-row">
+                        <span id="genesisTitle" class="pulse-mode-title" data-i18n="genesisTitle"></span>
+                        <span id="genesisModeBadge" class="genesis-mode-badge">CORTICAL_TRAINED</span>
+                      </div>
+                      <div id="genesisMeta" class="pulse-mode-desc"></div>
+                    </div>
+                    <div class="editorial-actions">
+                      <button id="btnGenesisTier" class="ink-text-link" type="button"></button>
+                      <span class="ink-dot">·</span>
+                      <button id="btnGenesisToggle" class="ink-text-link" type="button"></button>
+                    </div>
+                  </div>
+                  <div class="genesis-track" aria-hidden="true">
+                    <div id="genesisProgressFill" class="genesis-track-fill" style="width: 38%;"></div>
+                  </div>
+                </div>
+
+                <div id="edgeFederationPanel" class="edge-fed-card rufa-flat-card">
+                  <div class="genesis-card-top">
+                    <div>
+                      <div class="genesis-title-row">
+                        <span class="pulse-mode-title" data-i18n="edgeFedTitle"></span>
+                        <span id="edgeMorphBadge" class="edge-morph-badge is-active">ACTIVE_BRAIN</span>
+                      </div>
+                      <div class="pulse-mode-desc" data-i18n="edgeFedSub"></div>
+                    </div>
+                    <div class="editorial-actions">
+                      <button id="btnProbeEdgeFed" class="ink-text-link" type="button" data-i18n="edgeFedProbeBtn"></button>
+                      <span class="ink-dot">·</span>
+                      <button id="btnOpenEdgeAdminFromPulse" class="ink-text-link" type="button" data-i18n="edgeFedManageBtn"></button>
+                    </div>
+                  </div>
+                  <div class="edge-fed-metrics">
+                    <div class="edge-fed-stat">
+                      <span class="edge-fed-stat-label" data-i18n="edgeFedLoadLabel"></span>
+                      <strong id="edgeLoadVal" class="edge-fed-stat-val">0% / 0%</strong>
+                    </div>
+                    <div class="edge-fed-stat">
+                      <span class="edge-fed-stat-label" data-i18n="edgeFedForksLabel"></span>
+                      <strong id="edgeForksVal" class="edge-fed-stat-val">0</strong>
+                    </div>
+                    <div class="edge-fed-stat">
+                      <span class="edge-fed-stat-label" data-i18n="edgeFedEntropyLabel"></span>
+                      <strong id="edgeEntropyVal" class="edge-fed-stat-val">—</strong>
+                    </div>
+                  </div>
+                  <div class="genesis-track edge-load-track" aria-hidden="true">
+                    <div id="edgeLoadFill" class="genesis-track-fill" style="width: 8%;"></div>
+                  </div>
+                  <div id="edgePeerList" class="edge-peer-list"></div>
+                </div>
+
+                <div class="topology-section">
+                  <div class="topology-head">
+                    <div>
+                      <h3 class="editorial-subhead" data-i18n="topologyTitle"></h3>
+                      <p class="paper-row-meta" data-i18n="topologySub"></p>
+                    </div>
+                    <div class="editorial-actions">
+                      <button id="btnAddNode" class="rufa-subtle-chip" type="button" data-i18n="btnAddNode"></button>
+                      <button id="btnToggleOffline" class="rufa-subtle-chip" type="button" data-i18n="btnToggleOffline"></button>
+                    </div>
+                  </div>
+
+                  <div id="topologyCard" class="topology-paper-card rufa-flat-card">
+                    <svg id="topologySvg" class="topology-svg" viewBox="0 0 760 228" role="img" aria-label="Super-additive multi-node topology"></svg>
+                  </div>
+
+                  <div class="ali-metrics-row">
+                    <div class="ali-metric rufa-flat-card">
+                      <span class="ali-metric-label" data-i18n="metricAdditive"></span>
+                      <strong id="metricAdditiveVal" class="ali-metric-val">93.0%</strong>
+                    </div>
+                    <div class="ali-metric rufa-flat-card">
+                      <span class="ali-metric-label" data-i18n="metricBranches"></span>
+                      <strong id="metricBranchesVal" class="ali-metric-val">8</strong>
+                    </div>
+                    <div class="ali-metric rufa-flat-card">
+                      <span class="ali-metric-label" data-i18n="metricMemory"></span>
+                      <strong id="metricMemoryVal" class="ali-metric-val">1.00M · 15.0MB</strong>
+                    </div>
+                    <div class="ali-metric rufa-flat-card">
+                      <span class="ali-metric-label" data-i18n="metricWorldVer"></span>
+                      <strong id="metricWorldVerVal" class="ali-metric-val">v4</strong>
+                    </div>
+                  </div>
+
+                  <div id="nodeGrid" class="paper-list rufa-flat-card"></div>
+
+                  <div class="guest-compute-row rufa-flat-card">
+                    <span class="paper-row-meta" data-i18n="guestComputeLabel"></span>
+                    <button id="btnGuestCompute" class="ink-text-link" type="button"></button>
+                  </div>
+                </div>
+              </section>
+
+              <!-- TAB 3: Zero-Plaintext Signaling & 15B/30B Anchor Sync -->
+              <section id="zone-sync" class="zone-panel hidden">
+                <div class="editorial-head">
+                  <div>
+                    <h2 data-i18n="syncTitle"></h2>
+                    <p data-i18n="syncSub"></p>
+                  </div>
+                  <div class="editorial-actions">
+                    <button id="btnMintAnchor" class="rufa-subtle-chip" type="button" data-i18n="btnMintAnchor"></button>
+                    <button id="btnMergeOffline" class="rufa-subtle-chip" type="button" data-i18n="btnMergeOffline"></button>
+                  </div>
+                </div>
+
+                <div class="sub-heading" data-i18n="pulsePacketHeading"></div>
+                <div id="pulsePacketCard" class="wire-card rufa-flat-card"></div>
+
+                <div class="sub-heading" data-i18n="anchorHeading"></div>
+                <div id="anchor30BCard" class="wire-card rufa-flat-card"></div>
+                <p class="paper-row-mono ocean-caption" data-i18n="anchorFieldsLegend" style="margin:10px 4px 22px;"></p>
+
+                <div class="topology-head" style="margin-top:26px;">
+                  <div class="sub-heading" style="margin:0;" data-i18n="e2eeHeading"></div>
+                  <button id="btnClearHistory" class="ink-text-link" type="button" data-i18n="historyClear"></button>
+                </div>
+                <div id="e2eeList" class="paper-list rufa-flat-card"></div>
+              </section>
+
+              <!-- TAB 4: 24/7 Daemons & Native iOS Companion -->
+              <section id="zone-downloads" class="zone-panel hidden">
+                <div class="editorial-head">
+                  <div>
+                    <h2 data-i18n="downloadsTitle"></h2>
+                    <p data-i18n="downloadsSub"></p>
+                  </div>
+                </div>
+                <div class="sub-heading" data-i18n="daemonsHeading"></div>
+                <div id="daemonGrid" class="paper-list rufa-flat-card"></div>
+                <div class="sub-heading" data-i18n="fastOpHeading"></div>
+                <div id="fastOpGrid" class="paper-list rufa-flat-card"></div>
+                <div class="sub-heading" data-i18n="fullRelHeading"></div>
+                <div id="fullRelGrid" class="paper-list rufa-flat-card"></div>
+              </section>
             </div>
-
-            <div id="topologyCard" class="topology-paper-card liquid-glass" data-liquid-glass="card">
-              <svg id="topologySvg" class="topology-svg" viewBox="0 0 760 228" role="img" aria-label="Super-additive multi-node topology"></svg>
-            </div>
-
-            <div class="ali-metrics-row">
-              <div class="ali-metric liquid-glass" data-liquid-glass="card">
-                <span class="ali-metric-label" data-i18n="metricAdditive"></span>
-                <strong id="metricAdditiveVal" class="ali-metric-val">93.0%</strong>
-              </div>
-              <div class="ali-metric liquid-glass" data-liquid-glass="card">
-                <span class="ali-metric-label" data-i18n="metricBranches"></span>
-                <strong id="metricBranchesVal" class="ali-metric-val">8</strong>
-              </div>
-              <div class="ali-metric liquid-glass" data-liquid-glass="card">
-                <span class="ali-metric-label" data-i18n="metricMemory"></span>
-                <strong id="metricMemoryVal" class="ali-metric-val">1.00M · 30.0MB</strong>
-              </div>
-              <div class="ali-metric liquid-glass" data-liquid-glass="card">
-                <span class="ali-metric-label" data-i18n="metricWorldVer"></span>
-                <strong id="metricWorldVerVal" class="ali-metric-val">v3</strong>
-              </div>
-            </div>
-
-            <div id="nodeGrid" class="paper-list glass-list-panel liquid-glass" data-liquid-glass="card"></div>
-
-            <div class="guest-compute-row liquid-glass" data-liquid-glass="card">
-              <span class="paper-row-meta" data-i18n="guestComputeLabel"></span>
-              <button id="btnGuestCompute" class="ink-text-link" type="button"></button>
-            </div>
-          </div>
-        </section>
-
-        <!-- TAB 3: Zero-Plaintext Signaling & 30-Byte HippocampalAnchor Sync -->
-        <section id="zone-sync" class="zone-panel hidden">
-          <div class="editorial-head">
-            <div>
-              <h2 data-i18n="syncTitle"></h2>
-              <p data-i18n="syncSub"></p>
-            </div>
-            <div class="editorial-actions">
-              <button id="btnMintAnchor" class="glass-action-chip" data-liquid-glass="pill" type="button" data-i18n="btnMintAnchor"></button>
-              <button id="btnMergeOffline" class="glass-action-chip" data-liquid-glass="pill" type="button" data-i18n="btnMergeOffline"></button>
-            </div>
-          </div>
-
-          <div class="sub-heading" data-i18n="pulsePacketHeading"></div>
-          <div id="pulsePacketCard" class="wire-card liquid-glass" data-liquid-glass="card"></div>
-
-          <div class="sub-heading" data-i18n="anchorHeading"></div>
-          <div id="anchor30BCard" class="wire-card liquid-glass" data-liquid-glass="card"></div>
-          <p class="paper-row-mono ocean-caption" data-i18n="anchorFieldsLegend" style="margin:10px 4px 22px;"></p>
-
-          <div class="topology-head" style="margin-top:26px;">
-            <div class="sub-heading" style="margin:0;" data-i18n="e2eeHeading"></div>
-            <button id="btnClearHistory" class="ink-text-link" type="button" data-i18n="historyClear"></button>
-          </div>
-          <div id="e2eeList" class="paper-list glass-list-panel liquid-glass" data-liquid-glass="card"></div>
-        </section>
-
-        <!-- TAB 4: 24/7 Daemons, iOS TestFlight Companion & Pure-UIA Modules -->
-        <section id="zone-downloads" class="zone-panel hidden">
-          <div class="editorial-head">
-            <div>
-              <h2 data-i18n="downloadsTitle"></h2>
-              <p data-i18n="downloadsSub"></p>
-            </div>
-          </div>
-          <div class="sub-heading" data-i18n="daemonsHeading"></div>
-          <div id="daemonGrid" class="paper-list glass-list-panel liquid-glass" data-liquid-glass="card"></div>
-          <div class="sub-heading" data-i18n="fastOpHeading"></div>
-          <div id="fastOpGrid" class="paper-list glass-list-panel liquid-glass" data-liquid-glass="card"></div>
-          <div class="sub-heading" data-i18n="fullRelHeading"></div>
-          <div id="fullRelGrid" class="paper-list glass-list-panel liquid-glass" data-liquid-glass="card"></div>
-        </section>
-          </div>
-        </aside>
-      </div>
+          </aside>
+        </div>
       </main>
     </div>
   </div>
 
-  <!-- STEP 2 OPTIONAL LOCAL API KEY SHEET -->
+  <!-- OPTIONAL LOCAL MODEL KEY SHEET -->
   <div id="step2Modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="step2Title">
-    <div class="modal-sheet liquid-glass liquid-glass-strong" data-liquid-glass="strong">
+    <div class="modal-sheet rufa-flat-panel">
       <h2 id="step2Title" data-i18n="step2Title"></h2>
       <p class="modal-lead" data-i18n="step2Lead"></p>
       <div class="line-field">
@@ -734,53 +751,43 @@
       </div>
       <div class="modal-footer">
         <button id="btnSkipApiKey" class="modal-skip-btn" type="button" data-i18n="step2Skip"></button>
-        <button id="btnSaveApiKey" class="modal-save-btn" type="button" data-i18n="step2Save"></button>
+        <button id="btnSaveApiKey" class="modal-save-btn rufa-electric-btn" type="button" data-i18n="step2Save"></button>
       </div>
     </div>
   </div>
 
-  <!-- Passwordless Node DID Signature / 6-Digit Pairing & Username Modal -->
+  <!-- Minimal Profile Modal (Zero did:key, Zero 6-digit pairing code — Domain + ADMIN_KEY only) -->
   <div id="didPairModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="didPairTitle">
-    <div class="modal-sheet liquid-glass liquid-glass-strong" data-liquid-glass="strong">
-      <h2 id="didPairTitle" data-i18n="pairModalTitle"></h2>
-      <p class="modal-lead" data-i18n="pairModalLead"></p>
+    <div class="modal-sheet rufa-flat-panel">
+      <h2 id="didPairTitle" data-i18n="profileModalTitle"></h2>
+      <p class="modal-lead" data-i18n="profileModalLead"></p>
       <div class="line-field">
         <label for="pairUsernameInput" data-i18n="pairUsernameLabel"></label>
         <input id="pairUsernameInput" class="line-input" type="text" maxlength="40" autocomplete="nickname" />
       </div>
-      <div class="pair-modal-section">
-        <p id="pairDidHint" class="paper-row-meta" style="margin:0 0 10px;"></p>
-        <button id="btnAuthDid" class="modal-save-btn" type="button" style="width:100%;" data-i18n="pairDidBtn"></button>
-      </div>
-      <div class="pair-modal-section">
-        <div class="line-field" style="margin-bottom:10px;">
-          <label for="pairCodeInput" data-i18n="pairCodeLabel"></label>
-          <input id="pairCodeInput" class="line-input pair-code-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="000000" />
-        </div>
-        <button id="btnClaimPairCode" class="ink-text-link" type="button" data-i18n="pairClaimBtn"></button>
-        <p class="paper-row-mono" style="margin-top:10px;">
-          <span data-i18n="pairCmdHint"></span>
-          <code id="pairCmdSnippet">secdogie-life --hub https://ai.am000.dpdns.org</code>
-        </p>
-      </div>
       <p id="pairModalStatus" class="pair-modal-status hidden" role="status" aria-live="polite"></p>
       <div class="modal-footer">
+        <button id="btnSaveProfileName" class="modal-save-btn rufa-electric-btn" type="button" data-i18n="profileSaveBtn"></button>
         <button id="btnClosePairModal" class="modal-skip-btn" type="button" data-i18n="pairCloseBtn"></button>
       </div>
     </div>
   </div>
 
-  <!-- Private Self-Hosted Edge Brain ADMIN_KEY Unlock & Multi-Domain Federation Modal (101-E) -->
+  <!-- Private Self-Hosted Edge Brain ADMIN_KEY Unlock & Multi-Domain Federation Modal -->
   <div id="edgeAdminModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="edgeAdminTitle">
-    <div class="modal-sheet liquid-glass liquid-glass-strong" data-liquid-glass="strong">
+    <div class="modal-sheet rufa-flat-panel">
       <h2 id="edgeAdminTitle" data-i18n="edgeModalTitle"></h2>
       <p class="modal-lead" data-i18n="edgeModalLead"></p>
+      <div class="line-field">
+        <label for="edgeDomainOriginInput" data-i18n="museDomainLabel"></label>
+        <input id="edgeDomainOriginInput" class="line-input" type="url" autocomplete="off" placeholder="https://ai.am000.dpdns.org" />
+      </div>
       <div class="line-field">
         <label for="edgeAdminKeyInput" data-i18n="edgeKeyLabel"></label>
         <input id="edgeAdminKeyInput" class="line-input" type="password" autocomplete="off" placeholder="••••••••••••" />
       </div>
       <div class="edge-modal-btn-row">
-        <button id="btnUnlockEdgeAdmin" class="modal-save-btn" type="button" data-i18n="edgeUnlockBtn"></button>
+        <button id="btnUnlockEdgeAdmin" class="modal-save-btn rufa-electric-btn" type="button" data-i18n="edgeUnlockBtn"></button>
         <button id="btnLogoutEdgeAdmin" class="ink-text-link hidden" type="button" data-i18n="edgeLockBtn"></button>
       </div>
       <div class="pair-modal-section">
@@ -800,7 +807,7 @@
 
   <!-- On-Demand Collapsed Trace Drawer -->
   <div id="traceDrawerBackdrop" class="trace-drawer-backdrop hidden" role="dialog" aria-modal="true">
-    <aside class="trace-drawer liquid-glass liquid-glass-strong" data-liquid-glass="strong">
+    <aside class="trace-drawer rufa-flat-panel">
       <div class="trace-drawer-head">
         <h3 data-i18n="traceDrawerTitle"></h3>
         <button id="btnCloseTrace" class="ink-text-link" type="button" data-i18n="traceClose"></button>

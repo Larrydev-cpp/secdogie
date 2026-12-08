@@ -2614,36 +2614,34 @@ function drawPortalAmbient(nowMs, px, py) {
   };
 
   if (isDark) {
-    // Deep pelagic luminescence breathing inside the organic cavern opening
+    // rufa v1.1 Dark Purple Fluid breathing core (#0c0618 -> #1b0b36) + subtle Electric Blue aura
     const pulse = 0.88 + 0.12 * Math.sin(t * 0.72);
-    const coreRad = holeR * 1.45 * pulse;
+    const coreRad = holeR * 1.48 * pulse;
     const g = ctx.createRadialGradient(cx, cy, coreRad * 0.03, cx, cy, coreRad);
-    g.addColorStop(0, "rgba(116, 190, 198, 0.36)");
-    g.addColorStop(0.40, "rgba(33, 102, 118, 0.22)");
-    g.addColorStop(0.76, "rgba(9, 34, 48, 0.08)");
-    g.addColorStop(1, "rgba(3, 9, 17, 0)");
+    g.addColorStop(0, "rgba(0, 163, 255, 0.24)");
+    g.addColorStop(0.36, "rgba(118, 66, 224, 0.28)");
+    g.addColorStop(0.74, "rgba(27, 11, 54, 0.14)");
+    g.addColorStop(1, "rgba(12, 6, 24, 0)");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, vw, vh);
 
-    // Feathered full-height deep-water shafts descending smoothly from the surface
     for (let b = 0; b < 5; b++) {
-      const sway = Math.sin(t * (0.24 + b * 0.07) + b * 1.5) * 18;
+      const sway = Math.sin(t * (0.22 + b * 0.06) + b * 1.5) * 18;
       const topX = cx + (b - 2) * (holeR * 0.36) + sway - px * 12;
       const botX = topX + (b - 1.6) * 72 + sway * 1.25;
-      const op = 0.07 + 0.025 * Math.sin(t * 0.55 + b);
+      const op = 0.06 + 0.025 * Math.sin(t * 0.55 + b);
       drawSoftShaft(
         topX,
         botX,
         10 + (b % 2) * 8,
         42 + (b % 3) * 18,
-        `rgba(146, 214, 220, ${op.toFixed(3)})`,
-        `rgba(72, 152, 166, ${(op * 0.42).toFixed(3)})`,
+        `rgba(168, 140, 255, ${op.toFixed(3)})`,
+        `rgba(0, 148, 255, ${(op * 0.48).toFixed(3)})`,
         -24,
         vh * 0.96,
       );
     }
 
-    // Bioluminescent plankton drifting with soft radial bokeh inside & around the portal (zero purple)
     for (let i = 0; i < PORTAL_PARTICLES.length; i++) {
       const pt = PORTAL_PARTICLES[i];
       const insideCluster = i < 40;
@@ -2656,26 +2654,26 @@ function drawPortalAmbient(nowMs, px, py) {
         ? cy + (yFrac - 0.5) * holeR * 1.95 - py * 12 * pt.depth
         : yFrac * vh - py * 14 * pt.depth;
       const twinkle = 0.34 + 0.66 * (0.5 + 0.5 * Math.sin(t * (1.15 + pt.driftFreq) + pt.phase * 2.1));
-      const alpha = twinkle * (insideCluster ? 0.38 + pt.depth * 0.48 : 0.24 + pt.depth * 0.36);
+      const alpha = twinkle * (insideCluster ? 0.38 + pt.depth * 0.46 : 0.24 + pt.depth * 0.34);
       const r = pt.r * (isCompact ? 0.84 : 1.0);
       const core =
         pt.hueIdx === 2
-          ? `rgba(244, 174, 152, ${alpha.toFixed(3)})`
+          ? `rgba(0, 212, 255, ${alpha.toFixed(3)})`
           : pt.hueIdx === 1
-            ? `rgba(156, 222, 228, ${alpha.toFixed(3)})`
-            : `rgba(246, 242, 234, ${(alpha * 0.94).toFixed(3)})`;
+            ? `rgba(186, 162, 255, ${alpha.toFixed(3)})`
+            : `rgba(244, 240, 255, ${(alpha * 0.92).toFixed(3)})`;
       const halo =
         pt.hueIdx === 2
-          ? `rgba(229, 130, 111, ${(alpha * 0.36).toFixed(3)})`
-          : `rgba(116, 192, 200, ${(alpha * 0.38).toFixed(3)})`;
+          ? `rgba(0, 123, 255, ${(alpha * 0.42).toFixed(3)})`
+          : `rgba(148, 112, 255, ${(alpha * 0.36).toFixed(3)})`;
       drawBiolumDot(sx, sy, r, core, halo);
     }
   } else {
-    // Light Mode ("浅海晨光"): Full-height feathered diagonal sunlit Tyndall god-rays
+    // Light Purple Mode (#ede7ff -> #c8b6ff)
     const sunG = ctx.createRadialGradient(cx - holeR * 0.22, vh * 0.14, 10, cx, cy, Math.max(vw, vh) * 0.65);
-    sunG.addColorStop(0, "rgba(255, 253, 246, 0.88)");
-    sunG.addColorStop(0.45, "rgba(202, 236, 238, 0.34)");
-    sunG.addColorStop(1, "rgba(58, 118, 130, 0)");
+    sunG.addColorStop(0, "rgba(255, 255, 255, 0.88)");
+    sunG.addColorStop(0.45, "rgba(214, 196, 255, 0.42)");
+    sunG.addColorStop(1, "rgba(140, 112, 240, 0)");
     ctx.fillStyle = sunG;
     ctx.fillRect(0, 0, vw, vh);
 
@@ -2683,20 +2681,19 @@ function drawPortalAmbient(nowMs, px, py) {
       const sway = Math.sin(t * (0.28 + r * 0.06) + r * 1.15) * 16;
       const topX = cx - holeR * 0.82 + r * (holeR * 0.30) + sway - px * 10;
       const botX = topX + holeR * 0.68 + (r - 2.5) * 34 + sway * 1.25;
-      const op = 0.20 + 0.07 * Math.sin(t * 0.55 + r * 0.9);
+      const op = 0.18 + 0.06 * Math.sin(t * 0.55 + r * 0.9);
       drawSoftShaft(
         topX,
         botX,
         9 + (r % 3) * 6,
         32 + (r % 3) * 18,
-        `rgba(255, 253, 246, ${(op * 1.18).toFixed(3)})`,
-        `rgba(246, 253, 252, ${(op * 0.56).toFixed(3)})`,
+        `rgba(255, 255, 255, ${(op * 1.15).toFixed(3)})`,
+        `rgba(218, 202, 255, ${(op * 0.56).toFixed(3)})`,
         -30,
         vh * 0.94,
       );
     }
 
-    // Sunlit shallow-sea pearl bubbles & warm sand motes drifting slowly upward
     for (let i = 0; i < PORTAL_PARTICLES.length; i++) {
       const pt = PORTAL_PARTICLES[i];
       const insideCluster = i < 40;
@@ -2709,13 +2706,13 @@ function drawPortalAmbient(nowMs, px, py) {
         ? cy + (yFrac - 0.5) * holeR * 2.0 - py * 10 * pt.depth
         : yFrac * vh - py * 10 * pt.depth;
       const shimmer = 0.36 + 0.64 * (0.5 + 0.5 * Math.sin(t * 1.15 + pt.phase * 1.9));
-      const alpha = shimmer * (insideCluster ? 0.38 + pt.depth * 0.42 : 0.22 + pt.depth * 0.32);
+      const alpha = shimmer * (insideCluster ? 0.36 + pt.depth * 0.40 : 0.22 + pt.depth * 0.30);
       const r = pt.r * (isCompact ? 0.88 : 1.05);
       const core =
         pt.hueIdx === 2
-          ? `rgba(244, 206, 182, ${(alpha * 0.85).toFixed(3)})`
-          : `rgba(255, 254, 249, ${alpha.toFixed(3)})`;
-      const halo = `rgba(255, 253, 246, ${(alpha * 0.34).toFixed(3)})`;
+          ? `rgba(0, 123, 255, ${(alpha * 0.72).toFixed(3)})`
+          : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+      const halo = `rgba(186, 162, 255, ${(alpha * 0.38).toFixed(3)})`;
       drawBiolumDot(sx, sy, r, core, halo);
     }
   }
@@ -3060,7 +3057,7 @@ function setControlSheetOpen(open, zone = "") {
   if (next) {
     setWorkspaceMenuOpen(false);
     setConnectSheetOpen(false);
-    const targetZone = zone && zone !== "dialogue" ? zone : state.sheetZone || "pulse";
+    const targetZone = zone && zone !== "dialogue" ? zone : state.sheetZone || "settings";
     state.sheetZone = targetZone;
     for (const tab of document.querySelectorAll(".nb-tab")) {
       tab.classList.toggle("active", tab.dataset.zone === targetZone);
@@ -3068,6 +3065,7 @@ function setControlSheetOpen(open, zone = "") {
     for (const sec of document.querySelectorAll(".control-sheet-body .zone-panel")) {
       sec.classList.toggle("hidden", sec.id !== `zone-${targetZone}`);
     }
+    if (typeof renderMuseSettingsPanel === "function") renderMuseSettingsPanel();
     requestAnimationFrame(() => {
       updateTabIndicator(true);
       glassCompositor?.forceSync();
@@ -3347,15 +3345,13 @@ function renderDialogueStream() {
     for (const item of items) {
       if (item.role === "user") {
         const uCard = document.createElement("div");
-        uCard.className = "history-turn-card is-user-turn liquid-glass";
-        uCard.dataset.liquidGlass = "user";
+        uCard.className = "history-turn-card is-user-turn rufa-user-bubble";
         uCard.textContent = item.text;
         stream.appendChild(uCard);
         continue;
       }
       const hCard = document.createElement("article");
-      hCard.className = `history-turn-card liquid-glass${item.kind === "risk" ? " is-risk" : ""}`;
-      hCard.dataset.liquidGlass = "card";
+      hCard.className = `history-turn-card rufa-flat-card${item.kind === "risk" ? " is-risk" : ""}`;
       const meta = document.createElement("div");
       meta.className = "history-turn-meta";
       const pSpan = document.createElement("span");
@@ -3380,7 +3376,7 @@ function renderDialogueStream() {
     return;
   }
 
-  // DEFAULT STAGE: Active floating Pro Liquid Glass conversation emerging out of the Living Vortex
+  // DEFAULT STAGE: Quiet purple vortex void; dialogue emerges from vortex -> transparent glass -> Gradient Electric Blue
   stream.classList.remove("is-history-open");
   const isRestoring = Boolean(state.restoringFromVortex);
   const freshUserId = state.freshUserId || null;
@@ -3390,7 +3386,7 @@ function renderDialogueStream() {
     if (found >= 0) activeIdx = found;
   }
 
-  // Helper: smoothly fold the dialogue back into the vortex eye before revealing the restore jewel
+  // Helper: smoothly fold the dialogue back into the vortex eye before revealing the restore pill
   const dismissIntoVortex = (cardEl) => {
     if (cardEl && !prefersReducedMotion()) {
       cardEl.classList.add("is-dissolving-to-vortex");
@@ -3405,12 +3401,11 @@ function renderDialogueStream() {
     }
   };
 
-  // Helper: build sleek right-aligned user liquid glass bubble
+  // Helper: sleek right-aligned user bubble (flat tinted, zero liquid-glass spam)
   const buildUserBubble = (uItem, receding = false) => {
     const uEl = document.createElement("div");
     const isFreshUser = !receding && uItem.id === freshUserId;
-    uEl.className = `vortex-bubble-user liquid-glass${receding ? " is-receding" : ""}${isFreshUser ? " is-user-emerge" : ""}`;
-    uEl.dataset.liquidGlass = "user";
+    uEl.className = `vortex-bubble-user rufa-user-bubble${receding ? " is-receding" : ""}${isFreshUser ? " is-user-emerge" : ""}`;
     uEl.textContent = uItem.text;
     if (receding) {
       uEl.title = t("monolithHistory");
@@ -3423,7 +3418,6 @@ function renderDialogueStream() {
   };
 
   const activeItem = items[activeIdx];
-  // Build compact floating window (up to 4 items: 1 receding prior exchange + active exchange)
   const windowStart = state.focusedItemId
     ? Math.max(0, activeItem.role !== "user" && activeIdx > 0 && items[activeIdx - 1].role === "user" ? activeIdx - 1 : activeIdx)
     : Math.max(0, activeIdx - 3);
@@ -3432,8 +3426,7 @@ function renderDialogueStream() {
   if (hiddenCount > 0) {
     const olderBtn = document.createElement("button");
     olderBtn.type = "button";
-    olderBtn.className = "vortex-older-pill liquid-glass";
-    olderBtn.dataset.liquidGlass = "pill";
+    olderBtn.className = "vortex-older-pill rufa-flat-chip";
     olderBtn.textContent = `↑ ${hiddenCount} · ${t("monolithHistory")}`;
     olderBtn.addEventListener("click", () => {
       state.historyExpanded = true;
@@ -3442,7 +3435,6 @@ function renderDialogueStream() {
     stream.appendChild(olderBtn);
   }
 
-  // Render receding prior turns & the paired active user bubble above the focal monolith
   const pairedUserIdx =
     activeItem.role !== "user" && activeIdx > 0 && items[activeIdx - 1].role === "user"
       ? activeIdx - 1
@@ -3454,8 +3446,7 @@ function renderDialogueStream() {
       continue;
     }
     const rCard = document.createElement("article");
-    rCard.className = "vortex-bubble-receding liquid-glass";
-    rCard.dataset.liquidGlass = "card";
+    rCard.className = "vortex-bubble-receding rufa-receding-card";
     rCard.title = t("monolithFocus");
     const rMeta = document.createElement("div");
     rMeta.className = "history-turn-meta";
@@ -3476,13 +3467,11 @@ function renderDialogueStream() {
     stream.appendChild(rCard);
   }
 
-  // When user just pressed Enter and SecDogie is thinking: float the user bubble + live thinking jewel in the vortex eye!
   if (activeItem.role === "user") {
     stream.appendChild(buildUserBubble(activeItem, false));
     if (state.busySending) {
       const think = document.createElement("div");
-      think.className = "vortex-thinking-bubble liquid-glass";
-      think.dataset.liquidGlass = "pill";
+      think.className = "vortex-thinking-bubble rufa-flat-chip";
       think.setAttribute("role", "status");
       think.setAttribute("aria-label", "Thinking");
       for (let d = 0; d < 3; d += 1) {
@@ -3503,10 +3492,21 @@ function renderDialogueStream() {
 
   const shouldEmerge = activeItem.id === freshId || isRestoring;
   const card = document.createElement("article");
-  card.className = `focal-monolith liquid-glass${activeItem.kind === "risk" ? " is-risk" : ""}${activeItem.id === freshId ? " is-fresh" : ""}${shouldEmerge ? " is-emerging-from-vortex" : ""}`;
-  card.dataset.liquidGlass = "card";
+  card.className = `focal-monolith rufa-electric-card${shouldEmerge ? " liquid-glass is-emerging-from-vortex" : ""}${activeItem.kind === "risk" ? " is-risk" : ""}${activeItem.id === freshId ? " is-fresh" : ""}`;
+  const electricFill = document.createElement("span");
+  electricFill.className = "rufa-electric-fill";
+  electricFill.setAttribute("aria-hidden", "true");
+  card.appendChild(electricFill);
+  if (shouldEmerge) {
+    // Stage 2 -> 3: Pure transparent Pro Liquid Glass during vortex emergence, radially filling with Electric Blue
+    card.dataset.liquidGlass = "card";
+    setTimeout(() => {
+      delete card.dataset.liquidGlass;
+      card.classList.remove("liquid-glass");
+      glassCompositor?.forceSync();
+    }, 860);
+  }
 
-  // Subtle touch swipe gestures: swipe up -> history stream, swipe down -> dissolve back into Vortex
   let touchStartY = 0;
   card.addEventListener(
     "touchstart",
@@ -3657,14 +3657,14 @@ async function handleHumanReply(raw) {
   state.monolithDismissed = false;
   state.focusedItemId = null;
 
+  // Stage 1: Engage centripetal Inward Vortex as purple fluid converges to center
   spawnVortexIntakeParticles();
-  glassCompositor?.setVortexState({ mode: "task", energy: 0.44, contract: 0.52, pulse: 0.34 });
+  glassCompositor?.setVortexState({ mode: "task", energy: 0.78, contract: 0.84, pulse: 0.65 });
 
   try {
     const replyCtx = state.replyingTo;
     setReplyContext(null);
 
-    // Clear initial boot card once user actually speaks
     state.streamItems = state.streamItems.filter((x) => !x.isBootCard);
 
     const userItem = {
@@ -3681,11 +3681,12 @@ async function handleHumanReply(raw) {
 
     const t0 = performance.now();
     let replyText = "";
-    let provenance = "SecDogie";
+    let provenance = "rufa";
     let traces = [];
     let fuzzyCandidate = null;
+    let arcDecision = null;
 
-    // Pre-send fast auto-attach if a local secdogie-life daemon came online recently (desktop only)
+    // Pre-send fast auto-attach if a local host daemon came online recently (desktop only)
     if (state.runtimeMode !== "LIVE_LOCAL" && !state.isIOS) {
       const quick = await probeLocalDaemon({ timeoutMs: 280 });
       if (quick) {
@@ -3696,8 +3697,40 @@ async function handleHumanReply(raw) {
       }
     }
 
-    // Path 1: Real LIVE_LOCAL daemon over loopback (UnifiedFrontierReasoner + VerifierLoop + Discovery)
-    if (state.runtimeMode === "LIVE_LOCAL") {
+    // Path 1: Connected Private Cloudflare W&P Edge Brain (POST /api/edge/message)
+    if (!replyText && edgeState.unlocked && window.location.protocol !== "file:") {
+      try {
+        const edgeUrl = `${edgeBasePrefix()}/api/edge/message`;
+        const resp = await fetchWithTimeout(
+          edgeUrl,
+          {
+            method: "POST",
+            credentials: "include",
+            headers: edgeAuthHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify({ message: text, locale: state.locale }),
+          },
+          5500,
+        );
+        if (resp.ok) {
+          const d = await resp.json();
+          if (d?.reply && !d.delegate_to_local_host) {
+            replyText = String(d.reply);
+            provenance = `rufa · Edge (${d.morph_state || "ACTIVE_BRAIN"})`;
+            traces = Array.isArray(d.traces) ? d.traces : [];
+            arcDecision = d.arc_decision || null;
+            if (d.pending_inquiry) {
+              edgeState.pendingInquiry = d.pending_inquiry;
+              renderSocraticInquiryCard(d.pending_inquiry);
+            }
+          }
+        }
+      } catch {
+        // seamlessly fall through to local daemon or Web Worker
+      }
+    }
+
+    // Path 2: Real LIVE_LOCAL daemon over loopback (UnifiedFrontierReasoner + VerifierLoop + Discovery)
+    if (!replyText && state.runtimeMode === "LIVE_LOCAL") {
       try {
         const resp = await fetchWithTimeout(
           `${state.localApiBase}/api/local/dialogue`,
@@ -3719,27 +3752,26 @@ async function handleHumanReply(raw) {
         state.anchorCount = Number(data.anchor_count ?? state.anchorCount);
         state.cognitiveMode = wireModeToShort(data.mode || "task_positive");
         replyText = String(data.reply || "");
-        provenance = `SecDogie · ${data.node_id || state.localHealth?.node_id || "local"}`;
+        provenance = `rufa · ${data.node_id || state.localHealth?.node_id || "local"}`;
         traces = Array.isArray(data.traces) ? data.traces : [];
       } catch {
-        // Local daemon stopped mid-session -> seamlessly downgrade to Web Worker + OPFS shards
         await downgradeFromLocalDaemon();
       }
     }
 
-    // Path 2: Paired WebRTC RTCDataChannel ("secdogie-brain") peer brain when in LIVE_MESH
+    // Path 3: Paired WebRTC RTCDataChannel peer brain when in LIVE_MESH
     if (!replyText && state.runtimeMode === "LIVE_MESH") {
       const peerRes = await tryWebRtcPeerTurn(text, state.locale, 5500);
       if (peerRes && peerRes.reply) {
         replyText = String(peerRes.reply);
-        provenance = `SecDogie · ${peerRes.node_id || "WebRTC Peer"}`;
+        provenance = `rufa · ${peerRes.node_id || "WebRTC Peer"}`;
         traces = Array.isArray(peerRes.traces)
           ? peerRes.traces
-          : [{ title: "WebRTC P2P Brain", detail: "RTCDataChannel secdogie-brain (E2EE)" }];
+          : [{ title: "WebRTC P2P Brain", detail: "RTCDataChannel (E2EE)" }];
       }
     }
 
-    // Path 3: Unified Browser-Standalone Cognitive Pipeline (SDMEM001 v2 OPFS + 16K VSA + HippoRAG PPR + AST Verifier)
+    // Path 4: Unified Browser-Standalone Cognitive Pipeline (SDMEM001 OPFS + 16K VSA + HippoRAG PPR + AST Verifier)
     let enqueuedGap = false;
     if (!replyText) {
       await initBrainOnce();
@@ -3760,14 +3792,14 @@ async function handleHumanReply(raw) {
       fuzzyCandidate = workerRes.fuzzyCandidate || null;
       traces = Array.isArray(workerRes.traces) ? [...workerRes.traces] : [];
       replyText = workerRes.reply;
-      provenance = state.isIOS ? "SecDogie · iOS 本地脑" : "SecDogie · Web Worker";
+      provenance = state.isIOS ? "rufa · iOS 本地脑" : "rufa · Web Worker";
       enqueuedGap = workerRes.intent === "knowledge_gap";
 
       if (apiCfg && (workerRes.intent === "knowledge_gap" || workerRes.intent === "grounded_recall")) {
         try {
           const ext = await callExternalModelDirect(apiCfg, text, workerRes.hits || []);
           replyText = ext.text;
-          provenance = `SecDogie · ${ext.provider}`;
+          provenance = `rufa · ${ext.provider}`;
           enqueuedGap = false;
           traces.unshift({
             title: "Direct Client-Local Model Call",
@@ -3781,10 +3813,8 @@ async function handleHumanReply(raw) {
         }
       }
 
-      // Persist turn in IndexedDB via Web Worker so reloads & offline launches keep full thread
       await callBrain("append_dialogue", { entry: userItem }).catch(() => {});
       if (enqueuedGap) {
-        // Autonomously stream unmounted Genesis / daemon SDMEM001 shards and re-check the gap
         setTimeout(() => {
           triggerBackgroundLearningCycle({ includeDaemon: false }).catch(() => {});
         }, 60);
@@ -3801,6 +3831,7 @@ async function handleHumanReply(raw) {
       ts: nowTimeLabel(),
       ts_ms: Date.now(),
       fuzzyCandidate,
+      arcDecision,
       traces: traces.length ? traces : [{ title: state.runtimeMode, detail: `elapsed=${elapsed} ms` }],
     };
     state.freshStreamId = replyItem.id;
@@ -3810,8 +3841,9 @@ async function handleHumanReply(raw) {
       await callBrain("append_dialogue", { entry: replyItem }).catch(() => {});
     }
 
+    // Stage 2 -> 3: Outward radial emergence from vortex into Electric Blue gradient card
     spawnVortexEmergeRipple("outward");
-    glassCompositor?.setVortexState({ mode: "dmn", energy: 0.24, contract: 0.18, pulse: 0.18 });
+    glassCompositor?.setVortexState({ mode: "dmn", energy: 0.34, contract: 0.24, pulse: 0.28 });
     renderDialogueStream();
     renderPulseCanvas();
     renderSyncInspector();
@@ -4970,8 +5002,21 @@ function normalizeEdgeOrigin(raw) {
   }
 }
 
+const STORAGE_EDGE_ORIGIN = "rufa_edge_origin_v1";
+
+function loadSavedEdgeOrigin() {
+  try {
+    const raw = localStorage.getItem(STORAGE_EDGE_ORIGIN) || "";
+    return normalizeEdgeOrigin(raw);
+  } catch {
+    return "";
+  }
+}
+
 const edgeState = {
   unlocked: false,
+  primaryOrigin: loadSavedEdgeOrigin(),
+  sessionToken: "",
   morphState: "ACTIVE_BRAIN",
   cpuPct: 0,
   memPct: 0,
@@ -4982,7 +5027,30 @@ const edgeState = {
   peerHealth: {},
   pendingInquiry: null,
   inquiryDismissedDim: "",
+  r2Status: { mode: "opfs_fallback", peak_ram_bytes: 0, range_requests: 0 },
+  crawler: { enabled: true, pages_digested: 0, blocked_attempts: 0, last_host: "" },
+  memory15b: { active_count: 0, slab_bytes: 0, legacy_30b_equivalent_bytes: 0, pruned_total: 0 },
+  socraticAudit: [],
 };
+
+function edgeBasePrefix() {
+  const origin = edgeState.primaryOrigin;
+  if (!origin) return "";
+  try {
+    if (typeof window !== "undefined" && window.location?.origin === origin) return "";
+  } catch {
+    // ignore
+  }
+  return origin;
+}
+
+function edgeAuthHeaders(extra = {}) {
+  const hdrs = { "X-Rufa-Client": "web/1.1", ...extra };
+  if (edgeState.sessionToken) {
+    hdrs.Authorization = `Bearer ${edgeState.sessionToken}`;
+  }
+  return hdrs;
+}
 
 function saveEdgePeers() {
   safeSetStorage(STORAGE_EDGE_PEERS, JSON.stringify(edgeState.peers));
@@ -5052,6 +5120,87 @@ function renderEdgePeerRows(containerId, allowRemove) {
   }
 }
 
+function renderMuseSettingsPanel() {
+  const domainVal = edgeState.primaryOrigin || (window.location?.protocol === "https:" ? window.location.origin : "");
+  for (const id of ["museDomainInput", "edgeDomainOriginInput", "coverDomainInput"]) {
+    const inp = document.getElementById(id);
+    if (inp && document.activeElement !== inp && !inp.value && domainVal) {
+      inp.value = domainVal;
+    }
+  }
+  const statusPill = document.getElementById("museEdgeStatus");
+  if (statusPill) {
+    statusPill.textContent = edgeState.unlocked ? t("edgeAdminUnlocked") : t("edgeAdminLocked");
+    statusPill.classList.toggle("is-connected", edgeState.unlocked);
+  }
+  const museLockBtn = document.getElementById("btnMuseEdgeLock");
+  if (museLockBtn) museLockBtn.classList.toggle("hidden", !edgeState.unlocked);
+
+  document.getElementById("btnMuseThemeDark")?.classList.toggle("is-active", state.theme !== "light");
+  document.getElementById("btnMuseThemeLight")?.classList.toggle("is-active", state.theme === "light");
+
+  const morphEl = document.getElementById("museMorphVal");
+  if (morphEl) morphEl.textContent = String(edgeState.morphState || "ACTIVE_BRAIN").toUpperCase();
+
+  const r2El = document.getElementById("museR2Val");
+  if (r2El) {
+    const srcMode = edgeState.r2Status?.source_mode || edgeState.r2Status?.mode;
+    const mode = srcMode === "r2_range" ? "R2 Range" : "OPFS Fallback";
+    const peakMb = (Number(edgeState.r2Status?.peak_memory_bytes ?? edgeState.r2Status?.peak_ram_bytes ?? 0) / (1024 * 1024)).toFixed(2);
+    r2El.textContent = `${mode} · ${peakMb} MB (<20 MB)`;
+  }
+
+  const crawlStatsEl = document.getElementById("museCrawlerStats");
+  if (crawlStatsEl) {
+    const d = Number(edgeState.crawler?.pages_digested || 0);
+    const b = Number(edgeState.crawler?.blocked_attempts || 0);
+    crawlStatsEl.textContent = `${d} ok · ${b} blocked`;
+  }
+  const crawlBtn = document.getElementById("btnMuseCrawlerToggle");
+  if (crawlBtn) {
+    const on = edgeState.crawler?.enabled !== false;
+    crawlBtn.classList.toggle("is-on", on);
+    crawlBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    crawlBtn.textContent = on ? "ON" : "OFF";
+  }
+
+  const memEl = document.getElementById("museMem15bVal");
+  if (memEl) {
+    const cnt = Number(edgeState.memory15b?.active_count || state.anchorCount || 0);
+    const bytes = cnt * 15;
+    memEl.textContent = `${cnt} × 15B (${bytes} B · 50% saved)`;
+  }
+
+  renderEdgePeerRows("musePeerList", true);
+
+  const auditBox = document.getElementById("museSocraticAuditList");
+  if (auditBox) {
+    auditBox.innerHTML = "";
+    const entries = Array.isArray(edgeState.socraticAudit) ? edgeState.socraticAudit.slice(-12).reverse() : [];
+    if (!entries.length) {
+      const empty = document.createElement("div");
+      empty.className = "muse-audit-empty";
+      empty.textContent = t("museAuditEmpty");
+      auditBox.appendChild(empty);
+    } else {
+      for (const entry of entries) {
+        const row = document.createElement("div");
+        row.className = "muse-audit-row";
+        const left = document.createElement("span");
+        left.className = "muse-row-val mono";
+        left.style.textAlign = "left";
+        left.textContent = `${entry.target_host || "edge"} · ${entry.reason_code || entry.decision || "checked"}`;
+        const tag = document.createElement("span");
+        const isAllow = String(entry.decision || "").toLowerCase() === "allow";
+        tag.className = `muse-audit-tag ${isAllow ? "is-allow" : "is-block"}`;
+        tag.textContent = isAllow ? "ALLOW" : "BLOCK";
+        row.append(left, tag);
+        auditBox.appendChild(row);
+      }
+    }
+  }
+}
+
 function renderEdgeFederationPanel() {
   const menuBadge = document.getElementById("edgeAdminStatusBadge");
   if (menuBadge) {
@@ -5088,6 +5237,7 @@ function renderEdgeFederationPanel() {
   }
   renderEdgePeerRows("edgePeerList", false);
   renderEdgePeerRows("edgeModalPeerList", true);
+  renderMuseSettingsPanel();
   if (typeof syncVortexPhysics === "function") syncVortexPhysics();
 }
 
@@ -5100,8 +5250,7 @@ function renderSocraticInquiryCard(intent) {
     return;
   }
   const card = document.createElement("div");
-  card.className = "socratic-inquiry-card liquid-glass";
-  card.dataset.liquidGlass = "card";
+  card.className = "socratic-inquiry-card rufa-flat-panel";
 
   const head = document.createElement("div");
   head.className = "socratic-inquiry-head";
@@ -5136,7 +5285,7 @@ function renderSocraticInquiryCard(intent) {
 
   const submitBtn = document.createElement("button");
   submitBtn.type = "submit";
-  submitBtn.className = "glass-action-chip";
+  submitBtn.className = "rufa-electric-chip";
   submitBtn.textContent = t("edgeInquirySubmit");
 
   form.addEventListener("submit", async (ev) => {
@@ -5149,11 +5298,11 @@ function renderSocraticInquiryCard(intent) {
     try {
       if (edgeState.unlocked && window.location.protocol !== "file:") {
         const r = await fetchWithTimeout(
-          "/api/edge/self-model/ground",
+          `${edgeBasePrefix()}/api/edge/self-model/ground`,
           {
             method: "POST",
             credentials: "include",
-            headers: { "Content-Type": "application/json" },
+            headers: edgeAuthHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify(payload),
           },
           4000,
@@ -5195,11 +5344,11 @@ function renderSocraticInquiryCard(intent) {
 async function syncEdgePeersToWorker() {
   if (!edgeState.unlocked || window.location.protocol === "file:") return;
   await fetchWithTimeout(
-    "/api/edge/federation",
+    `${edgeBasePrefix()}/api/edge/federation`,
     {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: edgeAuthHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ peers: edgeState.peers }),
     },
     4000,
@@ -5226,8 +5375,45 @@ async function probeEdgePeersHealth() {
   renderEdgeFederationPanel();
 }
 
+async function authenticateEdgeBrain(domainRaw, adminKey) {
+  const key = String(adminKey || "").trim();
+  if (!key) return { ok: false, error: "ADMIN_KEY required" };
+  const norm = normalizeEdgeOrigin(domainRaw || "");
+  if (norm) {
+    edgeState.primaryOrigin = norm;
+    safeSetStorage(STORAGE_EDGE_ORIGIN, norm);
+  }
+  const target = `${edgeBasePrefix()}/api/edge/auth`;
+  try {
+    const resp = await fetchWithTimeout(
+      target,
+      {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key}`,
+          "X-Rufa-Client": "web/1.1",
+        },
+        body: JSON.stringify({ admin_key: key }),
+      },
+      4500,
+    );
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, error: `${resp.status}: ${data.error || "auth_failed"}` };
+    }
+    edgeState.unlocked = true;
+    edgeState.sessionToken = typeof data.token === "string" ? data.token : "";
+    await syncEdgePeersToWorker();
+    await refreshEdgeAndSelfModel();
+    return { ok: true, data };
+  } catch (e) {
+    return { ok: false, error: String(e?.message || "network_error") };
+  }
+}
+
 async function refreshEdgeAndSelfModel() {
-  // 1. Check local daemon self-model when attached
   if (state.runtimeMode === "LIVE_LOCAL" && !state.demo) {
     try {
       const r = await fetchWithTimeout(
@@ -5253,12 +5439,11 @@ async function refreshEdgeAndSelfModel() {
     }
   }
 
-  // 2. Check private self-hosted Cloudflare Edge Brain session (HttpOnly cookie)
   if (window.location.protocol !== "file:") {
     try {
       const r = await fetchWithTimeout(
-        "/api/edge/status",
-        { method: "GET", credentials: "include", cache: "no-store" },
+        `${edgeBasePrefix()}/api/edge/state`,
+        { method: "GET", credentials: "include", headers: edgeAuthHeaders(), cache: "no-store" },
         2500,
       );
       if (r.ok && (r.headers.get("Content-Type") || "").includes("json")) {
@@ -5267,11 +5452,17 @@ async function refreshEdgeAndSelfModel() {
         edgeState.morphState = d.morph?.state || d.morph_state || "ACTIVE_BRAIN";
         edgeState.cpuPct = Number(d.morph?.metrics?.cpuPct ?? 0);
         edgeState.memPct = Number(d.morph?.metrics?.memPct ?? 0);
-        edgeState.activeForks = Number(d.active_forks ?? edgeState.activeForks ?? 0);
-        if (d.epistemic_entropy !== undefined) edgeState.entropy = d.epistemic_entropy;
+        edgeState.activeForks = Number(d.forks?.active_count ?? d.active_forks ?? edgeState.activeForks ?? 0);
+        if (d.self_model?.epistemic_entropy !== undefined) edgeState.entropy = d.self_model.epistemic_entropy;
+        else if (d.epistemic_entropy !== undefined) edgeState.entropy = d.epistemic_entropy;
         if (d.hlc !== undefined) edgeState.hlc = Number(d.hlc);
-        if (Array.isArray(d.peers) && d.peers.length) {
-          const merged = new Set([...edgeState.peers, ...d.peers.map((p) => normalizeEdgeOrigin(p)).filter(Boolean)]);
+        if (d.r2_plates) edgeState.r2Status = d.r2_plates;
+        if (d.crawler) edgeState.crawler = d.crawler;
+        if (d.memory_15b) edgeState.memory15b = d.memory_15b;
+        if (Array.isArray(d.socratic_audit_log)) edgeState.socraticAudit = d.socratic_audit_log;
+        const peersArr = d.federation_peers || d.peers || [];
+        if (Array.isArray(peersArr) && peersArr.length) {
+          const merged = new Set([...edgeState.peers, ...peersArr.map((p) => normalizeEdgeOrigin(p)).filter(Boolean)]);
           edgeState.peers = [...merged];
           saveEdgePeers();
         }
@@ -5291,13 +5482,7 @@ async function refreshEdgeAndSelfModel() {
 
 function openEdgeAdminModal() {
   setWorkspaceMenuOpen(false);
-  setEdgeAdminNotice("");
-  const modal = document.getElementById("edgeAdminModal");
-  if (!modal) return;
-  modal.classList.remove("hidden");
-  renderEdgeFederationPanel();
-  glassCompositor?.forceSync();
-  document.getElementById("edgeAdminKeyInput")?.focus();
+  setControlSheetOpen(true, "settings");
 }
 
 function closeEdgeAdminModal() {
@@ -5310,9 +5495,132 @@ function closeEdgeAdminModal() {
 function initEdgeFederationControls() {
   document.getElementById("btnOpenEdgeAdmin")?.addEventListener("click", openEdgeAdminModal);
   document.getElementById("btnOpenEdgeAdminFromPulse")?.addEventListener("click", openEdgeAdminModal);
+  document.getElementById("btnOpenEdgeFromBanner")?.addEventListener("click", () => {
+    setConnectSheetOpen(false);
+    setControlSheetOpen(true, "settings");
+  });
   document.getElementById("btnCloseEdgeAdminModal")?.addEventListener("click", closeEdgeAdminModal);
   document.getElementById("edgeAdminModal")?.addEventListener("click", (ev) => {
     if (ev.target && ev.target.id === "edgeAdminModal") closeEdgeAdminModal();
+  });
+
+  // Zero-friction Domain + ADMIN_KEY login directly on the rufa v1.1 cover portal
+  document.getElementById("coverEdgeLoginForm")?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const domInp = document.getElementById("coverDomainInput");
+    const keyInp = document.getElementById("coverAdminKeyInput");
+    const res = await authenticateEdgeBrain(domInp?.value || "", keyInp?.value || "");
+    if (keyInp) keyInp.value = "";
+    if (!res.ok) {
+      showCoverNotice(res.error || "auth_failed");
+      return;
+    }
+    showCoverNotice("");
+    playPortalDiveTransition({ zone: "dialogue", openStep2: false });
+  });
+
+  // Minimal Display Name save (zero did:key)
+  document.getElementById("btnSaveProfileName")?.addEventListener("click", async () => {
+    const val = document.getElementById("pairUsernameInput")?.value || "";
+    await persistUserName(val);
+    document.getElementById("didPairModal")?.classList.add("hidden");
+  });
+
+  // Muse Settings Sheet Controls
+  document.getElementById("btnMuseEdgeConnect")?.addEventListener("click", async () => {
+    const domInp = document.getElementById("museDomainInput");
+    const keyInp = document.getElementById("museAdminKeyInput");
+    const pill = document.getElementById("museEdgeStatus");
+    const res = await authenticateEdgeBrain(domInp?.value || "", keyInp?.value || "");
+    if (keyInp) keyInp.value = "";
+    if (pill && !res.ok) {
+      pill.textContent = res.error;
+      pill.classList.remove("is-connected");
+    }
+  });
+
+  document.getElementById("btnMuseEdgeLock")?.addEventListener("click", async () => {
+    await fetchWithTimeout(
+      `${edgeBasePrefix()}/api/edge/logout`,
+      { method: "POST", credentials: "include", headers: edgeAuthHeaders() },
+      3000,
+    ).catch(() => {});
+    edgeState.unlocked = false;
+    edgeState.sessionToken = "";
+    renderEdgeFederationPanel();
+  });
+
+  document.getElementById("btnMuseAddPeer")?.addEventListener("click", async () => {
+    const inp = document.getElementById("musePeerInput");
+    const norm = normalizeEdgeOrigin(inp?.value || "");
+    if (!norm) return;
+    if (!edgeState.peers.includes(norm)) {
+      edgeState.peers.push(norm);
+      saveEdgePeers();
+    }
+    if (inp) inp.value = "";
+    await syncEdgePeersToWorker();
+    await probeEdgePeersHealth();
+  });
+
+  document.getElementById("btnMuseThemeDark")?.addEventListener("click", (ev) => {
+    if (state.theme !== "dark") triggerOceanWaveThemeToggle(ev.currentTarget);
+    renderMuseSettingsPanel();
+  });
+  document.getElementById("btnMuseThemeLight")?.addEventListener("click", (ev) => {
+    if (state.theme !== "light") triggerOceanWaveThemeToggle(ev.currentTarget);
+    renderMuseSettingsPanel();
+  });
+
+  document.getElementById("btnMuseCrawlerToggle")?.addEventListener("click", async () => {
+    const nextEnabled = edgeState.crawler?.enabled === false;
+    edgeState.crawler = { ...edgeState.crawler, enabled: nextEnabled };
+    renderMuseSettingsPanel();
+    if (edgeState.unlocked && window.location.protocol !== "file:") {
+      await fetchWithTimeout(
+        `${edgeBasePrefix()}/api/edge/crawler/config`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: edgeAuthHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ enabled: nextEnabled }),
+        },
+        3500,
+      ).catch(() => {});
+    }
+  });
+
+  document.getElementById("btnMuseRunCrawl")?.addEventListener("click", async () => {
+    const inp = document.getElementById("museCrawlUrlInput");
+    const targetUrl = String(inp?.value || "").trim();
+    if (!targetUrl || !edgeState.unlocked) return;
+    await fetchWithTimeout(
+      `${edgeBasePrefix()}/api/edge/crawl`,
+      {
+        method: "POST",
+        credentials: "include",
+        headers: edgeAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ url: targetUrl }),
+      },
+      6000,
+    ).catch(() => {});
+    if (inp) inp.value = "";
+    await refreshEdgeAndSelfModel();
+  });
+
+  document.getElementById("btnMuseDecayRun")?.addEventListener("click", async () => {
+    if (!edgeState.unlocked) return;
+    await fetchWithTimeout(
+      `${edgeBasePrefix()}/api/edge/decay/run`,
+      {
+        method: "POST",
+        credentials: "include",
+        headers: edgeAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({}),
+      },
+      4000,
+    ).catch(() => {});
+    await refreshEdgeAndSelfModel();
   });
 
   document.getElementById("btnProbeEdgeFed")?.addEventListener("click", async () => {
@@ -5321,41 +5629,25 @@ function initEdgeFederationControls() {
   });
 
   document.getElementById("btnUnlockEdgeAdmin")?.addEventListener("click", async () => {
+    const domInput = document.getElementById("edgeDomainOriginInput");
     const keyInput = document.getElementById("edgeAdminKeyInput");
-    const adminKey = String(keyInput?.value || "").trim();
-    if (!adminKey) {
-      setEdgeAdminNotice("ADMIN_KEY required", "error");
+    const res = await authenticateEdgeBrain(domInput?.value || "", keyInput?.value || "");
+    if (keyInput) keyInput.value = "";
+    if (!res.ok) {
+      setEdgeAdminNotice(res.error || "auth_failed", "error");
       return;
     }
-    try {
-      const resp = await fetchWithTimeout(
-        "/api/edge/auth",
-        {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ admin_key: adminKey }),
-        },
-        4000,
-      );
-      if (keyInput) keyInput.value = "";
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({}));
-        setEdgeAdminNotice(`${resp.status}: ${err.error || "auth_failed"}`, "error");
-        return;
-      }
-      edgeState.unlocked = true;
-      setEdgeAdminNotice(t("edgeAdminUnlocked"), "ok");
-      await syncEdgePeersToWorker();
-      await refreshEdgeAndSelfModel();
-    } catch (e) {
-      setEdgeAdminNotice(String(e?.message || "network_error"), "error");
-    }
+    setEdgeAdminNotice(t("edgeAdminUnlocked"), "ok");
   });
 
   document.getElementById("btnLogoutEdgeAdmin")?.addEventListener("click", async () => {
-    await fetchWithTimeout("/api/edge/logout", { method: "POST", credentials: "include" }, 3000).catch(() => {});
+    await fetchWithTimeout(
+      `${edgeBasePrefix()}/api/edge/logout`,
+      { method: "POST", credentials: "include", headers: edgeAuthHeaders() },
+      3000,
+    ).catch(() => {});
     edgeState.unlocked = false;
+    edgeState.sessionToken = "";
     setEdgeAdminNotice(t("edgeAdminLocked"));
     renderEdgeFederationPanel();
   });
@@ -5376,11 +5668,11 @@ function initEdgeFederationControls() {
     await probeEdgePeersHealth();
   });
 
-  // Slide-over Pro Liquid Glass Control Sheet (Nodes / Multi-Domain Federation / Pulse / Sync / Apps)
+  // Slide-over Muse Settings Sheet (opened from top-left mirrored Delta Δ button)
   document.getElementById("btnOpenControlSheet")?.addEventListener("click", () => {
     const backdrop = document.getElementById("controlSheetBackdrop");
     const isOpen = backdrop && !backdrop.classList.contains("hidden");
-    setControlSheetOpen(!isOpen, state.sheetZone || "pulse");
+    setControlSheetOpen(!isOpen, state.sheetZone || "settings");
   });
   document.getElementById("btnCloseControlSheet")?.addEventListener("click", () => {
     setControlSheetOpen(false);
@@ -5463,7 +5755,6 @@ function ensureVortexVfxLoop() {
     const { w, h } = resize();
     ctx.clearRect(0, 0, w, h);
 
-    // 1. Intake Bezier streams curving from bottom pill into the vortex eye
     const nextStreaks = [];
     for (const p of vortexVfxState.streaks) {
       const elapsed = (now - p.t0) / 1000;
@@ -5482,9 +5773,9 @@ function ensureVortexVfxLoop() {
       const invP = 1 - ePrev;
       const px = invP * invP * p.sx + 2 * invP * ePrev * p.ctrlX + ePrev * ePrev * p.tx;
       const py = invP * invP * p.sy + 2 * invP * ePrev * p.ctrlY + ePrev * ePrev * p.ty;
-      const alpha = Math.sin(local * Math.PI) * 0.68;
+      const alpha = Math.sin(local * Math.PI) * 0.72;
 
-      ctx.strokeStyle = `rgba(${p.color}, ${(alpha * 0.62).toFixed(3)})`;
+      ctx.strokeStyle = `rgba(${p.color}, ${(alpha * 0.68).toFixed(3)})`;
       ctx.lineWidth = p.radius;
       ctx.lineCap = "round";
       ctx.beginPath();
@@ -5499,7 +5790,6 @@ function ensureVortexVfxLoop() {
     }
     vortexVfxState.streaks = nextStreaks;
 
-    // 2. Concentric liquid wave rings when a dialogue card emerges from / dissolves into the vortex
     const nextRipples = [];
     for (const r of vortexVfxState.ripples) {
       const elapsed = (now - r.t0) / 1000;
@@ -5522,7 +5812,6 @@ function ensureVortexVfxLoop() {
     }
     vortexVfxState.ripples = nextRipples;
 
-    // 3. Soft spiraling mist motes emerging outward from the eye behind the rising glass card
     const nextMotes = [];
     for (const m of vortexVfxState.motes) {
       const elapsed = (now - m.t0) / 1000;
@@ -5539,7 +5828,7 @@ function ensureVortexVfxLoop() {
       const dist = m.rMin + (m.rMax - m.rMin) * prog;
       const mx = m.cx + Math.cos(ang) * dist * 1.18;
       const my = m.cy + Math.sin(ang) * dist * 0.72;
-      const alpha = Math.sin(local * Math.PI) * 0.56;
+      const alpha = Math.sin(local * Math.PI) * 0.62;
       ctx.fillStyle = `rgba(${m.color}, ${alpha.toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(mx, my, m.radius, 0, Math.PI * 2);
@@ -5573,7 +5862,7 @@ function spawnVortexIntakeParticles() {
 
   for (let i = 0; i < 18; i += 1) {
     const spread = ((i / 17) * 2 - 1) * spanX + (Math.random() - 0.5) * 24;
-    const isCoral = i % 6 === 0;
+    const isElectric = i % 3 === 0;
     vortexVfxState.streaks.push({
       t0: now,
       sx: originX + spread,
@@ -5585,7 +5874,7 @@ function spawnVortexIntakeParticles() {
       delay: Math.random() * 0.14,
       dur: 0.48 + Math.random() * 0.24,
       radius: 1.2 + Math.random() * 1.6,
-      color: isCoral ? "223, 108, 93" : i % 2 === 0 ? "136, 174, 214" : "222, 234, 248",
+      color: isElectric ? "0, 212, 255" : i % 2 === 0 ? "0, 123, 255" : "188, 162, 255",
     });
   }
   ensureVortexVfxLoop();
@@ -5612,15 +5901,15 @@ function spawnVortexEmergeRipple(direction = "outward") {
       dur: inward ? 0.32 : 0.72 + i * 0.16,
       rMin: 26,
       rMax: baseR * (0.86 + i * 0.28),
-      width: i === 0 ? 1.4 : 1.0,
-      maxAlpha: i === 0 ? 0.34 : 0.20,
-      tilt: (i === 0 ? -0.06 : 0.08),
-      color: i === 0 ? "220, 234, 248" : "136, 174, 214",
+      width: i === 0 ? 1.5 : 1.0,
+      maxAlpha: i === 0 ? 0.42 : 0.24,
+      tilt: i === 0 ? -0.06 : 0.08,
+      color: i === 0 ? "0, 212, 255" : "178, 148, 255",
     });
   }
   const moteCount = inward ? 8 : 14;
   for (let j = 0; j < moteCount; j += 1) {
-    const isCoral = j % 5 === 0;
+    const isElectric = j % 3 === 0;
     vortexVfxState.motes.push({
       t0: now,
       cx,
@@ -5633,7 +5922,7 @@ function spawnVortexEmergeRipple(direction = "outward") {
       delay: Math.random() * 0.10,
       dur: inward ? 0.30 : 0.62 + Math.random() * 0.26,
       radius: 1.1 + Math.random() * 1.4,
-      color: isCoral ? "223, 108, 93" : j % 2 === 0 ? "148, 182, 218" : "226, 237, 248",
+      color: isElectric ? "0, 212, 255" : j % 2 === 0 ? "0, 123, 255" : "200, 182, 255",
     });
   }
   ensureVortexVfxLoop();
