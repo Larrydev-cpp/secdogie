@@ -3502,9 +3502,9 @@ function renderDialogueStream() {
     card.dataset.liquidGlass = "card";
     setTimeout(() => {
       delete card.dataset.liquidGlass;
-      card.classList.remove("liquid-glass");
+      card.classList.remove("liquid-glass", "is-emerging-from-vortex");
       glassCompositor?.forceSync();
-    }, 860);
+    }, 880);
   }
 
   let touchStartY = 0;
