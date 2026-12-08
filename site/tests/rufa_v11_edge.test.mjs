@@ -4,7 +4,7 @@ import test from "node:test";
 import { EdgeWorldCrawler, evaluateCounterfactualCrawlGate, parseRobotsTxt } from "../edge_crawler.js";
 import { EdgeConsciousnessDO, mintAnchor15bHex } from "../edge_brain_do.js";
 import { R2PlateReader, parsePlateV4Header } from "../r2_plate_reader.js";
-import worker from "../worker.js";
+import worker, { UserEdgeHub } from "../worker.js";
 
 function makeMockDoState() {
   const map = new Map();
@@ -301,4 +301,50 @@ test("rufa v1.1 EdgeConsciousnessDO & Worker API Contract (/auth, /state, /messa
   assert.equal(decayData.ok, true);
   assert.ok(typeof decayData.decay.active_15b === "number");
   assert.equal(decayData.decay.slab_bytes_15b, decayData.decay.active_15b * 15);
+});
+
+test("UserEdgeHub transparently hosts EdgeConsciousnessDO + alarm() when EDGE_CONSCIOUSNESS v2 binding is absent", async () => {
+  const hubState = makeMockDoState();
+  const hubInstance = new UserEdgeHub(hubState, { ALLOWLIST_DIDS: "" });
+  const env = {
+    ADMIN_KEY: "rufa-zero-migration-key",
+    SESSION_SECRET: "rufa-zero-migration-session",
+    BRAND_NAME: "rufa",
+    USER_EDGE_HUB: {
+      idFromName(name) {
+        return name;
+      },
+      get() {
+        return hubInstance;
+      },
+    },
+  };
+
+  const authResp = await worker.fetch(
+    new Request("https://ai.am000.dpdns.org/api/edge/auth", {
+      method: "POST",
+      headers: { Authorization: "Bearer rufa-zero-migration-key", "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    }),
+    env,
+  );
+  assert.equal(authResp.status, 200);
+  const auth = await authResp.json();
+  assert.equal(auth.authenticated, true);
+  assert.equal(auth.node_summary.morph_state, "ACTIVE_BRAIN");
+
+  const stResp = await worker.fetch(
+    new Request("https://ai.am000.dpdns.org/api/edge/state", {
+      headers: { Authorization: `Bearer ${auth.token}` },
+    }),
+    env,
+  );
+  assert.equal(stResp.status, 200);
+  const st = await stResp.json();
+  assert.equal(st.brand, "rufa");
+
+  const alarmRes = await hubInstance.alarm();
+  assert.equal(alarmRes.ok, true);
+  assert.equal(alarmRes.brand, "rufa");
+  assert.equal(alarmRes.anchor_15b_hex.length, 30);
 });

@@ -358,6 +358,18 @@ export class UserEdgeHub {
     this.state = state;
     this.env = env;
     this.sockets = new Map(); // node_id -> WebSocket
+    this._edgeBrain = null;
+  }
+
+  _getEdgeBrain() {
+    if (!this._edgeBrain) {
+      this._edgeBrain = new EdgeConsciousnessDO(this.state, this.env);
+    }
+    return this._edgeBrain;
+  }
+
+  async alarm() {
+    return this._getEdgeBrain().alarm();
   }
 
   async _getMap(key) {
@@ -382,6 +394,14 @@ export class UserEdgeHub {
     const url = new URL(request.url);
     const path = url.pathname;
     const now = Date.now();
+
+    // 0. Embedded EdgeConsciousnessDO route (zero v2 DO migration required on Workers Builds)
+    if (path === "/_edge" || path.startsWith("/_edge/")) {
+      const innerSub = path === "/_edge" ? "/status" : path.slice("/_edge".length) || "/status";
+      return this._getEdgeBrain().fetch(
+        new Request(`https://edge.internal${innerSub}${url.search}`, request),
+      );
+    }
 
     // 1. Owned-node heartbeat registration
     if (path === "/nodes/heartbeat" && request.method === "POST") {
@@ -981,10 +1001,24 @@ export default {
         };
         const token = await signSessionToken(sessionPayload, signingSecret);
         let nodeSummary = null;
-        if (env.EDGE_CONSCIOUSNESS) {
+        const authEdgeTarget = env.EDGE_CONSCIOUSNESS
+          ? {
+              stub: env.EDGE_CONSCIOUSNESS.get(env.EDGE_CONSCIOUSNESS.idFromName("primary")),
+              prefix: "",
+            }
+          : env.USER_EDGE_HUB
+            ? {
+                stub: env.USER_EDGE_HUB.get(
+                  env.USER_EDGE_HUB.idFromName("__edge_consciousness_primary__"),
+                ),
+                prefix: "/_edge",
+              }
+            : null;
+        if (authEdgeTarget) {
           try {
-            const stub = env.EDGE_CONSCIOUSNESS.get(env.EDGE_CONSCIOUSNESS.idFromName("primary"));
-            const stResp = await stub.fetch(new Request("https://edge.internal/state", { method: "GET" }));
+            const stResp = await authEdgeTarget.stub.fetch(
+              new Request(`https://edge.internal${authEdgeTarget.prefix}/state`, { method: "GET" }),
+            );
             if (stResp.ok) {
               const st = await stResp.json();
               nodeSummary = {
@@ -1052,17 +1086,29 @@ export default {
           }
         }
       }
-      if (!env.EDGE_CONSCIOUSNESS) {
+      const edgeTarget = env.EDGE_CONSCIOUSNESS
+        ? {
+            stub: env.EDGE_CONSCIOUSNESS.get(env.EDGE_CONSCIOUSNESS.idFromName("primary")),
+            prefix: "",
+          }
+        : env.USER_EDGE_HUB
+          ? {
+              stub: env.USER_EDGE_HUB.get(
+                env.USER_EDGE_HUB.idFromName("__edge_consciousness_primary__"),
+              ),
+              prefix: "/_edge",
+            }
+          : null;
+      if (!edgeTarget) {
         return jsonResponse(
           { error: "edge_consciousness_binding_unavailable" },
           503,
           corsHeaders,
         );
       }
-      const stub = env.EDGE_CONSCIOUSNESS.get(env.EDGE_CONSCIOUSNESS.idFromName("primary"));
       const subPath = path === "/api/edge" ? "/status" : path.slice("/api/edge".length) || "/status";
-      const doResp = await stub.fetch(
-        new Request(`https://edge.internal${subPath}${url.search}`, request),
+      const doResp = await edgeTarget.stub.fetch(
+        new Request(`https://edge.internal${edgeTarget.prefix}${subPath}${url.search}`, request),
       );
       return withExtraHeaders(doResp, {
         ...corsHeaders,

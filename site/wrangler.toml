@@ -13,17 +13,22 @@ run_worker_first = ["/api/*", "/zh", "/zh/*", "/en", "/en/*", "/ja", "/ja/*"]
 
 [durable_objects]
 bindings = [
-  { name = "USER_EDGE_HUB", class_name = "UserEdgeHub" },
-  { name = "EDGE_CONSCIOUSNESS", class_name = "EdgeConsciousnessDO" }
+  { name = "USER_EDGE_HUB", class_name = "UserEdgeHub" }
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["UserEdgeHub"]
 
-[[migrations]]
-tag = "v2"
-new_sqlite_classes = ["EdgeConsciousnessDO"]
+# NOTE: UserEdgeHub hosts EdgeConsciousnessDO + alarm() on the dedicated
+# "__edge_consciousness_primary__" SQLite instance by default so Cloudflare
+# Workers Preview Builds (`wrangler versions upload`) never fail on un-applied
+# Durable Object v2 migrations. Self-hosters who prefer a separate DO class on
+# production `wrangler deploy` may uncomment:
+#   { name = "EDGE_CONSCIOUSNESS", class_name = "EdgeConsciousnessDO" }
+#   [[migrations]]
+#   tag = "v2"
+#   new_sqlite_classes = ["EdgeConsciousnessDO"]
 
 # Optional Cloudflare R2 bucket for SDMEM001 v4 compressed Coordinate Plates
 # (Worker uses Range GETs to pull 1-2 x 64 KB micro-frames, peak RAM < 20 MB;
