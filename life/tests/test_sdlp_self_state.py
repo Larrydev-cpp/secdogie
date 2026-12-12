@@ -129,3 +129,83 @@ def test_self_state_hlc_merge_is_idempotent_and_monotonic() -> None:
     cb = merge_self_state_hlc(c, b)
     assert bc == cb
     assert bc.quarantine_count == 4
+
+
+def test_self_state_preserves_negative_zscore_signed_q8_and_daemon_restart_key(tmp_path) -> None:
+    from secdogie_citadel.cortex.provenance import PROOF_KIND_LOCAL_OBS
+    from secdogie_citadel.cortex.verifier_loop import SymbolicVerifierLoop
+    from secdogie_life.daemon import LifeConfig, LifeDaemon
+    from secdogie_life.pulse import quantize_signed_q8
+
+    # 1. Negative z-scores round-trip losslessly in exact 32 B SelfStateVectorV1 & signed StatePulse
+    ident = Identity.generate()
+    sv_neg = SelfStateVectorV1(
+        version=1,
+        mode_flags=0x01,
+        dwell_ticks=6,
+        surprise_env_q8=quantize_signed_q8(-2.5),
+        surprise_mem_q8=quantize_signed_q8(-0.75),
+        surprise_user_q8=quantize_signed_q8(-128.0),
+        surprise_var_q8=int(0.05 * 256),
+        ece_q16=int(0.02 * 65535),
+        recall_snr_q8=int(4.0 * 256),
+        active_sim_branches=0,
+        quarantine_count=0,
+        hlc_epoch_lo=4096,
+        state_digest_64=b"\x12" * 8,
+    )
+    raw = sv_neg.pack()
+    assert len(raw) == SELF_STATE_V1_SIZE_BYTES == 32
+    restored = SelfStateVectorV1.unpack(raw)
+    assert restored == sv_neg
+    assert restored.surprise_env_q8 == -640  # -2.5 * 256
+    assert restored.surprise_mem_q8 == -192  # -0.75 * 256
+    assert restored.surprise_user_q8 == -32768  # signed int16 floor
+
+    pulse = StatePulse(
+        node_id="calm-node",
+        mode=CognitiveMode.DMN,
+        hlc_6b=bytes([0, 0, 0, 0, 1, 2]),
+        merkle_root_8b=b"\x00" * 8,
+        cycle_count=10,
+        active_neurons=8,
+        anchor_count=5,
+        branch_capacity=4,
+        peak_utilization_pct=20,
+        self_state=sv_neg,
+    ).sign(ident)
+    wire = pulse.pack_wire()
+    assert len(wire) <= STATE_PULSE_MAX_BYTES == 256
+    unpacked = StatePulse.unpack_wire(wire)
+    assert unpacked.self_state is not None
+    assert unpacked.self_state.surprise_env_q8 == -640
+    assert unpacked.self_state.surprise_mem_q8 == -192
+    assert unpacked.verify(ident.did, allowlist=Allowlist({ident.did})) is True
+
+    # 2. LifeDaemon emits signed negative z-scores when steady-state surprise drops below running mean
+    #    AND keeps persistent HKDF verifier_attestation_key across daemon restarts!
+    state_dir = tmp_path / "life_persist"
+    d1 = LifeDaemon(LifeConfig(node_id="steady-node", state_dir=state_dir, enable_autonomous_discovery=False))
+    # Establish a high surprise baseline, then feed a very low calm tick
+    d1.error_normalizer.update(raw_env=0.95, raw_mem=0.90, raw_user=0.80)
+    d1.error_normalizer.update(raw_env=0.90, raw_mem=0.85, raw_user=0.75)
+    d1.error_normalizer.update(raw_env=0.88, raw_mem=0.82, raw_user=0.70)
+    rep = d1.tick(persist=True)
+    assert rep.pulse.self_state is not None
+    assert (
+        rep.pulse.self_state.surprise_env_q8 < 0
+        or rep.pulse.self_state.surprise_mem_q8 < 0
+        or rep.pulse.self_state.surprise_user_q8 < 0
+    )
+
+    v1 = SymbolicVerifierLoop(attestation_key=d1.verifier_attestation_key)
+    att = v1.issue_attestation(b"12345678", verified_hlc=42, proof_kind=PROOF_KIND_LOCAL_OBS)
+    d1.close()
+
+    # Restart LifeDaemon on same state_dir -> reloads Ed25519 identity.key -> derives identical HKDF key
+    d2 = LifeDaemon(LifeConfig(node_id="steady-node", state_dir=state_dir, enable_autonomous_discovery=False))
+    assert d2.verifier_attestation_key == d1.verifier_attestation_key
+    v2 = SymbolicVerifierLoop(attestation_key=d2.verifier_attestation_key)
+    assert v2.verify_attestation(att, expected_claim_id=b"12345678") is True
+    d2.close()
+

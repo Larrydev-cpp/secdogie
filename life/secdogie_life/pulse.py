@@ -64,13 +64,18 @@ SELF_STATE_V1_SIZE_BYTES = 32
 FLAG_SELF_STATE_V1 = 0x10
 
 # Exact 32 B little-endian SelfStateVectorV1:
-# version(1B), mode_flags(1B), dwell_ticks(2B), surprise_{env,mem,user}_q8(6B),
+# version(1B), mode_flags(1B), dwell_ticks(2B), signed surprise_{env,mem,user}_q8(6B = 3x int16),
 # surprise_var_q8(2B), ece_q16(2B), recall_snr_q8(2B), active_sim_branches(1B),
 # quarantine_count(2B), hlc_epoch_lo(4B), state_digest_64(8B), crc8(1B)
-_SELF_STATE_BODY_STRUCT = struct.Struct("<BBHHHHHHHBHI8s")
-_SELF_STATE_FULL_STRUCT = struct.Struct("<BBHHHHHHHBHI8sB")
+_SELF_STATE_BODY_STRUCT = struct.Struct("<BBHhhhHHHBHI8s")
+_SELF_STATE_FULL_STRUCT = struct.Struct("<BBHhhhHHHBHI8sB")
 assert _SELF_STATE_BODY_STRUCT.size == 31
 assert _SELF_STATE_FULL_STRUCT.size == SELF_STATE_V1_SIZE_BYTES == 32
+
+
+def quantize_signed_q8(val: float) -> int:
+    """Quantize a signed z-score into Q8.8 ``int16`` (``[-32768, 32767]``, i.e. ``[-128.0, +127.996]``)."""
+    return max(-32768, min(32767, int(round(float(val) * 256.0))))
 
 
 def crc8_smbus(data: bytes | memoryview) -> int:
@@ -93,9 +98,9 @@ class SelfStateVectorV1:
     version: int = SELF_STATE_V1_VERSION
     mode_flags: int = 0
     dwell_ticks: int = 0
-    surprise_env_q8: int = 0
-    surprise_mem_q8: int = 0
-    surprise_user_q8: int = 0
+    surprise_env_q8: int = 0  # signed Q8.8 int16 (preserves calm negative z-scores)
+    surprise_mem_q8: int = 0  # signed Q8.8 int16
+    surprise_user_q8: int = 0  # signed Q8.8 int16
     surprise_var_q8: int = 0
     ece_q16: int = 0
     recall_snr_q8: int = 0
@@ -109,14 +114,14 @@ class SelfStateVectorV1:
             raise ValueError(f"state_digest_64 must be exactly 8 bytes, got {len(self.state_digest_64)}")
 
     def pack(self) -> bytes:
-        """Pack into strictly 32 little-endian bytes with trailing CRC-8."""
+        """Pack into strictly 32 little-endian bytes with signed Q8.8 z-scores and trailing CRC-8."""
         body = _SELF_STATE_BODY_STRUCT.pack(
             int(self.version) & 0xFF,
             int(self.mode_flags) & 0xFF,
             max(0, min(0xFFFF, int(self.dwell_ticks))),
-            max(0, min(0xFFFF, int(self.surprise_env_q8))),
-            max(0, min(0xFFFF, int(self.surprise_mem_q8))),
-            max(0, min(0xFFFF, int(self.surprise_user_q8))),
+            max(-32768, min(32767, int(self.surprise_env_q8))),
+            max(-32768, min(32767, int(self.surprise_mem_q8))),
+            max(-32768, min(32767, int(self.surprise_user_q8))),
             max(0, min(0xFFFF, int(self.surprise_var_q8))),
             max(0, min(0xFFFF, int(self.ece_q16))),
             max(0, min(0xFFFF, int(self.recall_snr_q8))),
@@ -512,4 +517,5 @@ __all__ = [
     "compute_additive_topology",
     "crc8_smbus",
     "merge_self_state_hlc",
+    "quantize_signed_q8",
 ]

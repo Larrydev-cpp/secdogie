@@ -68,7 +68,7 @@ from .genesis_bootstrap import (
 )
 from .hlc import HybridLogicalClock, MergeReport, MerkleAnchorDAG
 from .local_api import DEFAULT_LOCAL_API_HOST, DEFAULT_LOCAL_API_PORT, LocalLifeBridge
-from .pulse import CognitiveMode, SelfStateVectorV1, StatePulse
+from .pulse import CognitiveMode, SelfStateVectorV1, StatePulse, quantize_signed_q8
 from .utterance_gate import (
     ProactiveEvent,
     ProactiveUtteranceScheduler,
@@ -237,6 +237,12 @@ class LifeDaemon:
                 self.identity = Identity.generate()
         else:
             self.identity = Identity.generate()
+        from secdogie_citadel.cortex.provenance import derive_verifier_attestation_key
+
+        self.verifier_attestation_key = derive_verifier_attestation_key(
+            self.identity,
+            domain_context=self.cfg.node_id,
+        )
         self.quantizer = quantizer or RVQ16KQuantizer(codebook_size=256 if self.cfg.genesis_config else 64, seed=16384)
         self.cortex = cortex or RecurrentPeerCortex(
             dim=64,
@@ -1596,9 +1602,9 @@ class LifeDaemon:
             version=1,
             mode_flags=mode_code,
             dwell_ticks=self.mode_controller.dwell_ticks,
-            surprise_env_q8=max(0, min(0xFFFF, int(round(abs(err_vec.e_env) * 256.0)))),
-            surprise_mem_q8=max(0, min(0xFFFF, int(round(abs(err_vec.e_mem) * 256.0)))),
-            surprise_user_q8=max(0, min(0xFFFF, int(round(abs(err_vec.e_user) * 256.0)))),
+            surprise_env_q8=quantize_signed_q8(err_vec.e_env),
+            surprise_mem_q8=quantize_signed_q8(err_vec.e_mem),
+            surprise_user_q8=quantize_signed_q8(err_vec.e_user),
             surprise_var_q8=max(0, min(0xFFFF, int(round(err_vec.surprise_var * 256.0)))),
             ece_q16=max(0, min(0xFFFF, int(round(self.calibrator.current_ece() * 65535.0)))),
             recall_snr_q8=max(0, min(0xFFFF, int(round(max(0.0, self.recall_snr) * 256.0)))),
