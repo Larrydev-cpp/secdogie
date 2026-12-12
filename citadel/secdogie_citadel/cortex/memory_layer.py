@@ -36,6 +36,12 @@ try:  # Optional high-speed dictionary codec; stdlib lzma/zlib fallback always a
 except ImportError:  # pragma: no cover - optional dependency
     _zstd = None  # type: ignore[assignment]
 
+from .provenance import (
+    EpistemicOrigin,
+    EpistemicViolationError,
+    VerifierAttestation,
+    require_local_verified_origin,
+)
 from .ternary_core import (
     _tokenize_coord,
     pack_ternary_5in1,
@@ -528,6 +534,7 @@ class StreamingShardWriter:
         c1: np.ndarray | None = None,
         c2: np.ndarray | None = None,
         epochs_used: int = 1,
+        enforce_epistemic_barrier: bool = False,
     ) -> None:
         if key_dim % 2 != 0:
             raise ValueError("key_dim must be even for 2D product-key split")
@@ -540,6 +547,7 @@ class StreamingShardWriter:
         self.value_dim = int(value_dim)
         self.seed = int(seed)
         self.epochs_used = int(epochs_used)
+        self.enforce_epistemic_barrier = bool(enforce_epistemic_barrier)
         self._pk_k_len = math.ceil(self.key_dim / 5)
         self._pk_v_len = math.ceil(self.value_dim / 5)
         self._stride = _SLOT_META_STRUCT.size + 4 + self._pk_k_len + self._pk_v_len
@@ -592,6 +600,78 @@ class StreamingShardWriter:
         best_r = int(np.argmax(self._c2 @ q_u[self.half_dim :]))
         return best_l * self.num_subkeys + best_r, q_u
 
+    @staticmethod
+    def _verify_write_barrier(
+        *,
+        origin: EpistemicOrigin | int,
+        attestation: VerifierAttestation | None,
+        verifier: object | None = None,
+        attestation_key: bytes | None = None,
+        expected_claim_id: bytes | None = None,
+        context: str = "StreamingShardWriter.write",
+    ) -> VerifierAttestation:
+        require_local_verified_origin(origin, context=context)
+        if attestation is None or not isinstance(attestation, VerifierAttestation):
+            raise EpistemicViolationError(f"{context}: missing VerifierAttestation")
+        if verifier is not None and hasattr(verifier, "verify_attestation"):
+            ok = bool(
+                verifier.verify_attestation(  # type: ignore[attr-defined]
+                    attestation,
+                    expected_claim_id=expected_claim_id,
+                )
+            )
+        else:
+            from . import verifier_loop
+
+            ok = bool(
+                verifier_loop.verify_attestation(
+                    attestation,
+                    key=attestation_key,
+                    expected_claim_id=expected_claim_id,
+                )
+            )
+        if not ok:
+            raise EpistemicViolationError(f"{context}: VerifierAttestation failed verification")
+        return attestation
+
+    def write(
+        self,
+        concept_id: str,
+        key_vec: np.ndarray,
+        value_vec: np.ndarray,
+        *,
+        origin: EpistemicOrigin | int,
+        attestation: VerifierAttestation | None,
+        verifier: object | None = None,
+        attestation_key: bytes | None = None,
+        expected_claim_id: bytes | None = None,
+        salience: float = 1.0,
+        flags: int = 0,
+        metadata: dict[str, Any] | None = None,
+    ) -> int:
+        """Hard epistemic write barrier: accepts ONLY attested ``LOCAL_VERIFIED`` records."""
+        verified = self._verify_write_barrier(
+            origin=origin,
+            attestation=attestation,
+            verifier=verifier,
+            attestation_key=attestation_key,
+            expected_claim_id=expected_claim_id,
+            context="StreamingShardWriter.write",
+        )
+        stamped_meta = dict(metadata) if metadata else {}
+        stamped_meta["origin"] = int(EpistemicOrigin.LOCAL_VERIFIED)
+        stamped_meta["proof_kind"] = int(verified.proof_kind)
+        stamped_meta["verified_hlc"] = int(verified.verified_hlc)
+        return self.write_record(
+            concept_id,
+            key_vec,
+            value_vec,
+            salience=salience,
+            flags=flags,
+            metadata=stamped_meta,
+            _barrier_verified=True,
+        )
+
     def write_packed_record(
         self,
         *,
@@ -604,8 +684,23 @@ class StreamingShardWriter:
         salience: float = 1.0,
         flags: int = 0,
         metadata: dict[str, Any] | None = None,
+        origin: EpistemicOrigin | int | None = None,
+        attestation: VerifierAttestation | None = None,
+        verifier: object | None = None,
+        attestation_key: bytes | None = None,
+        _barrier_verified: bool = False,
     ) -> int:
         """Append one already 5-in-1 packed ternary KV slot straight to disk."""
+        if not _barrier_verified and (
+            self.enforce_epistemic_barrier or origin is not None or attestation is not None
+        ):
+            self._verify_write_barrier(
+                origin=EpistemicOrigin.QUARANTINED if origin is None else origin,
+                attestation=attestation,
+                verifier=verifier,
+                attestation_key=attestation_key,
+                context="StreamingShardWriter.write_packed_record",
+            )
         if self._closed:
             raise RuntimeError("StreamingShardWriter is already finalized or aborted")
         sid = int(slot_id) & 0xFFFFFFFF
@@ -642,8 +737,23 @@ class StreamingShardWriter:
         salience: float = 1.0,
         flags: int = 0,
         metadata: dict[str, Any] | None = None,
+        origin: EpistemicOrigin | int | None = None,
+        attestation: VerifierAttestation | None = None,
+        verifier: object | None = None,
+        attestation_key: bytes | None = None,
+        _barrier_verified: bool = False,
     ) -> int:
         """Quantize ``(key_vec, value_vec)`` to 5-in-1 ternary and stream to disk in one pass."""
+        if not _barrier_verified and (
+            self.enforce_epistemic_barrier or origin is not None or attestation is not None
+        ):
+            self._verify_write_barrier(
+                origin=EpistemicOrigin.QUARANTINED if origin is None else origin,
+                attestation=attestation,
+                verifier=verifier,
+                attestation_key=attestation_key,
+                context="StreamingShardWriter.write_record",
+            )
         sid, q_u = self._route_primary_slot(key_vec)
         v = np.asarray(value_vec, dtype=np.float32).ravel()
         if v.size != self.value_dim:
@@ -660,6 +770,7 @@ class StreamingShardWriter:
             salience=salience,
             flags=flags,
             metadata=metadata,
+            _barrier_verified=True,
         )
 
     def write_text_record(
@@ -670,11 +781,25 @@ class StreamingShardWriter:
         *,
         salience: float = 1.0,
         metadata: dict[str, Any] | None = None,
+        origin: EpistemicOrigin | int | None = None,
+        attestation: VerifierAttestation | None = None,
+        verifier: object | None = None,
+        attestation_key: bytes | None = None,
     ) -> int:
         """One-pass deterministic text hashing -> 5-in-1 ternary pack -> disk stream."""
         k_vec = _hash_vec(key_text, self.key_dim, salt=b"sd-pkkey")
         v_vec = _hash_vec(value_text, self.value_dim, salt=b"sd-pkval")
-        return self.write_record(concept_id, k_vec, v_vec, salience=salience, metadata=metadata)
+        return self.write_record(
+            concept_id,
+            k_vec,
+            v_vec,
+            salience=salience,
+            metadata=metadata,
+            origin=origin,
+            attestation=attestation,
+            verifier=verifier,
+            attestation_key=attestation_key,
+        )
 
     def _cleanup_parts(self) -> None:
         for fh_name in ("_rows_fh", "_meta_fh"):

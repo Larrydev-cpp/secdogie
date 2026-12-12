@@ -21,6 +21,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .provenance import (
+    EpistemicOrigin,
+    EpistemicViolationError,
+    VerifierAttestation,
+    require_local_verified_origin,
+    verify_attestation,
+)
 from .ternary_core import quantize_ternary_absmean
 
 MUPC_TRUST_REGION_CLIP: float = 0.08
@@ -52,6 +59,24 @@ class TTTAdaptationReport:
     rolled_back: bool
     reason: str
     elapsed_ms: float
+
+
+def _guard_ttt_origin(
+    origin: EpistemicOrigin | int,
+    attestation: VerifierAttestation | None,
+    verifier: object | None,
+    attestation_key: bytes | None,
+    context: str,
+) -> None:
+    require_local_verified_origin(origin, context=context)
+    if attestation is not None:
+        ok = (
+            bool(verifier.verify_attestation(attestation))  # type: ignore[attr-defined]
+            if verifier is not None and hasattr(verifier, "verify_attestation")
+            else verify_attestation(attestation, key=attestation_key)
+        )
+        if not ok:
+            raise EpistemicViolationError(f"{context}: invalid VerifierAttestation")
 
 
 class MuPCLayer:
@@ -116,12 +141,18 @@ class MuPCLayer:
         max_fast_norm: float,
         neg_h_prev: np.ndarray | None = None,
         ff_weight: float = 0.15,
+        origin: EpistemicOrigin | int = EpistemicOrigin.LOCAL_VERIFIED,
+        attestation: VerifierAttestation | None = None,
+        verifier: object | None = None,
+        attestation_key: bytes | None = None,
     ) -> float:
         """Strictly LOCAL weight update (zero global backprop): ``dW = lr * error ⊗ h_prev^T``.
 
         Optionally applies a Forward-Forward negative-sample goodness penalty to push down
         spurious activation energy on mismatched/corrupted local pairs.
+        Forbids ``INTERNAL_SIM``, ``EXTERNAL_WEB``, and ``QUARANTINED`` origins fail-closed.
         """
+        _guard_ttt_origin(origin, attestation, verifier, attestation_key, context="MuPCLayer.local_hebbian_update")
         h = np.asarray(h_prev, dtype=np.float32).ravel()
         err = np.asarray(local_error, dtype=np.float32).ravel()
         step_lr = max(0.0, min(float(lr), float(trust_region_clip)))
@@ -185,6 +216,10 @@ class MuPCNetwork:
         tgt = np.asarray(target, dtype=np.float32).ravel()
         return float(np.linalg.norm(tgt - out) / (float(np.linalg.norm(tgt)) + 1e-6))
 
+    def fast_weight_l2_norm(self) -> float:
+        """Total L2 norm across all fast-weight shadow matrices (useful for zero-drift checks)."""
+        return float(np.sqrt(sum(float(np.sum(ly.w_fast_shadow.astype(np.float64) ** 2)) for ly in self.layers)))
+
     def infer_and_update_local(
         self,
         x: np.ndarray,
@@ -197,8 +232,13 @@ class MuPCNetwork:
         max_fast_norm: float = 2.5,
         neg_x: np.ndarray | None = None,
         ff_weight: float = 0.15,
+        origin: EpistemicOrigin | int = EpistemicOrigin.LOCAL_VERIFIED,
+        attestation: VerifierAttestation | None = None,
+        verifier: object | None = None,
+        attestation_key: bytes | None = None,
     ) -> float:
         """One backprop-free muPC local equilibrium + local Hebbian fast-weight update step."""
+        _guard_ttt_origin(origin, attestation, verifier, attestation_key, context="MuPCNetwork.infer_and_update_local")
         acts = self.forward(x, use_fast=True)
         # Clamp input layer 0 to x and top layer L to target observation
         acts[-1] = np.asarray(target, dtype=np.float32).ravel().copy()
@@ -237,6 +277,7 @@ class MuPCNetwork:
                 max_fast_norm=max_fast_norm,
                 neg_h_prev=neg_acts[i] if neg_acts is not None else None,
                 ff_weight=ff_weight if i < n_layers - 1 else 0.0,
+                origin=origin,
             )
 
         return self.local_error_score(x, target, use_fast=True)
@@ -263,8 +304,19 @@ class AgenticTTTEngine:
         verifier: Callable[[MuPCNetwork], bool] | None = None,
         regression_gate: Callable[[MuPCNetwork], bool] | None = None,
         force: bool = False,
+        origin: EpistemicOrigin | int = EpistemicOrigin.LOCAL_VERIFIED,
+        attestation: VerifierAttestation | None = None,
+        attestation_verifier: object | None = None,
+        attestation_key: bytes | None = None,
     ) -> TTTAdaptationReport:
         """Adapt 1.58-bit fast weights on an unseen task episode, committing ONLY if verified."""
+        _guard_ttt_origin(
+            origin,
+            attestation,
+            attestation_verifier,
+            attestation_key,
+            context="AgenticTTTEngine.adapt_episode",
+        )
         t0 = time.perf_counter()
         if not support_pairs:
             return TTTAdaptationReport(False, 0.0, 0.0, 0.0, 0, False, False, "empty_support", 0.0)
@@ -301,6 +353,7 @@ class AgenticTTTEngine:
                     max_fast_norm=self.policy.max_fast_norm,
                     neg_x=neg_x,
                     ff_weight=self.policy.ff_contrast_weight,
+                    origin=origin,
                 )
             cur_err = float(np.mean([self.network.local_error_score(x, y, use_fast=True) for x, y in support_pairs]))
             if cur_err <= 0.12:

@@ -42,6 +42,20 @@ from pathlib import Path
 from typing import Any
 
 from .hippocampal_anchor import crc16_ccitt
+from .provenance import (
+    DEFAULT_VERIFIER_ATTESTATION_KEY,
+    PROOF_KIND_LOCAL_DETERMINISTIC,
+    PROOF_KIND_LOCAL_OBS,
+    VerifierAttestation,
+    compute_claim_id,
+    strip_pixel_fields,
+)
+from .provenance import (
+    issue_attestation as _issue_attestation_raw,
+)
+from .provenance import (
+    verify_attestation as _verify_attestation_raw,
+)
 
 try:
     from secdogie_identity import Allowlist, Identity, sign_payload, verify_payload
@@ -2289,14 +2303,468 @@ class GridConstraintProfile:
         return round(score, 5)
 
 
+@dataclass(frozen=True)
+class HardVerificationVerdict:
+    """Deterministic hard-verifier result carrying an optional signed attestation."""
+
+    passed: bool
+    proof_kind: int
+    residual_err: float
+    attestation: VerifierAttestation | None
+    reason: str
+    elapsed_ms: float
+    details: dict[str, Any] = field(default_factory=dict)
+
+
+def issue_attestation(
+    claim_id: bytes | str,
+    *,
+    verified_hlc: int = 0,
+    proof_kind: int = PROOF_KIND_LOCAL_DETERMINISTIC,
+    residual_err: float = 0.0,
+    residual_err_q8: int | None = None,
+    key: bytes | None = None,
+) -> VerifierAttestation:
+    """Issue an HMAC-BLAKE2s ``VerifierAttestation`` signed by the local verifier loop."""
+    return _issue_attestation_raw(
+        claim_id,
+        verified_hlc=verified_hlc,
+        proof_kind=proof_kind,
+        residual_err=residual_err,
+        residual_err_q8=residual_err_q8,
+        key=key,
+    )
+
+
+def verify_attestation(
+    attestation: VerifierAttestation | None,
+    *,
+    key: bytes | None = None,
+    expected_claim_id: bytes | None = None,
+    allowed_proof_kinds: frozenset[int] | None = None,
+    max_residual_err_q8: int | None = None,
+) -> bool:
+    """Fail-closed constant-time verification of a ``VerifierAttestation``."""
+    return _verify_attestation_raw(
+        attestation,
+        key=key,
+        expected_claim_id=expected_claim_id,
+        allowed_proof_kinds=allowed_proof_kinds,
+        max_residual_err_q8=max_residual_err_q8,
+    )
+
+
+def verify_ast_hard(
+    code: str,
+    *,
+    claim_id: bytes | str | None = None,
+    verified_hlc: int = 0,
+    predicate: Callable[[ast.AST], bool] | None = None,
+    limits: SandboxLimits | None = None,
+    key: bytes | None = None,
+) -> HardVerificationVerdict:
+    """Deterministic AST parse + safety gate hard verifier issuing ``LOCAL_DETERMINISTIC`` attestation."""
+    t0 = time.perf_counter()
+    lim = limits or SandboxLimits()
+    cid = compute_claim_id(code) if claim_id is None else (claim_id if isinstance(claim_id, bytes) and len(claim_id) == 8 else compute_claim_id(claim_id))
+    safe, err_msg = check_ast_safety(code, limits=lim)
+    if not safe:
+        return HardVerificationVerdict(
+            passed=False,
+            proof_kind=PROOF_KIND_LOCAL_DETERMINISTIC,
+            residual_err=1.0,
+            attestation=None,
+            reason=f"ast_unsafe:{err_msg}",
+            elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+        )
+    tree = ast.parse(code)
+    if predicate is not None:
+        try:
+            ok_pred = bool(predicate(tree))
+        except Exception as exc:
+            return HardVerificationVerdict(
+                passed=False,
+                proof_kind=PROOF_KIND_LOCAL_DETERMINISTIC,
+                residual_err=1.0,
+                attestation=None,
+                reason=f"ast_predicate_error:{type(exc).__name__}",
+                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+            )
+        if not ok_pred:
+            return HardVerificationVerdict(
+                passed=False,
+                proof_kind=PROOF_KIND_LOCAL_DETERMINISTIC,
+                residual_err=1.0,
+                attestation=None,
+                reason="ast_predicate_failed",
+                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+            )
+    att = issue_attestation(
+        cid,
+        verified_hlc=verified_hlc,
+        proof_kind=PROOF_KIND_LOCAL_DETERMINISTIC,
+        residual_err=0.0,
+        key=key,
+    )
+    return HardVerificationVerdict(
+        passed=True,
+        proof_kind=PROOF_KIND_LOCAL_DETERMINISTIC,
+        residual_err=0.0,
+        attestation=att,
+        reason="ast_verified",
+        elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+        details={"ast_nodes": sum(1 for _ in ast.walk(tree))},
+    )
+
+
+def verify_command_hard(
+    argv: Sequence[str],
+    *,
+    cwd: str | Path | None = None,
+    expected_exit_code: int = 0,
+    stdout_predicate: Callable[[str], bool] | None = None,
+    claim_id: bytes | str | None = None,
+    verified_hlc: int = 0,
+    timeout_s: float = 3.0,
+    key: bytes | None = None,
+) -> HardVerificationVerdict:
+    """Sandboxed local CLI dry-run exit-code hard verifier (never ``shell=True``)."""
+    t0 = time.perf_counter()
+    args = [str(a) for a in argv]
+    if not args:
+        return HardVerificationVerdict(
+            passed=False,
+            proof_kind=PROOF_KIND_LOCAL_DETERMINISTIC,
+            residual_err=1.0,
+            attestation=None,
+            reason="empty_argv",
+            elapsed_ms=0.0,
+        )
+    cid = (
+        compute_claim_id("\x00".join(args))
+        if claim_id is None
+        else (claim_id if isinstance(claim_id, bytes) and len(claim_id) == 8 else compute_claim_id(claim_id))
+    )
+    try:
+        proc = subprocess.run(
+            args,
+            cwd=str(cwd) if cwd is not None else None,
+            capture_output=True,
+            text=True,
+            timeout=max(0.1, float(timeout_s)),
+            check=False,
+            shell=False,
+        )
+    except subprocess.TimeoutExpired:
+        return HardVerificationVerdict(
+            passed=False,
+            proof_kind=PROOF_KIND_LOCAL_DETERMINISTIC,
+            residual_err=1.0,
+            attestation=None,
+            reason="command_timeout",
+            elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+        )
+    except OSError as exc:
+        return HardVerificationVerdict(
+            passed=False,
+            proof_kind=PROOF_KIND_LOCAL_DETERMINISTIC,
+            residual_err=1.0,
+            attestation=None,
+            reason=f"command_os_error:{type(exc).__name__}",
+            elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+        )
+
+    if proc.returncode != int(expected_exit_code):
+        return HardVerificationVerdict(
+            passed=False,
+            proof_kind=PROOF_KIND_LOCAL_DETERMINISTIC,
+            residual_err=1.0,
+            attestation=None,
+            reason=f"exit_code_mismatch:{proc.returncode}!={expected_exit_code}",
+            elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+            details={"returncode": proc.returncode},
+        )
+    if stdout_predicate is not None and not bool(stdout_predicate(proc.stdout or "")):
+        return HardVerificationVerdict(
+            passed=False,
+            proof_kind=PROOF_KIND_LOCAL_DETERMINISTIC,
+            residual_err=1.0,
+            attestation=None,
+            reason="stdout_predicate_failed",
+            elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+            details={"returncode": proc.returncode},
+        )
+    att = issue_attestation(
+        cid,
+        verified_hlc=verified_hlc,
+        proof_kind=PROOF_KIND_LOCAL_DETERMINISTIC,
+        residual_err=0.0,
+        key=key,
+    )
+    return HardVerificationVerdict(
+        passed=True,
+        proof_kind=PROOF_KIND_LOCAL_DETERMINISTIC,
+        residual_err=0.0,
+        attestation=att,
+        reason="command_verified",
+        elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+        details={"returncode": proc.returncode},
+    )
+
+
+def _normalize_semantic_tree_snapshot(tree_snapshot: Any) -> dict[str, dict[str, Any]]:
+    """Extract a zero-pixel path -> node-attrs mapping from ``ShadowSemanticTree`` or dict."""
+    if hasattr(tree_snapshot, "snapshot") and callable(tree_snapshot.snapshot):
+        raw = tree_snapshot.snapshot()
+    elif hasattr(tree_snapshot, "to_dict") and callable(tree_snapshot.to_dict):
+        raw = tree_snapshot.to_dict()
+    elif hasattr(tree_snapshot, "nodes") and isinstance(tree_snapshot.nodes, Mapping):
+        raw = {
+            str(p): (
+                n.__dict__
+                if hasattr(n, "__dict__")
+                else (dict(n) if isinstance(n, Mapping) else {"value": str(n)})
+            )
+            for p, n in tree_snapshot.nodes.items()
+        }
+    elif isinstance(tree_snapshot, Mapping):
+        raw = dict(tree_snapshot)
+    else:
+        return {}
+
+    clean = strip_pixel_fields(raw)
+    if not isinstance(clean, Mapping):
+        return {}
+    if "nodes" in clean and isinstance(clean["nodes"], list):
+        by_path: dict[str, dict[str, Any]] = {}
+        for item in clean["nodes"]:
+            if isinstance(item, Mapping):
+                p = str(item.get("path") or item.get("node_id") or len(by_path))
+                by_path[p] = dict(item)
+        return by_path
+    if "nodes" in clean and isinstance(clean["nodes"], Mapping):
+        return {
+            str(p): (dict(v) if isinstance(v, Mapping) else {"value": v})
+            for p, v in clean["nodes"].items()
+        }
+    return {
+        str(p): (dict(v) if isinstance(v, Mapping) else {"value": v})
+        for p, v in clean.items()
+    }
+
+
+def verify_semantic_tree_hard(
+    tree_snapshot: Any,
+    assertions: Sequence[Mapping[str, Any]],
+    *,
+    claim_id: bytes | str | None = None,
+    verified_hlc: int = 0,
+    proof_kind: int = PROOF_KIND_LOCAL_OBS,
+    key: bytes | None = None,
+) -> HardVerificationVerdict:
+    """Deterministic zero-pixel ``ShadowSemanticTree`` state assertion hard verifier."""
+    t0 = time.perf_counter()
+    nodes = _normalize_semantic_tree_snapshot(tree_snapshot)
+    canonical = json.dumps(nodes, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    tree_hash = hashlib.blake2b(canonical, digest_size=16, person=b"sd-tree1").hexdigest()
+    cid = (
+        compute_claim_id(canonical)
+        if claim_id is None
+        else (claim_id if isinstance(claim_id, bytes) and len(claim_id) == 8 else compute_claim_id(claim_id))
+    )
+
+    if not assertions:
+        return HardVerificationVerdict(
+            passed=False,
+            proof_kind=int(proof_kind),
+            residual_err=1.0,
+            attestation=None,
+            reason="empty_tree_assertions",
+            elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+            details={"tree_hash": tree_hash, "node_count": len(nodes)},
+        )
+
+    failures = 0
+    failure_reasons: list[str] = []
+    for idx, rule in enumerate(assertions):
+        if "min_nodes" in rule and len(nodes) < int(rule["min_nodes"]):
+            failures += 1
+            failure_reasons.append(f"rule_{idx}:min_nodes")
+            continue
+        if "tree_hash" in rule and str(rule["tree_hash"]) != tree_hash:
+            failures += 1
+            failure_reasons.append(f"rule_{idx}:tree_hash_mismatch")
+            continue
+        if "contains_role" in rule:
+            want_role = str(rule["contains_role"]).strip().lower()
+            if not any(str(n.get("role", n.get("control_type", ""))).strip().lower() == want_role for n in nodes.values()):
+                failures += 1
+                failure_reasons.append(f"rule_{idx}:missing_role:{want_role}")
+            continue
+        if "path" in rule:
+            path = str(rule["path"])
+            exists = path in nodes
+            want_exists = bool(rule.get("exists", True))
+            if exists != want_exists:
+                failures += 1
+                failure_reasons.append(f"rule_{idx}:path_exists:{path}")
+                continue
+            if not want_exists:
+                continue
+            node = nodes[path]
+            for attr_key in ("role", "control_type", "name", "state", "enabled", "focused", "value"):
+                if attr_key in rule:
+                    got = node.get(attr_key)
+                    want = rule[attr_key]
+                    if isinstance(want, bool):
+                        if bool(got) != want:
+                            failures += 1
+                            failure_reasons.append(f"rule_{idx}:{attr_key}_mismatch")
+                            break
+                    elif str(got) != str(want):
+                        failures += 1
+                        failure_reasons.append(f"rule_{idx}:{attr_key}_mismatch")
+                        break
+
+    residual = failures / max(1, len(assertions))
+    if failures > 0:
+        return HardVerificationVerdict(
+            passed=False,
+            proof_kind=int(proof_kind),
+            residual_err=round(residual, 4),
+            attestation=None,
+            reason=";".join(failure_reasons[:4]),
+            elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+            details={"tree_hash": tree_hash, "node_count": len(nodes), "failures": failures},
+        )
+
+    att = issue_attestation(
+        cid,
+        verified_hlc=verified_hlc,
+        proof_kind=int(proof_kind),
+        residual_err=0.0,
+        key=key,
+    )
+    return HardVerificationVerdict(
+        passed=True,
+        proof_kind=int(proof_kind),
+        residual_err=0.0,
+        attestation=att,
+        reason="semantic_tree_verified",
+        elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+        details={"tree_hash": tree_hash, "node_count": len(nodes)},
+    )
+
+
 class SymbolicVerifierLoop:
     """Stateful residual-guided verifier loop supporting single- and multi-node mesh search."""
 
-    def __init__(self, *, limits: SandboxLimits | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        limits: SandboxLimits | None = None,
+        attestation_key: bytes | None = None,
+    ) -> None:
         self.limits = limits or SandboxLimits()
+        self._attestation_key = (
+            DEFAULT_VERIFIER_ATTESTATION_KEY if attestation_key is None else bytes(attestation_key)
+        )
         self._lock = threading.Lock()
         self.witness_cases: list[dict[str, Any]] = []
         self._witness_seen: set[str] = set()
+
+    def issue_attestation(
+        self,
+        claim_id: bytes | str,
+        *,
+        verified_hlc: int = 0,
+        proof_kind: int = PROOF_KIND_LOCAL_DETERMINISTIC,
+        residual_err: float = 0.0,
+        residual_err_q8: int | None = None,
+    ) -> VerifierAttestation:
+        """Mint an HMAC-BLAKE2s attestation bound to this verifier loop's secret key."""
+        return issue_attestation(
+            claim_id,
+            verified_hlc=verified_hlc,
+            proof_kind=proof_kind,
+            residual_err=residual_err,
+            residual_err_q8=residual_err_q8,
+            key=self._attestation_key,
+        )
+
+    def verify_attestation(
+        self,
+        attestation: VerifierAttestation | None,
+        *,
+        expected_claim_id: bytes | None = None,
+        allowed_proof_kinds: frozenset[int] | None = None,
+        max_residual_err_q8: int | None = None,
+    ) -> bool:
+        """Verify an attestation against this verifier loop's secret key (fail-closed)."""
+        return verify_attestation(
+            attestation,
+            key=self._attestation_key,
+            expected_claim_id=expected_claim_id,
+            allowed_proof_kinds=allowed_proof_kinds,
+            max_residual_err_q8=max_residual_err_q8,
+        )
+
+    def verify_ast_hard(
+        self,
+        code: str,
+        *,
+        claim_id: bytes | str | None = None,
+        verified_hlc: int = 0,
+        predicate: Callable[[ast.AST], bool] | None = None,
+    ) -> HardVerificationVerdict:
+        return verify_ast_hard(
+            code,
+            claim_id=claim_id,
+            verified_hlc=verified_hlc,
+            predicate=predicate,
+            limits=self.limits,
+            key=self._attestation_key,
+        )
+
+    def verify_command_hard(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: str | Path | None = None,
+        expected_exit_code: int = 0,
+        stdout_predicate: Callable[[str], bool] | None = None,
+        claim_id: bytes | str | None = None,
+        verified_hlc: int = 0,
+        timeout_s: float | None = None,
+    ) -> HardVerificationVerdict:
+        return verify_command_hard(
+            argv,
+            cwd=cwd,
+            expected_exit_code=expected_exit_code,
+            stdout_predicate=stdout_predicate,
+            claim_id=claim_id,
+            verified_hlc=verified_hlc,
+            timeout_s=self.limits.timeout_s if timeout_s is None else timeout_s,
+            key=self._attestation_key,
+        )
+
+    def verify_semantic_tree_hard(
+        self,
+        tree_snapshot: Any,
+        assertions: Sequence[Mapping[str, Any]],
+        *,
+        claim_id: bytes | str | None = None,
+        verified_hlc: int = 0,
+        proof_kind: int = PROOF_KIND_LOCAL_OBS,
+    ) -> HardVerificationVerdict:
+        return verify_semantic_tree_hard(
+            tree_snapshot,
+            assertions,
+            claim_id=claim_id,
+            verified_hlc=verified_hlc,
+            proof_kind=proof_kind,
+            key=self._attestation_key,
+        )
 
     def reset_witnesses(self) -> None:
         with self._lock:
@@ -2564,6 +3032,7 @@ __all__ = [
     "CandidateHypothesis",
     "Grid",
     "GridConstraintProfile",
+    "HardVerificationVerdict",
     "SandboxLimits",
     "SignedBranchVerdict",
     "SymbolicVerifierLoop",
@@ -2574,9 +3043,14 @@ __all__ = [
     "execute_grid_program",
     "expand_grid_ops",
     "grid_shape",
+    "issue_attestation",
     "normalize_grid",
     "run_sandboxed_pytest",
     "run_sandboxed_python_assertions",
+    "verify_ast_hard",
+    "verify_attestation",
+    "verify_command_hard",
     "verify_formal_invariant",
     "verify_grid_hypothesis",
+    "verify_semantic_tree_hard",
 ]

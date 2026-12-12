@@ -36,6 +36,12 @@ from pathlib import Path
 
 import numpy as np
 
+from .provenance import (
+    EpistemicOrigin,
+    EpistemicViolationError,
+    VerifierAttestation,
+    require_local_verified_origin,
+)
 from .ternary_core import KANERVA_DIM, _tokenize_coord
 
 ANCHOR_SIZE_BYTES = 30
@@ -161,6 +167,44 @@ class HippocampalAnchor:
         )
         crc = crc16_ccitt(body)
         return body + struct.pack("<H", crc)
+
+    def encode(
+        self,
+        *,
+        origin: EpistemicOrigin | int,
+        attestation: VerifierAttestation | None,
+        verifier: object | None = None,
+        attestation_key: bytes | None = None,
+        expected_claim_id: bytes | None = None,
+    ) -> bytes:
+        """Hard write barrier: serialize to strict 30 B ONLY for attested ``LOCAL_VERIFIED`` anchors."""
+        require_local_verified_origin(origin, context="HippocampalAnchor.encode")
+        if attestation is None or not isinstance(attestation, VerifierAttestation):
+            raise EpistemicViolationError("HippocampalAnchor.encode: missing VerifierAttestation")
+        if verifier is not None and hasattr(verifier, "verify_attestation"):
+            ok = bool(
+                verifier.verify_attestation(  # type: ignore[attr-defined]
+                    attestation,
+                    expected_claim_id=expected_claim_id,
+                )
+            )
+        else:
+            from . import verifier_loop
+
+            ok = bool(
+                verifier_loop.verify_attestation(
+                    attestation,
+                    key=attestation_key,
+                    expected_claim_id=expected_claim_id,
+                )
+            )
+        if not ok:
+            raise EpistemicViolationError(
+                "HippocampalAnchor.encode: VerifierAttestation failed verification"
+            )
+        raw = self.to_bytes()
+        assert len(raw) == ANCHOR_SIZE_BYTES
+        return raw
 
     def digest_hex(self) -> str:
         """Short 16-hex content identifier of this 30-byte anchor (for Merkle-DAG sync)."""
@@ -609,9 +653,24 @@ class HippocampalAnchorStore:
         anchor: HippocampalAnchor,
         *,
         external_ref: str = "",
+        origin: EpistemicOrigin | int | None = None,
+        attestation: VerifierAttestation | None = None,
+        verifier: object | None = None,
+        attestation_key: bytes | None = None,
+        expected_claim_id: bytes | None = None,
+        require_attestation: bool = False,
     ) -> int:
         """Append one verified 30-byte anchor to the contiguous slab; returns slot index."""
-        raw = anchor.to_bytes()
+        if require_attestation or origin is not None or attestation is not None:
+            raw = anchor.encode(
+                origin=EpistemicOrigin.QUARANTINED if origin is None else origin,
+                attestation=attestation,
+                verifier=verifier,
+                attestation_key=attestation_key,
+                expected_claim_id=expected_claim_id,
+            )
+        else:
+            raw = anchor.to_bytes()
         assert len(raw) == ANCHOR_SIZE_BYTES
         slot = len(self)
         self._slab.extend(raw)

@@ -24,6 +24,13 @@ import numpy as np
 
 from . import questions as Q
 from .neurons import Net, Trace
+from .provenance import (
+    EpistemicOrigin,
+    EpistemicViolationError,
+    VerifierAttestation,
+    require_local_verified_origin,
+    verify_attestation,
+)
 
 
 def _softmax_heads(y: np.ndarray) -> np.ndarray:
@@ -50,15 +57,48 @@ class Learned:
     rates: np.ndarray = field(repr=False)  # per neuron
 
 
-def eprop(net: Net, tr: Trace, target: np.ndarray, out_mask: np.ndarray, tick_w: np.ndarray, *,
-          modulator: np.ndarray | None = None, rate_target: float = 0.02, rate_reg: float = 0.0) -> Learned:
+def _guard_plasticity_origin(
+    origin: EpistemicOrigin | int,
+    attestation: VerifierAttestation | None,
+    verifier: object | None,
+    attestation_key: bytes | None,
+    context: str,
+) -> None:
+    require_local_verified_origin(origin, context=context)
+    if attestation is not None:
+        ok = (
+            bool(verifier.verify_attestation(attestation))  # type: ignore[attr-defined]
+            if verifier is not None and hasattr(verifier, "verify_attestation")
+            else verify_attestation(attestation, key=attestation_key)
+        )
+        if not ok:
+            raise EpistemicViolationError(f"{context}: invalid VerifierAttestation")
+
+
+def eprop(
+    net: Net,
+    tr: Trace,
+    target: np.ndarray,
+    out_mask: np.ndarray,
+    tick_w: np.ndarray,
+    *,
+    modulator: np.ndarray | None = None,
+    rate_target: float = 0.02,
+    rate_reg: float = 0.0,
+    origin: EpistemicOrigin | int = EpistemicOrigin.LOCAL_VERIFIED,
+    attestation: VerifierAttestation | None = None,
+    verifier: object | None = None,
+    attestation_key: bytes | None = None,
+) -> Learned:
     """The synapse changes (as gradients) after reading a block of sentences.
 
     - ``target``: (B, answers) the answer each question should have had, one-hot within each question;
     - ``out_mask``: (B, answers) 1 where the question applies to that sentence;
     - ``tick_w``: (T,) how much each tick's answer counts;
-    - ``modulator``: (B,) how much each experience counts.
+    - ``modulator``: (B,) how much each experience counts;
+    - ``origin``: must be ``EpistemicOrigin.LOCAL_VERIFIED`` (fail-closed barrier).
     """
+    _guard_plasticity_origin(origin, attestation, verifier, attestation_key, context="plasticity.eprop")
     T, B, N = tr.z.shape
     kappa, rho = net.dyn.kappa, net.dyn.rho
     mod = np.ones(B, np.float32) if modulator is None else modulator.astype(np.float32)
@@ -103,7 +143,18 @@ class Adam:
         self.v: dict[str, np.ndarray] = {}
         self.t = 0
 
-    def step(self, net: Net, grads: dict[str, np.ndarray], clip: float = 1.0) -> None:
+    def step(
+        self,
+        net: Net,
+        grads: dict[str, np.ndarray],
+        clip: float = 1.0,
+        *,
+        origin: EpistemicOrigin | int = EpistemicOrigin.LOCAL_VERIFIED,
+        attestation: VerifierAttestation | None = None,
+        verifier: object | None = None,
+        attestation_key: bytes | None = None,
+    ) -> None:
+        _guard_plasticity_origin(origin, attestation, verifier, attestation_key, context="plasticity.Adam.step")
         self.t += 1
         norm = float(np.sqrt(sum(float((g.astype(np.float64) ** 2).sum()) for g in grads.values())))
         k = min(1.0, clip / norm) if norm > 0 else 1.0
