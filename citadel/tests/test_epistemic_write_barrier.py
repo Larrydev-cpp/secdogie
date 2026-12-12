@@ -309,3 +309,44 @@ def test_local_deterministic_hard_verifiers_issue_valid_attestations() -> None:
         verified_hlc=15,
     )
     assert not bad_tree.passed and bad_tree.attestation is None
+
+
+def test_hkdf_attestation_key_persists_across_identity_restarts_and_domain_separates(tmp_path: Path) -> None:
+    import base64
+
+    from secdogie_citadel.cortex.provenance import derive_verifier_attestation_key
+    from secdogie_identity import Identity
+
+    keyfile = tmp_path / "node_identity.key"
+    ident = Identity.generate()
+    ident.save(keyfile)
+
+    # Derive key before restart & mint attestation via SymbolicVerifierLoop(identity=...)
+    k1 = derive_verifier_attestation_key(ident)
+    assert len(k1) == 32
+    assert k1 != base64.b64decode(ident.seed_b64)  # HKDF-derived, never raw Ed25519 seed
+
+    loop_before_restart = SymbolicVerifierLoop(identity=ident)
+    claim = compute_claim_id(b"cross-restart-verified-claim")
+    att = loop_before_restart.issue_attestation(claim, verified_hlc=9001, proof_kind=PROOF_KIND_LOCAL_DETERMINISTIC)
+
+    # Simulate process restart: reload persistent Ed25519 keyfile into a brand-new loop
+    reloaded = Identity.load(keyfile)
+    k2 = derive_verifier_attestation_key(reloaded)
+    k_from_path = derive_verifier_attestation_key(keyfile)
+    assert k2 == k1 == k_from_path
+
+    loop_after_restart = SymbolicVerifierLoop(identity_key_path=keyfile)
+    assert loop_after_restart.verify_attestation(att, expected_claim_id=claim) is True
+
+    # Domain separation: distinct context or distinct Identity produces independent key -> fail closed
+    loop_other_domain = SymbolicVerifierLoop(identity=reloaded, attestation_domain_context="peer-mesh")
+    assert loop_other_domain.verify_attestation(att) is False
+
+    loop_other_node = SymbolicVerifierLoop(identity=Identity.generate())
+    assert loop_other_node.verify_attestation(att) is False
+
+    # PublicIdentity (verify-only, no private seed) MUST be rejected fail-closed
+    with pytest.raises(TypeError):
+        derive_verifier_attestation_key(ident.public)
+

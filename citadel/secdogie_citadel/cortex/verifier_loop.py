@@ -48,6 +48,7 @@ from .provenance import (
     PROOF_KIND_LOCAL_OBS,
     VerifierAttestation,
     compute_claim_id,
+    derive_verifier_attestation_key,
     strip_pixel_fields,
 )
 from .provenance import (
@@ -2664,11 +2665,25 @@ class SymbolicVerifierLoop:
         *,
         limits: SandboxLimits | None = None,
         attestation_key: bytes | None = None,
+        identity: Any = None,
+        identity_key_path: str | Path | None = None,
+        attestation_domain_context: str = "",
     ) -> None:
         self.limits = limits or SandboxLimits()
-        self._attestation_key = (
-            DEFAULT_VERIFIER_ATTESTATION_KEY if attestation_key is None else bytes(attestation_key)
-        )
+        if attestation_key is not None:
+            self._attestation_key = bytes(attestation_key)
+        elif identity is not None:
+            self._attestation_key = derive_verifier_attestation_key(
+                identity,
+                domain_context=attestation_domain_context,
+            )
+        elif identity_key_path is not None:
+            self._attestation_key = derive_verifier_attestation_key(
+                Path(identity_key_path),
+                domain_context=attestation_domain_context,
+            )
+        else:
+            self._attestation_key = DEFAULT_VERIFIER_ATTESTATION_KEY
         self._lock = threading.Lock()
         self.witness_cases: list[dict[str, Any]] = []
         self._witness_seen: set[str] = set()

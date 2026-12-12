@@ -15,6 +15,7 @@ zero pixel capture or image processing libraries (R3).
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import os
@@ -22,16 +23,87 @@ import struct
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import IntEnum
+from pathlib import Path
 from typing import Any
 
-# Process-scoped default HMAC-BLAKE2s key for local verifier attestations.
-# Callers may pass an explicit 32-byte key (e.g., per SymbolicVerifierLoop or test fixture).
+# Process-scoped fallback HMAC-BLAKE2s key used ONLY when no persistent Ed25519 Identity or
+# explicit key is supplied (production nodes MUST derive via ``derive_verifier_attestation_key``).
 DEFAULT_VERIFIER_ATTESTATION_KEY: bytes = os.urandom(32)
+
+VERIFIER_HKDF_SALT: bytes = b"secdogie.verifier.attestation.v1"
+VERIFIER_HKDF_INFO_PREFIX: bytes = b"sd-vat1-hmac-blake2s|"
 
 ATTESTATION_DOMAIN_PREFIX: bytes = b"sd-vat1"
 ATTESTATION_SIZE_BYTES: int = 33
 _ATTESTATION_STRUCT = struct.Struct("<8s6sBH16s")
 assert _ATTESTATION_STRUCT.size == ATTESTATION_SIZE_BYTES
+
+
+def hkdf_sha256(
+    ikm: bytes,
+    *,
+    salt: bytes = VERIFIER_HKDF_SALT,
+    info: bytes = b"",
+    length: int = 32,
+) -> bytes:
+    """RFC 5869 HKDF-SHA256 (stdlib only, zero regex, zero third-party deps)."""
+    if not isinstance(ikm, (bytes, bytearray)) or len(ikm) < 16:
+        raise ValueError("HKDF input keying material must be at least 16 bytes")
+    out_len = int(length)
+    if out_len <= 0 or out_len > 255 * 32:
+        raise ValueError(f"invalid HKDF output length: {out_len}")
+    eff_salt = bytes(salt) if salt else (b"\x00" * 32)
+    prk = hmac.new(eff_salt, bytes(ikm), hashlib.sha256).digest()
+    okm = bytearray()
+    t = b""
+    counter = 1
+    while len(okm) < out_len:
+        t = hmac.new(prk, t + bytes(info) + bytes([counter]), hashlib.sha256).digest()
+        okm.extend(t)
+        counter += 1
+    return bytes(okm[:out_len])
+
+
+def derive_verifier_attestation_key(
+    identity_or_seed: Any,
+    *,
+    salt: bytes = VERIFIER_HKDF_SALT,
+    domain_context: str = "",
+) -> bytes:
+    """Derive a deterministic 32-byte verifier HMAC key via HKDF-SHA256 from a persistent Ed25519 Identity.
+
+    Accepts:
+    - ``secdogie_identity.Identity`` (uses private 32 B Ed25519 seed + binds ``identity.did``),
+    - ``Path`` / ``os.PathLike`` to an on-disk ``Identity`` keyfile (loaded via ``Identity.load``),
+    - raw secret seed ``bytes`` (len >= 16).
+
+    Fails closed on ``PublicIdentity`` (no private seed) so verify-only keys can never mint MACs.
+    """
+    source = identity_or_seed
+    if isinstance(source, (str, os.PathLike)):
+        from secdogie_identity import Identity
+
+        source = Identity.load(Path(source))
+
+    did_tag = ""
+    if isinstance(source, (bytes, bytearray)):
+        seed_bytes = bytes(source)
+    else:
+        seed_b64 = getattr(source, "seed_b64", None)
+        if not isinstance(seed_b64, str) or not seed_b64.strip():
+            raise TypeError(
+                "derive_verifier_attestation_key requires a private Ed25519 Identity (with seed_b64), "
+                "keyfile Path, or >=16B seed bytes — PublicIdentity is rejected fail-closed"
+            )
+        seed_bytes = base64.b64decode(seed_b64)
+        did_tag = str(getattr(source, "did", "") or "").strip()
+
+    if len(seed_bytes) < 16:
+        raise ValueError(f"Ed25519 seed must be at least 16 bytes, got {len(seed_bytes)}")
+
+    ctx = str(domain_context or "").strip()
+    info = VERIFIER_HKDF_INFO_PREFIX + did_tag.encode("utf-8") + b"|" + ctx.encode("utf-8")
+    return hkdf_sha256(seed_bytes, salt=salt, info=info, length=32)
 
 # Exact normalized keys forbidden under R3 (zero pixels / screenshots / image buffers).
 FORBIDDEN_PIXEL_KEYS: frozenset[str] = frozenset(
@@ -378,13 +450,17 @@ __all__ = [
     "PROOF_KIND_LOCAL_OBS",
     "PROOF_KIND_QUORUM_FACT",
     "VALID_PROOF_KINDS",
+    "VERIFIER_HKDF_INFO_PREFIX",
+    "VERIFIER_HKDF_SALT",
     "EpistemicOrigin",
     "EpistemicViolationError",
     "ProofKind",
     "VerifierAttestation",
     "compute_attestation_mac",
     "compute_claim_id",
+    "derive_verifier_attestation_key",
     "enforce_epistemic_write_barrier",
+    "hkdf_sha256",
     "issue_attestation",
     "require_local_verified_origin",
     "strip_pixel_fields",
