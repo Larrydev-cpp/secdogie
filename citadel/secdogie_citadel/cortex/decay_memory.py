@@ -554,6 +554,23 @@ class DecayMemoryStore:
             )
         return count
 
+    def compute_retention_snr(self) -> float:
+        """Compute salience retention SNR (high-salience/verified signal vs low-salience noise weight)."""
+        signal_w = 0.0
+        noise_w = 0.0
+        for meta in self._meta:
+            if not meta.active:
+                continue
+            anc = self.get_anchor(meta.slot_id)
+            w = float(anc.decay_weight) / 255.0
+            if meta.machine_verified or meta.surprise >= self.policy.high_surprise_threshold:
+                signal_w += w
+            else:
+                noise_w += w
+        if signal_w <= 0.0:
+            return 0.0
+        return round(signal_w / max(1e-6, noise_w + 0.05), 6)
+
 
 __all__ = [
     "ANCHOR_15B_SIZE",

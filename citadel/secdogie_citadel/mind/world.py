@@ -678,6 +678,162 @@ class CausalWorldGraph:
         return copy
 
 
+# ---------------------------------------------------------------------------
+# DMN Shadow Rollout Buffer (Counterfactual Simulation) & StepJEPA Queue
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ShadowRollout:
+    """One ephemeral DMN counterfactual mental simulation (never written to durable memory directly)."""
+
+    rollout_id: str
+    task_id: str
+    baseline_action: str
+    candidate_action: str
+    baseline_risk: float
+    candidate_risk: float
+    baseline_utility: float
+    candidate_utility: float
+    verified: bool = False
+    taint_flags: int = 0x04  # TAINT_SHADOW_ROLLOUT
+
+    @property
+    def counterfactual_gain(self) -> float:
+        return round((self.candidate_utility - self.baseline_utility) + (self.baseline_risk - self.candidate_risk), 6)
+
+
+class ShadowRolloutBuffer:
+    """Ephemeral scratchpad for DMN counterfactual rollouts, strictly purged during synthetic sleep."""
+
+    def __init__(self, *, max_entries: int = 512) -> None:
+        self.max_entries = max(1, int(max_entries))
+        self._items: list[ShadowRollout] = []
+        self._purged_total: int = 0
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    @property
+    def active_count(self) -> int:
+        return len(self._items)
+
+    @property
+    def purged_total(self) -> int:
+        return self._purged_total
+
+    def add(self, rollout: ShadowRollout) -> None:
+        self._items.append(rollout)
+        if len(self._items) > self.max_entries:
+            overflow = len(self._items) - self.max_entries
+            del self._items[:overflow]
+
+    def items(self) -> tuple[ShadowRollout, ...]:
+        return tuple(self._items)
+
+    def evaluate_counterfactual_gain(self, *, verified_only: bool = False) -> float:
+        """Return mean positive counterfactual gain across stored rollouts."""
+        selected = [r for r in self._items if (not verified_only or r.verified)]
+        if not selected:
+            return 0.0
+        return round(sum(r.counterfactual_gain for r in selected) / float(len(selected)), 6)
+
+    def best_rollout(self) -> ShadowRollout | None:
+        if not self._items:
+            return None
+        return max(self._items, key=lambda r: (r.counterfactual_gain, r.verified, r.rollout_id))
+
+    def purge(self) -> int:
+        """Purge all ephemeral shadow rollouts during synthetic sleep (returns purged count)."""
+        n = len(self._items)
+        self._items.clear()
+        self._purged_total += n
+        return n
+
+
+@dataclass(frozen=True)
+class StepTransition:
+    """One verified StepJEPA state-action-state transition tuple."""
+
+    state_t_hash: str
+    action_ast_diff: str
+    err_code: str
+    state_t1_hash: str
+    verified_pass: bool
+    source_id: str = ""
+    ops: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "state_t_hash": self.state_t_hash,
+            "action_ast_diff": self.action_ast_diff,
+            "err_code": self.err_code,
+            "state_t1_hash": self.state_t1_hash,
+            "verified_pass": bool(self.verified_pass),
+            "source_id": self.source_id,
+            "ops": list(self.ops),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> StepTransition:
+        return cls(
+            state_t_hash=str(data["state_t_hash"]),
+            action_ast_diff=str(data["action_ast_diff"]),
+            err_code=str(data.get("err_code", "")),
+            state_t1_hash=str(data["state_t1_hash"]),
+            verified_pass=bool(data.get("verified_pass", False)),
+            source_id=str(data.get("source_id", "")),
+            ops=tuple(str(x) for x in data.get("ops", ())),
+        )
+
+
+class StepJEPAQueue:
+    """Verified-only queue of step-level state transitions for StepJEPA world-model training."""
+
+    def __init__(self) -> None:
+        self._transitions: list[StepTransition] = []
+
+    def __len__(self) -> int:
+        return len(self._transitions)
+
+    def enqueue(self, transition: StepTransition) -> bool:
+        """Accept ONLY ``verified_pass == True`` transitions (fail-closed)."""
+        if not transition.verified_pass:
+            return False
+        self._transitions.append(transition)
+        return True
+
+    def transitions(self) -> tuple[StepTransition, ...]:
+        return tuple(self._transitions)
+
+    def save_jsonl(self, path) -> int:
+        import json
+        from pathlib import Path
+
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("w", encoding="utf-8") as fh:
+            for tr in self._transitions:
+                fh.write(json.dumps(tr.to_dict(), sort_keys=True, ensure_ascii=False) + "\n")
+        return len(self._transitions)
+
+    @classmethod
+    def load_jsonl(cls, path) -> StepJEPAQueue:
+        import json
+        from pathlib import Path
+
+        q = cls()
+        p = Path(path)
+        if not p.exists():
+            return q
+        for line in p.read_text(encoding="utf-8").splitlines():
+            s = line.strip()
+            if not s:
+                continue
+            q.enqueue(StepTransition.from_dict(json.loads(s)))
+        return q
+
+
 __all__ = [
     "ACTS",
     "Act",
@@ -693,6 +849,10 @@ __all__ = [
     "RULES",
     "Rule",
     "Scene",
+    "ShadowRollout",
+    "ShadowRolloutBuffer",
+    "StepJEPAQueue",
+    "StepTransition",
     "Things",
     "WEIGHTY",
     "WorldStepSimulation",

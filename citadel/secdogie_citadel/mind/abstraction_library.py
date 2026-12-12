@@ -756,10 +756,94 @@ class AbstractionLibrary:
         return lib
 
 
+@dataclass(frozen=True)
+class CompiledSkillMacro:
+    """Reusable deterministic skill macro compiled from verified traces or git-fix transitions."""
+
+    macro_id: str
+    err_signature: str
+    ops: tuple[str, ...]
+    ast_pattern: str
+    support: int
+    content_hash: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "macro_id": self.macro_id,
+            "err_signature": self.err_signature,
+            "ops": list(self.ops),
+            "ast_pattern": self.ast_pattern,
+            "support": self.support,
+            "content_hash": self.content_hash,
+        }
+
+
+def compile_skill_macros(
+    library: AbstractionLibrary,
+    *,
+    transitions: tuple[Any, ...] | list[Any] = (),
+    min_support: int = 1,
+) -> tuple[CompiledSkillMacro, ...]:
+    """Compile verified traces and StepJEPA transitions into reusable ``CompiledSkillMacro`` entries."""
+    compiled: dict[str, CompiledSkillMacro] = {}
+
+    # 1. Promote verified StepJEPA fix trajectories (strictly verified_pass == True)
+    for tr in transitions:
+        if not bool(getattr(tr, "verified_pass", False)):
+            continue
+        err_sig = str(getattr(tr, "err_code", "unknown") or "unknown")
+        diff_src = str(getattr(tr, "action_ast_diff", "") or "")
+        ops = tuple(str(o) for o in getattr(tr, "ops", ()) if str(o).strip())
+        if not ops:
+            ops = (f"fix:{err_sig}", "verify_pass")
+        body = json.dumps({"err": err_sig, "ops": list(ops), "ast": diff_src}, sort_keys=True)
+        ch = _canonical_hash(body, person=b"sd-mac1", digest_size=12)
+        mid = f"macro_{ch[:10]}"
+        prev = compiled.get(mid)
+        support = (prev.support + 1) if prev is not None else 1
+        compiled[mid] = CompiledSkillMacro(
+            macro_id=mid,
+            err_signature=err_sig,
+            ops=ops,
+            ast_pattern=diff_src,
+            support=support,
+            content_hash=ch,
+        )
+        library.record_verified_trace(
+            task_name=f"trace:{err_sig}:{ch[:8]}",
+            ops=ops,
+            code=diff_src if diff_src.startswith("def ") else "",
+            verified=True,
+        )
+
+    # 2. Run DreamCoder Abstraction Sleep on verified traces in library
+    if library.traces:
+        library.run_abstraction_sleep(min_support=max(2, int(min_support)))
+        for prim in library.primitives:
+            body = json.dumps({"prim": prim.prim_id, "ops": list(prim.sub_ops), "ast": prim.ast_pattern}, sort_keys=True)
+            ch = _canonical_hash(body, person=b"sd-mac1", digest_size=12)
+            mid = f"macro_{ch[:10]}"
+            if mid not in compiled and prim.support >= int(min_support):
+                compiled[mid] = CompiledSkillMacro(
+                    macro_id=mid,
+                    err_signature=prim.name,
+                    ops=prim.sub_ops,
+                    ast_pattern=prim.ast_pattern,
+                    support=prim.support,
+                    content_hash=ch,
+                )
+
+    out = [m for m in compiled.values() if m.support >= int(min_support)]
+    out.sort(key=lambda m: (-m.support, m.macro_id))
+    return tuple(out)
+
+
 __all__ = [
     "AbstractionLibrary",
+    "CompiledSkillMacro",
     "PrimitiveSpec",
     "SleepAbstractionReport",
     "VerifiedTrace",
     "canonical_ast_subtrees",
+    "compile_skill_macros",
 ]

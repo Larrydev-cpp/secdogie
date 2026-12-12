@@ -203,8 +203,149 @@ def _scopes(args) -> int:
     return 0
 
 
+def _ingest(args) -> int:
+    import json as _json
+
+    from .cortex.ingest_pipeline import (
+        ingest_private,
+        ingest_textbook,
+        ingest_trace_git,
+        ingest_verifiable,
+    )
+
+    track = str(args.track).strip().lower()
+    ident = args.identity if getattr(args, "identity", None) else None
+
+    if track == "verifiable":
+        if not args.input:
+            print("error: --input is required for --track verifiable", file=sys.stderr)
+            return 2
+        manifest = ingest_verifiable(
+            args.input,
+            args.out,
+            difficulty_mix=args.difficulty_mix,
+            identity_or_seed=ident,
+        )
+    elif track == "trace":
+        if not args.repo:
+            print("error: --repo is required for --track trace", file=sys.stderr)
+            return 2
+        if not args.from_git_fixes:
+            print("error: --from-git-fixes is required for --track trace", file=sys.stderr)
+            return 2
+        test_cmd = args.test_cmd.split() if getattr(args, "test_cmd", None) else None
+        manifest = ingest_trace_git(
+            args.repo,
+            args.out,
+            from_git_fixes=True,
+            test_cmd=test_cmd,
+            identity_or_seed=ident,
+        )
+    elif track == "textbook":
+        if not args.input:
+            print("error: --input is required for --track textbook", file=sys.stderr)
+            return 2
+        manifest = ingest_textbook(
+            args.input,
+            args.out,
+            dedup=bool(args.dedup),
+            drop_truncated=bool(args.drop_truncated),
+            basis_path=args.basis,
+        )
+    elif track == "private":
+        if not args.input:
+            print("error: --input is required for --track private", file=sys.stderr)
+            return 2
+        if not args.taint_local_private:
+            print("error: --taint-local-private is mandatory for --track private (Red Line R5)", file=sys.stderr)
+            return 2
+        manifest = ingest_private(
+            args.input,
+            args.out,
+            taint_local_private=True,
+            identity_or_seed=ident,
+            basis_path=args.basis,
+        )
+    else:
+        print(f"error: unknown track {track!r}", file=sys.stderr)
+        return 2
+
+    print(_json.dumps(manifest.to_dict(), sort_keys=True, ensure_ascii=False))
+    return 0
+
+
+def _audit(args) -> int:
+    import json as _json
+
+    from .cortex.ingest_pipeline import audit_shard
+
+    expect_priv: bool | None = None
+    if getattr(args, "expect_private", False):
+        expect_priv = True
+    elif getattr(args, "expect_public", False):
+        expect_priv = False
+
+    report = audit_shard(
+        args.shard,
+        anchor_slab_path=args.anchors,
+        basis_path=args.basis,
+        expect_private_taint=expect_priv,
+        min_snr=float(args.min_snr),
+    )
+    print(_json.dumps(report.to_dict(), sort_keys=True, ensure_ascii=False))
+    return 0 if report.passed else 1
+
+
+def _consolidate(args) -> int:
+    import json as _json
+    from pathlib import Path as _Path
+
+    from .cortex.sleep import run_synthetic_sleep_cycle
+
+    shard_paths: list[_Path] = []
+    for raw_p in args.shards or []:
+        p = _Path(raw_p)
+        if p.is_dir():
+            shard_paths.extend(sorted(p.glob("*.sdmem")))
+        elif p.is_file():
+            shard_paths.append(p)
+
+    cortex = None
+    if args.run_exam:
+        from .cortex import Cortex
+
+        cortex = Cortex.load(_Path(__file__).resolve().parent / "cortex" / "born")
+
+    def _sim_mutate() -> None:
+        if args.simulate_regression and shard_paths:
+            shard_paths[0].write_bytes(shard_paths[0].read_bytes() + b"\x00REGRESS")
+
+    exam_eval = None
+    if args.simulate_regression:
+        def _sim_exam(phase: str) -> tuple[int, int]:
+            return (0, 0) if phase == "baseline" else (1, 1)
+
+        exam_eval = _sim_exam
+
+    report = run_synthetic_sleep_cycle(
+        generation=int(args.generation),
+        shard_paths=shard_paths,
+        apply_shard_update=_sim_mutate if args.simulate_regression else None,
+        cortex=cortex,
+        exam_evaluator=exam_eval,
+        run_real_exam=bool(args.run_exam and not args.simulate_regression),
+    )
+    out_json = _json.dumps(report.to_dict(), sort_keys=True, ensure_ascii=False)
+    if args.out:
+        out_p = _Path(args.out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(out_json + "\n", encoding="utf-8")
+    print(out_json)
+    return 0 if report.adopted else 1
+
+
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="secdogie-citadel", description="Inspect and drive a Citadel journal.")
+    p = argparse.ArgumentParser(prog="secdogie", description="SecDogie Headless CLI: Citadel journal & 4-track ingestion.")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name, fn in (("verify", _verify), ("goals", _goals), ("log", _log)):
         s = sub.add_parser(name)
@@ -257,6 +398,38 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--insecure-dev", action="store_true",
                             help="INSECURE, throwaway local tests only: accept any signer without "
                                  "--authorized; with run and no --issuers, turn the capability check off")
+
+    ing = sub.add_parser("ingest", help="run 4-track deterministic data ingestion pipeline")
+    ing.add_argument("--track", required=True, choices=("verifiable", "trace", "textbook", "private"))
+    ing.add_argument("--input", default=None, help="input JSONL file or corpus directory")
+    ing.add_argument("--out", required=True, help="output directory for shard/traces and manifest")
+    ing.add_argument("--difficulty-mix", default="30:40:30", help="easy:med:hard mix for verifiable track")
+    ing.add_argument("--repo", default=None, help="local Git repository path for trace track")
+    ing.add_argument("--from-git-fixes", action="store_true", help="mine failing->passing bug-fix commits")
+    ing.add_argument("--test-cmd", default=None, help="optional space-separated verifier command for trace track")
+    ing.add_argument("--dedup", action="store_true", help="enable content-hash deduplication (textbook)")
+    ing.add_argument("--drop-truncated", action="store_true", help="drop truncated/incomplete records (textbook)")
+    ing.add_argument("--taint-local-private", action="store_true", help="mandatory local private taint bit (private)")
+    ing.add_argument("--identity", default=None, help="persistent node Identity keyfile for HKDF attestations")
+    ing.add_argument("--basis", default=None, help="optional path to frozen canonical_basis_16k.bin")
+    ing.set_defaults(fn=_ingest)
+
+    aud = sub.add_parser("audit", help="audit an SDMEM001 shard for SNR, dedup, taint, and 30B anchor CRC-16")
+    aud.add_argument("--shard", required=True, help="path to SDMEM001 .sdmem shard")
+    aud.add_argument("--anchors", default=None, help="optional path to 30-byte HippocampalAnchor slab")
+    aud.add_argument("--basis", default=None, help="optional path to frozen canonical_basis_16k.bin")
+    aud.add_argument("--expect-private", action="store_true", help="require all records to have taint_local_private=1")
+    aud.add_argument("--expect-public", action="store_true", help="require zero private-tainted records")
+    aud.add_argument("--min-snr", type=float, default=0.5, help="minimum average 16K cosine SNR threshold")
+    aud.set_defaults(fn=_audit)
+
+    con = sub.add_parser("consolidate", help="run synthetic sleep consolidation with exam safety lock & atomic rollback")
+    con.add_argument("--shards", action="append", default=[], help="SDMEM001 shard path or directory (repeatable)")
+    con.add_argument("--generation", type=int, default=1, help="cortex generation (1=zero-degradation, 2+=strict zero)")
+    con.add_argument("--run-exam", action="store_true", help="evaluate real exam.py (265 static + dynamic adversarial)")
+    con.add_argument("--simulate-regression", action="store_true", help="simulate regression to verify atomic rollback")
+    con.add_argument("--out", default=None, help="optional JSON report output path")
+    con.set_defaults(fn=_consolidate)
 
     args = p.parse_args(argv)
     if getattr(args, "revocations", None) and not getattr(args, "masters", None):

@@ -2669,6 +2669,23 @@ class ResearchStation:
     def close(self) -> None:
         self.notebook.close()
 
+    def check_egress(self, payload_or_shard: Any) -> str:
+        """Fail-closed Red Line R5 egress guard: returns ``DENY_EGRESS`` on any private taint."""
+        from .provenance import check_private_egress
+
+        return check_private_egress(payload_or_shard)
+
+    def query_egress_guard(self, payload_or_shard: Any) -> dict[str, Any]:
+        """Inspect a record, attestation, or SDMEM001 shard and block any private egress."""
+        from .provenance import EGRESS_DENY, check_private_egress
+
+        verdict = check_private_egress(payload_or_shard)
+        return {
+            "verdict": verdict,
+            "blocked": verdict == EGRESS_DENY,
+            "node_id": self.node_id,
+        }
+
     # ------------------------------------------------------------------
     # Baseline Seeding & Read-Only Context Retrieval (Plates + PPR)
     # ------------------------------------------------------------------

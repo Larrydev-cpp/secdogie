@@ -2543,6 +2543,163 @@ class SymbolicVerifierLoop:
         )
 
 
+def verify_ast_hard(
+    code: str,
+    assertions: Sequence[str] = (),
+    *,
+    identity_or_seed: Any | None = None,
+    limits: SandboxLimits | None = None,
+    taint_flags: int = 0,
+    taint_local_private: int = 0,
+    require_assertions: bool = False,
+) -> tuple[VerificationResult, Any | None]:
+    """Deterministic AST + sandboxed Python assertion verifier emitting HKDF ``VerifierAttestation``.
+
+    Never uses a random process-ephemeral HMAC key: when ``identity_or_seed`` is provided
+    (persistent ``Identity``, keyfile ``Path``, or persisted seed bytes), derives ``mac_128``
+    via HKDF-SHA256 with domain separation from ``provenance.py``.
+    """
+    from .provenance import ProofKind, VerifierAttestation, canonical_claim_hash
+
+    t0 = time.perf_counter()
+    lim = limits or SandboxLimits()
+    ok_ast, reason = check_ast_safety(code, limits=lim)
+    if not ok_ast:
+        res = VerificationResult(
+            passed=False,
+            score=0.0,
+            residuals=(VerificationResidual("sandbox_violation", reason, example_index=-1, magnitude=1.0),),
+            sandbox_violation=True,
+            elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+        )
+        return res, None
+
+    if assertions:
+        res = run_sandboxed_python_assertions(code, assertions, limits=lim)
+    elif require_assertions:
+        res = VerificationResult(
+            passed=False,
+            score=0.0,
+            residuals=(VerificationResidual("missing_assertions", "at least one assertion is required"),),
+            elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+        )
+        return res, None
+    else:
+        res = run_sandboxed_python_assertions(code, (), limits=lim)
+
+    if not res.passed:
+        return res, None
+
+    att = None
+    if identity_or_seed is not None:
+        claim_hash = canonical_claim_hash({"kind": "ast_hard", "code": code, "assertions": list(assertions)})
+        att = VerifierAttestation.issue(
+            claim_hash=claim_hash,
+            proof_kind=ProofKind.LOCAL_DETERMINISTIC,
+            identity_or_seed=identity_or_seed,
+            taint_flags=taint_flags,
+            taint_local_private=taint_local_private,
+            verifier_id="verify_ast_hard",
+        )
+    return res, att
+
+
+def verify_command_hard(
+    cmd: Sequence[str],
+    *,
+    cwd: str | Path | None = None,
+    timeout_s: float = 5.0,
+    identity_or_seed: Any | None = None,
+    taint_flags: int = 0,
+    taint_local_private: int = 0,
+) -> tuple[VerificationResult, Any | None]:
+    """Deterministic argv command verifier (never ``shell=True``) emitting HKDF ``VerifierAttestation``."""
+    from .provenance import ProofKind, VerifierAttestation, canonical_claim_hash
+
+    t0 = time.perf_counter()
+    argv = [str(a) for a in cmd]
+    if not argv:
+        return (
+            VerificationResult(
+                passed=False,
+                score=0.0,
+                residuals=(VerificationResidual("invalid_command", "command argv must be non-empty"),),
+                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+            ),
+            None,
+        )
+    clean_env = {
+        "PATH": os.environ.get("PATH", ""),
+        "PYTHONNOUSERSITE": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    try:
+        proc = subprocess.run(
+            argv,
+            cwd=str(cwd) if cwd is not None else None,
+            env=clean_env,
+            text=True,
+            capture_output=True,
+            timeout=max(0.2, float(timeout_s)),
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return (
+            VerificationResult(
+                passed=False,
+                score=0.0,
+                residuals=(VerificationResidual("timeout", f"command timed out after {timeout_s:.2f}s"),),
+                timed_out=True,
+                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+            ),
+            None,
+        )
+    except OSError as exc:
+        return (
+            VerificationResult(
+                passed=False,
+                score=0.0,
+                residuals=(VerificationResidual("runtime_error", f"command os error: {exc}"),),
+                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+            ),
+            None,
+        )
+
+    passed = proc.returncode == 0
+    residuals = () if passed else (
+        VerificationResidual(
+            "command_failed",
+            f"exit={proc.returncode}: {(proc.stderr or proc.stdout).strip()[:240]}",
+            magnitude=1.0,
+            witness={"returncode": proc.returncode},
+        ),
+    )
+    res = VerificationResult(
+        passed=passed,
+        score=1.0 if passed else 0.0,
+        residuals=residuals,
+        stdout=(proc.stdout or "")[:1200],
+        stderr=(proc.stderr or "")[:600],
+        elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+    )
+    if not passed:
+        return res, None
+    att = None
+    if identity_or_seed is not None:
+        claim_hash = canonical_claim_hash(
+            {"kind": "command_hard", "argv": argv, "returncode": proc.returncode}
+        )
+        att = VerifierAttestation.issue(
+            claim_hash=claim_hash,
+            proof_kind=ProofKind.LOCAL_DETERMINISTIC,
+            identity_or_seed=identity_or_seed,
+            taint_flags=taint_flags,
+            taint_local_private=taint_local_private,
+            verifier_id="verify_command_hard",
+        )
+    return res, att
+
+
 __all__ = [
     "FORBIDDEN_CALL_NAMES",
     "GRID_AREA_PRESERVING",
@@ -2577,6 +2734,8 @@ __all__ = [
     "normalize_grid",
     "run_sandboxed_pytest",
     "run_sandboxed_python_assertions",
+    "verify_ast_hard",
+    "verify_command_hard",
     "verify_formal_invariant",
     "verify_grid_hypothesis",
 ]

@@ -1,7 +1,7 @@
-"""Real 2-Process End-to-End Integration Test: ``secdogie-life`` x2 <-> local ``site/worker.js``.
+"""Real 2-Process End-to-End Integration Test: ``secdogie-life`` x2 <-> headless loopback relay hub.
 
-Breaks out of mocked single-process sandboxes by spawning:
-1. A real local Node.js HTTP server loading ``site/worker.js`` + ``UserEdgeHub`` Durable Object.
+Spawns:
+1. A pure-Python local HTTP signaling/relay hub (no frontend/Node dependency).
 2. Two real OS subprocesses running ``python -m secdogie_life`` (``node-hub`` and ``node-4-offline``):
    - Phase 1: Shared auth session -> heartbeats -> real WebRTC SDP ``offer`` / ``answer`` handshake
      via ``/api/hub/signal`` + compact ``<= 256 B`` ``StatePulse`` via ``/api/hub/pulse``.
@@ -16,14 +16,15 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
+import threading
 import time
+import urllib.parse
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import pytest
 from secdogie_life import (
     LifeConfig,
     LifeDaemon,
@@ -33,64 +34,84 @@ from secdogie_life import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SITE_WORKER = REPO_ROOT / "site" / "worker.js"
 
-NODE_WORKER_HARNESS = r"""
-import http from "node:http";
-import worker, { UserEdgeHub } from "__WORKER_URL__";
 
-const hubs = new Map();
-function getHub(name) {
-  if (!hubs.has(name)) {
-    const store = new Map();
-    const state = {
-      storage: {
-        async get(k) { return store.has(k) ? structuredClone(store.get(k)) : undefined; },
-        async put(k, v) { store.set(k, structuredClone(v)); },
-      },
-    };
-    hubs.set(name, new UserEdgeHub(state, {}));
-  }
-  return hubs.get(name);
-}
+def _start_headless_relay_hub() -> tuple[ThreadingHTTPServer, int]:
+    """Start an in-process zero-plaintext signaling & pulse relay server for 2-process E2E."""
+    lock = threading.Lock()
+    nodes: dict[str, dict] = {}
+    queues: dict[str, list[dict]] = {}
 
-const env = {
-  SESSION_SECRET: "e2e-local-worker-secret-32bytes!",
-  PUBLIC_ORIGIN: "http://127.0.0.1",
-  USER_EDGE_HUB: {
-    idFromName(name) { return name; },
-    get(name) { return getHub(name); },
-  },
-};
+    class _RelayHandler(BaseHTTPRequestHandler):
+        def log_message(self, _format: str, *_args: object) -> None:
+            return
 
-const server = http.createServer(async (req, res) => {
-  try {
-    const chunks = [];
-    for await (const ch of req) chunks.push(ch);
-    const body = chunks.length ? Buffer.concat(chunks) : undefined;
-    const url = `http://127.0.0.1${req.url}`;
-    const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers)) {
-      if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(", ") : v);
-    }
-    const init = { method: req.method, headers };
-    if (body && req.method !== "GET" && req.method !== "HEAD") init.body = body;
-    const response = await worker.fetch(new Request(url, init), env);
-    res.statusCode = response.status;
-    response.headers.forEach((v, k) => res.setHeader(k, v));
-    const buf = Buffer.from(await response.arrayBuffer());
-    res.end(buf);
-  } catch (err) {
-    res.statusCode = 500;
-    res.end(JSON.stringify({ error: String(err) }));
-  }
-});
+        def _send_json(self, status: int, body: dict, *, set_cookie: str = "") -> None:
+            raw = json.dumps(body).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            if set_cookie:
+                self.send_header("Set-Cookie", set_cookie)
+            self.end_headers()
+            self.wfile.write(raw)
 
-server.listen(0, "127.0.0.1", () => {
-  const addr = server.address();
-  console.log(JSON.stringify({ ready: true, port: addr.port }));
-});
-"""
+        def _read_json(self) -> tuple[bytes, dict]:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            return raw, json.loads(raw.decode("utf-8") or "{}")
+
+        def do_GET(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/api/health":
+                self._send_json(200, {"ok": True, "mode": "headless_relay"})
+                return
+            if parsed.path == "/api/hub/signal":
+                qs = urllib.parse.parse_qs(parsed.query)
+                node_id = (qs.get("node_id") or [""])[0]
+                with lock:
+                    frames = list(queues.pop(node_id, []))
+                self._send_json(200, {"ok": True, "frames": frames})
+                return
+            self._send_json(404, {"ok": False, "error": "not_found"})
+
+        def do_POST(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            raw, data = self._read_json()
+            if parsed.path == "/api/auth/sandbox":
+                self._send_json(
+                    200,
+                    {"ok": True, "user": data.get("name", "local")},
+                    set_cookie="sd_session=headless-e2e-token; Path=/; HttpOnly",
+                )
+                return
+            if parsed.path == "/api/hub/nodes/heartbeat":
+                nid = str(data.get("node_id", ""))
+                with lock:
+                    if nid:
+                        nodes[nid] = dict(data)
+                    all_nodes = list(nodes.values())
+                self._send_json(200, {"ok": True, "nodes": all_nodes})
+                return
+            if parsed.path == "/api/hub/pulse":
+                if len(raw) > 256:
+                    self._send_json(413, {"ok": False, "error": "pulse_exceeds_256b"})
+                    return
+                self._send_json(200, {"ok": True, "bytes": len(raw)})
+                return
+            if parsed.path == "/api/hub/signal":
+                to_node = str(data.get("to_node", ""))
+                with lock:
+                    queues.setdefault(to_node, []).append(dict(data))
+                self._send_json(200, {"ok": True, "queued": True})
+                return
+            self._send_json(404, {"ok": False, "error": "not_found"})
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _RelayHandler)
+    port = int(server.server_address[1])
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, port
 
 
 def _run_life_subprocess(args: list[str]) -> dict:
@@ -206,27 +227,12 @@ def test_daemon_five_proactive_scenarios_end_to_end(tmp_path):
     assert rep_risk.utterance.trigger is SpeakTrigger.RISK_THRESHOLD
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js 22 required for live site/worker.js E2E")
-def test_two_real_life_processes_handshake_offline_evolve_and_merge_via_site_worker(tmp_path):
-    harness_js = tmp_path / "run_worker.mjs"
-    harness_js.write_text(
-        NODE_WORKER_HARNESS.replace("__WORKER_URL__", SITE_WORKER.as_uri()),
-        encoding="utf-8",
-    )
-    srv = subprocess.Popen(
-        ["node", str(harness_js)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+def test_two_real_life_processes_handshake_offline_evolve_and_merge_via_headless_relay(tmp_path):
+    srv, port = _start_headless_relay_hub()
     try:
-        assert srv.stdout is not None
-        ready_line = srv.stdout.readline().strip()
-        assert ready_line, f"worker server failed to start: {srv.stderr.read() if srv.stderr else ''}"
-        port = json.loads(ready_line)["port"]
         edge_url = f"http://127.0.0.1:{port}"
 
-        # Sanity check live site/worker.js health endpoint
+        # Sanity check headless relay health endpoint
         with urllib.request.urlopen(f"{edge_url}/api/health", timeout=5) as resp:
             health = json.loads(resp.read().decode("utf-8"))
             assert health["ok"] is True
@@ -324,11 +330,8 @@ def test_two_real_life_processes_handshake_offline_evolve_and_merge_via_site_wor
         logged = [json.loads(line) for line in proactive_log.read_text(encoding="utf-8").splitlines() if line.strip()]
         assert any(ev["trigger"] == "offline_relay_report" for ev in logged)
     finally:
-        srv.terminate()
-        try:
-            srv.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            srv.kill()
+        srv.shutdown()
+        srv.server_close()
 
 
 def test_life_daemon_synthetic_sleep_abstraction_and_peer_sync(tmp_path: Path) -> None:

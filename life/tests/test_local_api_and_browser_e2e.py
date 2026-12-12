@@ -1,5 +1,4 @@
-"""End-to-end verification of LifeDaemon loopback HTTP/WS bridge, Chrome PNA/CORS,
-cross-language Python<->Worker Ed25519 DID login, and real Playwright Chromium probe."""
+"""End-to-end verification of LifeDaemon loopback HTTP/WS bridge, PNA/CORS, and read-only shard relay."""
 from __future__ import annotations
 
 import base64
@@ -7,19 +6,15 @@ import hashlib
 import http.client
 import json
 import os
-import shutil
 import socket
 import struct
-import subprocess
 import time
 from pathlib import Path
 
 import pytest
+from secdogie_citadel.cortex.memory_layer import StreamingShardWriter
 from secdogie_life.daemon import LifeConfig, LifeDaemon
-from secdogie_life.local_api import DEFAULT_LOCAL_API_PORT, LocalLifeBridge, is_allowed_origin
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-SITE_DIR = REPO_ROOT / "site"
+from secdogie_life.local_api import LocalLifeBridge, is_allowed_origin
 
 
 def _http_req(port: int, method: str, path: str, *, headers: dict[str, str] | None = None, body: bytes = b""):
@@ -32,21 +27,6 @@ def _http_req(port: int, method: str, path: str, *, headers: dict[str, str] | No
         return resp.status, hdrs, raw
     finally:
         conn.close()
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
-def _port_available(port: int) -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        try:
-            s.bind(("127.0.0.1", port))
-            return True
-        except OSError:
-            return False
 
 
 def test_local_api_refuses_non_loopback_host(tmp_path):
@@ -249,53 +229,16 @@ def test_local_api_health_dialogue_pair_anchors_and_websocket(tmp_path):
         restarted.close()
 
 
-def test_cross_language_python_did_signature_verified_by_cloudflare_worker(tmp_path):
-    if shutil.which("node") is None:
-        pytest.skip("node not installed")
-    daemon = LifeDaemon(LifeConfig(node_id="n-xlang", state_dir=tmp_path, enable_local_api=False))
-    try:
-        challenge = "secdogie-auth:crosslang:1740000000"
-        sig_b64 = base64.b64encode(daemon.identity.sign(challenge.encode("utf-8"))).decode("ascii")
-        script = (
-            "import worker from './worker.js';"
-            "import { verifyEd25519Sync, pubkeyFromDid, base64ToBytes } from './ed25519.js';"
-            "const did = process.env.TEST_DID;"
-            "const msg = new TextEncoder().encode(process.env.TEST_MSG);"
-            "const sig = base64ToBytes(process.env.TEST_SIG);"
-            "const pk = pubkeyFromDid(did);"
-            "const ok = verifyEd25519Sync(sig, msg, pk);"
-            "if (!ok) { console.error('verify failed'); process.exit(2); }"
-            "const env = { SESSION_SECRET: 'cross-lang-secret-32bytes-ok!' };"
-            "const r = await worker.fetch(new Request('https://ai.am000.dpdns.org/api/auth/did/challenge', {"
-            "  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ did })"
-            "}), env);"
-            "const d = await r.json();"
-            "console.log(JSON.stringify({ ok, hasToken: Boolean(d.challenge_token) }));"
-        )
-        res = subprocess.run(
-            ["node", "--input-type=module", "-e", script],
-            cwd=str(SITE_DIR),
-            env={**os.environ, "TEST_DID": daemon.identity.did, "TEST_MSG": challenge, "TEST_SIG": sig_b64},
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-        assert res.returncode == 0, res.stderr
-        out = json.loads(res.stdout.strip())
-        assert out == {"ok": True, "hasToken": True}
-    finally:
-        daemon.close()
-
-
 def test_local_api_read_only_shard_relay_and_traversal_guard(tmp_path):
-    core_src = SITE_DIR / "assets" / "genesis-core.sdmem"
-    assert core_src.is_file(), f"Missing {core_src}"
-    raw_expected = core_src.read_bytes()
-    sha_expected = hashlib.sha256(raw_expected).hexdigest()
-
     born_dir = tmp_path / "born"
     born_dir.mkdir(parents=True, exist_ok=True)
-    (born_dir / "genesis-core.sdmem").write_bytes(raw_expected)
+    shard_path = born_dir / "genesis-core.sdmem"
+    writer = StreamingShardWriter(shard_path, num_subkeys=32, key_dim=64, value_dim=64)
+    writer.write_text_record("core_1", "headless cli shard relay", "deterministic sdmem001 v2 record")
+    writer.finalize()
+
+    raw_expected = shard_path.read_bytes()
+    sha_expected = hashlib.sha256(raw_expected).hexdigest()
     # Place a decoy non-shard secret outside born/ to verify traversal fails closed
     (tmp_path / "secret.txt").write_text("top-secret", encoding="utf-8")
 
@@ -342,229 +285,3 @@ def test_local_api_read_only_shard_relay_and_traversal_guard(tmp_path):
             assert b"top-secret" not in bad_body
     finally:
         daemon.close()
-
-
-def test_playwright_chromium_real_probe_live_local_to_standalone_and_ios_skip(tmp_path):
-    pw = pytest.importorskip("playwright.sync_api")
-    if shutil.which("node") is None:
-        pytest.skip("node not installed")
-    chrome = "/usr/bin/google-chrome"
-    if not Path(chrome).exists():
-        pytest.skip("google-chrome not available")
-    if not _port_available(DEFAULT_LOCAL_API_PORT):
-        pytest.skip(f"loopback port {DEFAULT_LOCAL_API_PORT} already in use")
-
-    web_port = _free_port()
-    server_js = tmp_path / "edge_harness.mjs"
-    server_js.write_text(
-        f"""
-import http from 'node:http';
-import fs from 'node:fs';
-import path from 'node:path';
-import worker, {{ UserEdgeHub }} from {json.dumps(str(SITE_DIR / "worker.js"))};
-
-const siteDir = {json.dumps(str(SITE_DIR))};
-const hubs = new Map();
-function makeHub() {{
-  const m = new Map();
-  return new UserEdgeHub({{
-    storage: {{
-      async get(k) {{ return m.has(k) ? structuredClone(m.get(k)) : undefined; }},
-      async put(k, v) {{ m.set(k, structuredClone(v)); }},
-    }},
-  }}, {{}});
-}}
-const env = {{
-  SESSION_SECRET: 'e2e-test-hmac-secret-32-bytes!!',
-  PUBLIC_ORIGIN: 'http://127.0.0.1:{web_port}',
-  ALLOWED_ORIGINS: 'http://127.0.0.1:{web_port},https://ai.am000.dpdns.org',
-  USER_EDGE_HUB: {{
-    idFromName: (n) => n,
-    get: (n) => {{ if (!hubs.has(n)) hubs.set(n, makeHub()); return hubs.get(n); }},
-  }},
-}};
-const mime = {{
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.jpg': 'image/jpeg',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.json': 'application/json; charset=utf-8',
-  '.sdmem': 'application/octet-stream',
-}};
-const srv = http.createServer(async (req, res) => {{
-  const u = new URL(req.url, 'http://127.0.0.1:{web_port}');
-  if (u.pathname.startsWith('/api/')) {{
-    const chunks = [];
-    for await (const c of req) chunks.push(c);
-    const body = chunks.length ? Buffer.concat(chunks) : undefined;
-    const wReq = new Request(u.toString(), {{ method: req.method, headers: req.headers, body }});
-    const wResp = await worker.fetch(wReq, env);
-    res.writeHead(wResp.status, Object.fromEntries(wResp.headers.entries()));
-    res.end(Buffer.from(await wResp.arrayBuffer()));
-    return;
-  }}
-  let rel = u.pathname === '/' ? 'index.html' : u.pathname.replace(/^\\/+/, '');
-  const full = path.join(siteDir, rel);
-  if (fs.existsSync(full) && fs.statSync(full).isFile()) {{
-    const ext = path.extname(full);
-    res.writeHead(200, {{ 'Content-Type': mime[ext] || 'application/octet-stream' }});
-    fs.createReadStream(full).pipe(res);
-    return;
-  }}
-  res.writeHead(404);
-  res.end('not found');
-}});
-srv.listen({web_port}, '127.0.0.1', () => console.log('READY'));
-""",
-        encoding="utf-8",
-    )
-
-    edge_proc = subprocess.Popen(
-        ["node", str(server_js)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    daemon = LifeDaemon(
-        LifeConfig(
-            node_id="e2e-desktop",
-            state_dir=tmp_path / "life_state",
-            enable_local_api=True,
-            local_api_port=DEFAULT_LOCAL_API_PORT,
-            local_api_strict_port=True,
-        )
-    )
-    try:
-        assert edge_proc.stdout is not None
-        ready_line = edge_proc.stdout.readline().strip()
-        assert ready_line == "READY", (ready_line, edge_proc.stderr.read() if edge_proc.stderr else "")
-
-        with pw.sync_playwright() as p:
-            browser = p.chromium.launch(
-                executable_path=chrome,
-                headless=True,
-                args=["--disable-dev-shm-usage"],
-            )
-            try:
-                ctx = browser.new_context(viewport={"width": 1280, "height": 800})
-                ctx.route("https://fonts.**", lambda r: r.abort())
-                page = ctx.new_page()
-                page.goto(f"http://127.0.0.1:{web_port}/", wait_until="domcontentloaded")
-                page.wait_for_function("() => Boolean(window.__secdogieRuntime)", timeout=8000)
-
-                # 1. Cover must have visible username input & zero unconfigured OAuth crash
-                page.wait_for_selector("#coverUsernameInput", state="visible", timeout=5000)
-                page.fill("#coverUsernameInput", "小王")
-                page.click("#btnGoogle")
-                page.wait_for_timeout(350)
-                notice = page.locator("#coverAuthNotice").inner_text()
-                assert len(notice.strip()) > 0
-                if page.locator("#didPairModal").is_visible():
-                    page.click("#btnClosePairModal")
-                    page.wait_for_timeout(150)
-
-                # 2. Enter workspace -> real auto-probe hits live LifeDaemon on 127.0.0.1:47158 -> LIVE_LOCAL
-                page.click("#btnSandbox")
-                page.wait_for_function(
-                    "() => window.__secdogieRuntime && window.__secdogieRuntime.getMode() === 'LIVE_LOCAL'",
-                    timeout=8000,
-                )
-                # Username shows inside the floating Liquid Glass More popover
-                page.click("#btnWorkspaceMenu")
-                page.wait_for_selector("#userHandleChip", state="visible", timeout=3000)
-                assert "小王" in page.locator("#userHandleChip").inner_text()
-                page.keyboard.press("Escape")
-                page.wait_for_selector("#workspaceMenuPopover", state="hidden", timeout=3000)
-
-                page_errors: list[str] = []
-                page.on("pageerror", lambda e: page_errors.append(str(e)))
-                # Send real dialogue turn to live local daemon and wait for rendered reply
-                page.fill("#chatInput", "e2e local daemon coral anchor test")
-                page.click('#chatForm button[type="submit"]')
-                page.wait_for_function(
-                    "() => (document.getElementById('dialogueStream')?.innerText || '').includes('30B')",
-                    timeout=8000,
-                )
-                assert len(daemon.dag) >= 1, "Expected real LifeDaemon to mint a 30B anchor from browser turn"
-
-                # 3. Stop local daemon -> re-probe gracefully downgrades to BROWSER_STANDALONE
-                daemon.close()
-                page.evaluate("() => window.__secdogieRuntime.detectRuntimeMode()")
-                page.wait_for_function(
-                    "() => window.__secdogieRuntime && window.__secdogieRuntime.getMode() === 'BROWSER_STANDALONE'",
-                    timeout=8000,
-                )
-                # CLI command sheet MUST stay collapsed by default above the dialogue stream
-                assert not page.locator("#standaloneBanner").is_visible()
-                page.click("#dialogueWhisperBtn")
-                page.wait_for_selector("#standaloneBanner", state="visible", timeout=3000)
-                banner_text = page.locator("#standaloneBanner").inner_text()
-                assert "secdogie-life --hub" in banner_text
-                page.click("#btnCloseConnectSheet")
-                page.wait_for_selector("#standaloneBanner", state="hidden", timeout=3000)
-
-                # 4. Standalone Web Worker + OPFS SDMEM001 shard + AST verifier + reload persistence
-                page.wait_for_function(
-                    "() => (window.__secdogieRuntime?.getStatus()?.shardCount || 0) >= 1",
-                    timeout=10000,
-                )
-                page.fill("#chatInput", "2^100 + 7")
-                page.click('#chatForm button[type="submit"]')
-                page.wait_for_function(
-                    "() => (document.getElementById('dialogueStream')?.innerText || '').includes('1267650600228229401496703205383')",
-                    timeout=8000,
-                )
-                page.fill("#chatInput", "offline browser indexeddb persistence check")
-                page.click('#chatForm button[type="submit"]')
-                page.wait_for_function(
-                    "() => (document.getElementById('dialogueStream')?.innerText || '').includes('Web Worker')",
-                    timeout=8000,
-                )
-                stream_txt = page.locator("#dialogueStream").inner_text()
-                assert "已写入浏览器本地 16K 记忆引擎" not in stream_txt, stream_txt
-                assert "配置仅存本机的 API Key" not in stream_txt, stream_txt
-                page.wait_for_timeout(300)
-                page.reload(wait_until="domcontentloaded")
-                page.wait_for_function(
-                    "() => window.__secdogieRuntime && window.__secdogieRuntime.getMode() === 'BROWSER_STANDALONE'",
-                    timeout=8000,
-                )
-                page.wait_for_function(
-                    "() => (document.getElementById('dialogueStream')?.innerText || '').includes('offline browser indexeddb persistence check')",
-                    timeout=8000,
-                )
-                assert page_errors == [], page_errors
-                ctx.close()
-
-                # 5. iOS Safari User-Agent MUST skip 127.0.0.1:47158 probe completely
-                ios_ctx = browser.new_context(
-                    viewport={"width": 390, "height": 844},
-                    user_agent=(
-                        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) "
-                        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1"
-                    ),
-                )
-                ios_ctx.route("https://fonts.**", lambda r: r.abort())
-                ios_page = ios_ctx.new_page()
-                probed_loopback: list[str] = []
-                ios_page.on("request", lambda r: probed_loopback.append(r.url) if "47158" in r.url else None)
-                ios_page.goto(f"http://127.0.0.1:{web_port}/", wait_until="domcontentloaded")
-                ios_page.wait_for_function("() => Boolean(window.__secdogieRuntime)", timeout=8000)
-                ios_page.wait_for_selector("#btnSandbox", state="visible", timeout=5000)
-                ios_page.click("#btnSandbox")
-                ios_page.wait_for_function("() => window.__secdogieRuntime.localProbeSkippedIOS() === true", timeout=5000)
-                assert probed_loopback == [], f"iOS Safari must not probe loopback: {probed_loopback}"
-                assert ios_page.evaluate("() => window.__secdogieRuntime.localProbeSkippedIOS()") is True
-                ios_ctx.close()
-            finally:
-                browser.close()
-    finally:
-        daemon.close()
-        edge_proc.terminate()
-        try:
-            edge_proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            edge_proc.kill()

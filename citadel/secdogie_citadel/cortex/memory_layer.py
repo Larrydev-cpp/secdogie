@@ -938,6 +938,34 @@ class MmapMemoryShard:
         v_vec, meta = self._read_value_and_meta(row_idx)
         return k_vec, v_vec, meta
 
+    @property
+    def record_count(self) -> int:
+        return self.occupied_slots
+
+    def get_flags(self, row_idx: int) -> int:
+        """Read the 16-bit slot flags directly from the mmap row header."""
+        assert self._mm is not None
+        if row_idx < 0 or row_idx >= self.occupied_slots:
+            raise IndexError(f"row_idx {row_idx} out of range (0..{self.occupied_slots})")
+        off = self._records_offset + row_idx * self._stride
+        _slot_id, _k_scale, flags = _SLOT_META_STRUCT.unpack_from(self._mm, off)
+        return int(flags)
+
+    def get_metadata(self, row_idx: int) -> dict[str, Any]:
+        """Read the JSON metadata dictionary for ``row_idx``."""
+        if row_idx < 0 or row_idx >= self.occupied_slots:
+            raise IndexError(f"row_idx {row_idx} out of range (0..{self.occupied_slots})")
+        if self.version == SDMEM_VERSION_V1:
+            assert self._index is not None
+            return dict(self._index[row_idx].get("metadata") or {})
+        return dict(self._read_meta_v2(row_idx).get("metadata") or {})
+
+    def read_row_vectors(self, row_idx: int) -> tuple[np.ndarray, np.ndarray, int, dict[str, Any]]:
+        """Read ``(key_vec, value_vec, flags, row_info)`` for ``row_idx`` without scanning."""
+        flags = self.get_flags(row_idx)
+        k_vec, v_vec, info = self._read_row(row_idx)
+        return k_vec, v_vec, flags, info
+
     def query(self, key_vec: np.ndarray, *, top_k: int = 5, probe_k: int = 8) -> MemoryQueryResult:
         """On-demand zero-copy ``mmap`` lookup touching ONLY candidate product-key pages."""
         q = np.asarray(key_vec, dtype=np.float32).ravel()

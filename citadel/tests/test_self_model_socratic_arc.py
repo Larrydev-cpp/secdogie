@@ -104,17 +104,6 @@ def test_r7_anti_theatrics_ast_and_js_source_scan() -> None:
                     if needle in node.value:
                         violations.append(f"{py_path.relative_to(REPO_ROOT)}:{node.lineno}: {needle!r}")
 
-    site_dir = REPO_ROOT / "site"
-    for js_path in sorted(site_dir.glob("*.js")):
-        src = js_path.read_text(encoding="utf-8")
-        for lineno, line in enumerate(src.splitlines(), start=1):
-            stripped = line.strip()
-            if stripped.startswith("//") or stripped.startswith("*"):
-                continue
-            for needle in _FORBIDDEN_PERSONA_SUBSTRINGS:
-                if needle in line:
-                    violations.append(f"{js_path.relative_to(REPO_ROOT)}:{lineno}: {needle!r}")
-
     assert not violations, "R7 anti-theatrics violations:\n" + "\n".join(violations)
 
 

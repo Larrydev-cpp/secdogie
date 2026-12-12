@@ -159,146 +159,6 @@ jobs:
           name: ${{ matrix.asset }}
           path: staging/*
 
-  # --- Studio: Tidal Coral native Qt Quick desktop companion -----------------
-  # The same binary is the window, --self-test and the node child (with LifeDaemon
-  # + First-Boot Genesis + bundled canonical_basis_16k.bin + OS status bar tray).
-  build-studio:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            asset: studio-linux-x86_64
-          - os: windows-latest
-            asset: studio-windows-x86_64
-          - os: macos-latest
-            asset: studio-macos-arm64
-            python_arch: arm64
-          - os: macos-latest
-            asset: studio-macos-x86_64
-            python_arch: x64
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          architecture: ${{ matrix.python_arch || 'x64' }}
-
-      # Qt's xcb platform plugin needs these at run time; with them present on the
-      # build machine PyInstaller carries them inside the bundle.
-      - name: Qt system libraries (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 \
-            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xkb1 \
-            libxcb-util1 libxcb-shape0 libxcb-xinerama0
-
-      - name: Build
-        shell: bash
-        run: |
-          python -m pip install --upgrade pip
-          # not editable: PyInstaller's analysis cannot see through editable installs
-          pip install ./identity "./transport[webrtc]" ./citadel ./policy ./dialogue ./node ./life ./training "./studio[gui]" \
-            certifi pyinstaller==6.22.3 pillow
-          cd studio
-          pyinstaller packaging/secdogie-studio.spec --distpath ./dist --workpath ./build --noconfirm
-
-      - name: Verify V2 assets & self-test the built app
-        shell: bash
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: |
-          if [ "${{ runner.os }}" = "macOS" ]; then
-            res_root="studio/dist/secdogie Studio.app/Contents/Frameworks"
-            [ -f "$res_root/born/canonical_basis_16k.bin" ] || [ -f "studio/dist/secdogie Studio.app/Contents/Resources/born/canonical_basis_16k.bin" ]
-            [ -f "$res_root/secdogie_studio/qml/portal-cave-dark.webp" ] || [ -f "studio/dist/secdogie Studio.app/Contents/Resources/secdogie_studio/qml/portal-cave-dark.webp" ]
-            [ -f "$res_root/secdogie_studio/qml/shaders/liquid_glass.frag.qsb" ] || [ -f "studio/dist/secdogie Studio.app/Contents/Resources/secdogie_studio/qml/shaders/liquid_glass.frag.qsb" ]
-            "studio/dist/secdogie Studio.app/Contents/MacOS/secdogie-studio" --self-test
-          elif [ "${{ runner.os }}" = "Windows" ]; then
-            test -f "studio/dist/secdogie-studio/_internal/born/canonical_basis_16k.bin"
-            test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/coral-icon.png"
-            test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/portal-cave-dark.webp"
-            test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/shaders/liquid_glass.frag.qsb"
-            studio/dist/secdogie-studio/secdogie-studio.exe --self-test
-          else
-            test -f "studio/dist/secdogie-studio/_internal/born/canonical_basis_16k.bin"
-            test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/coral-icon.png"
-            test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/portal-cave-dark.webp"
-            test -f "studio/dist/secdogie-studio/_internal/secdogie_studio/qml/shaders/liquid_glass.frag.qsb"
-            studio/dist/secdogie-studio/secdogie-studio --self-test
-          fi
-
-      # The installer for each OS, built from the self-tested bundle, then installed
-      # (or mounted) and self-tested again from where a person would run it.
-      - name: Installer (Windows setup.exe)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          version="${RELEASE_TAG#[vV]}"; [[ "$version" =~ ^[0-9] ]] || version="0.0.0"
-          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
-          [ -x "$iscc" ] || { choco install innosetup -y --no-progress; }
-          cd studio
-          "$iscc" "//DAppVersion=$version" "//DSourceDir=..\\dist\\secdogie-studio" "//DOutputDir=..\\dist" \
-            packaging/secdogie-studio.iss
-          ./dist/secdogie-studio-setup.exe //VERYSILENT //SUPPRESSMSGBOXES //NORESTART //CURRENTUSER
-          installed="$LOCALAPPDATA/Programs/secdogie Studio/secdogie-studio.exe"
-          QT_QPA_PLATFORM=offscreen "$installed" --self-test
-
-      - name: Installer (macOS .dmg)
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          cd studio/dist
-          mkdir dmg && ditto "secdogie Studio.app" "dmg/secdogie Studio.app" && ln -s /Applications dmg/Applications
-          hdiutil create -volname "secdogie Studio" -srcfolder dmg -ov -format UDZO secdogie-studio.dmg
-          mount="$(hdiutil attach -nobrowse -readonly secdogie-studio.dmg | tail -1 | cut -f3-)"
-          QT_QPA_PLATFORM=offscreen "$mount/secdogie Studio.app/Contents/MacOS/secdogie-studio" --self-test
-          hdiutil detach "$mount"
-
-      - name: Installer (Linux AppImage)
-        if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          sudo apt-get install -y desktop-file-utils  # appimagetool validates the .desktop file
-          cd studio
-          app=dist/AppDir
-          mkdir -p "$app/usr/lib"
-          cp -a dist/secdogie-studio "$app/usr/lib/secdogie-studio"
-          cp packaging/linux/AppRun "$app/AppRun" && chmod +x "$app/AppRun"
-          cp packaging/linux/secdogie-studio.desktop "$app/"
-          cp packaging/icons/secdogie-studio-256.png "$app/secdogie-studio.png"
-          curl -fsSL -o appimagetool \
-            https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
-          chmod +x appimagetool
-          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool "$app" dist/secdogie-studio.AppImage
-          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen ./dist/secdogie-studio.AppImage --self-test
-
-      - name: Stage artifact
-        shell: bash
-        run: |
-          mkdir -p staging
-          cd studio/dist
-          if [ "${{ runner.os }}" = "macOS" ]; then
-            # ditto keeps the Qt frameworks' symlinks and the bundle's layout intact
-            ditto -c -k --keepParent "secdogie Studio.app" "../../staging/${{ matrix.asset }}.zip"
-            cp secdogie-studio.dmg "../../staging/${{ matrix.asset }}.dmg"
-          elif [ "${{ runner.os }}" = "Windows" ]; then
-            7z a -tzip "../../staging/${{ matrix.asset }}.zip" secdogie-studio > /dev/null
-            cp secdogie-studio-setup.exe "../../staging/${{ matrix.asset }}-setup.exe"
-          else
-            zip -qry "../../staging/${{ matrix.asset }}.zip" secdogie-studio
-            cp secdogie-studio.AppImage "../../staging/${{ matrix.asset }}.AppImage"
-          fi
-          ls -la ../../staging
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.asset }}
-          path: staging/*
-
   build-tunnel:
     runs-on: ubuntu-latest
     steps:
@@ -427,7 +287,7 @@ jobs:
           path: staging/*
 
   publish:
-    needs: [build-agent, build-life, build-studio, build-tunnel, build-atlas, build-atlas-universal]
+    needs: [build-agent, build-life, build-tunnel, build-atlas, build-atlas-universal]
     runs-on: ubuntu-latest
     # Publish even if one arch failed (Intel Python on ARM can flake). A
     # cancelled run still skips. A manual run publishes only when given a tag.
@@ -520,27 +380,6 @@ jobs:
               cp README.md LICENSE "pkg/${pname}/" 2>/dev/null || true
               (cd pkg && zip -r "../release/${pname}.zip" "${pname}")
             fi
-          done
-
-          # Studio: one zip per OS (a folder on Linux / Windows, the .app on macOS),
-          # already self-tested on its build machine.
-          for f in downloaded/studio-*/*.zip; do
-            platform="$(basename "$f" .zip)"; platform="${platform#studio-}"
-            cp "$f" "release/secdogie-studio-${platform}-${version}-portable.zip"
-          done
-          # ...and the installers: setup.exe (Windows), .dmg (macOS), .AppImage (Linux)
-          for f in downloaded/studio-*/*-setup.exe; do
-            platform="$(basename "$f" -setup.exe)"; platform="${platform#studio-}"
-            cp "$f" "release/secdogie-studio-${platform}-${version}-setup.exe"
-          done
-          for f in downloaded/studio-*/*.dmg; do
-            platform="$(basename "$f" .dmg)"; platform="${platform#studio-}"
-            cp "$f" "release/secdogie-studio-${platform}-${version}.dmg"
-          done
-          for f in downloaded/studio-*/*.AppImage; do
-            platform="$(basename "$f" .AppImage)"; platform="${platform#studio-}"
-            cp "$f" "release/secdogie-studio-${platform}-${version}.AppImage"
-            chmod +x "release/secdogie-studio-${platform}-${version}.AppImage"
           done
 
           # Tunnel binary (Linux only).

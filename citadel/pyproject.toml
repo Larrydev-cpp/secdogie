@@ -16,6 +16,7 @@ dependencies = ["secdogie-identity", "numpy>=1.26"]
 thinker = ["anthropic>=2.6"]
 
 [project.scripts]
+secdogie = "secdogie_citadel.cli:main"
 secdogie-citadel = "secdogie_citadel.cli:main"
 secdogie-mcp = "secdogie_citadel.mcp_guard:main"
 
