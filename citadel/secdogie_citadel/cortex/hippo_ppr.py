@@ -120,8 +120,12 @@ class HippoPPRGraph:
         origin_node: str = "local",
         bidirectional: bool = True,
         reverse_weight_ratio: float = 0.72,
+        epistemic_origin: int = 0,
     ) -> None:
         """Insert or strengthen one typed causal/co-occurrence link in a single pass."""
+        from .provenance import require_local_verified_origin
+
+        require_local_verified_origin(epistemic_origin, context="HippoPPRGraph.add_edge")
         s = str(src).strip()
         d = str(dst).strip()
         if not s or not d or s == d:
@@ -158,6 +162,7 @@ class HippoPPRGraph:
         anchor_id: str = "",
         origin_node: str = "local",
         weight: float = 1.0,
+        epistemic_origin: int = 0,
     ) -> None:
         """Record a single-pass ``premise --(operator)--> conclusion`` link."""
         self.add_edge(
@@ -168,6 +173,7 @@ class HippoPPRGraph:
             anchor_id=anchor_id,
             origin_node=origin_node,
             bidirectional=True,
+            epistemic_origin=epistemic_origin,
         )
 
     def add_document_concepts(
@@ -177,13 +183,25 @@ class HippoPPRGraph:
         anchor_id: str = "",
         origin_node: str = "local",
         window: int = 2,
+        epistemic_origin: int = 0,
     ) -> None:
         """One-pass sliding-window co-occurrence links for concepts extracted from one record."""
+        from .provenance import require_local_verified_origin
+
+        require_local_verified_origin(epistemic_origin, context="HippoPPRGraph.add_document_concepts")
         uniq = [str(c).strip() for c in concepts if str(c).strip()]
         for i, a in enumerate(uniq):
             for j in range(i + 1, min(len(uniq), i + 1 + window)):
                 if a != uniq[j]:
-                    self.add_edge(a, uniq[j], relation="co_occurs", weight=0.9, anchor_id=anchor_id, origin_node=origin_node)
+                    self.add_edge(
+                        a,
+                        uniq[j],
+                        relation="co_occurs",
+                        weight=0.9,
+                        anchor_id=anchor_id,
+                        origin_node=origin_node,
+                        epistemic_origin=epistemic_origin,
+                    )
 
     def one_hop_neighbors(self, seed_concepts: Sequence[str], *, top_k: int = 8) -> list[tuple[str, float]]:
         """Direct 1-hop baseline lookup (for apples-to-apples comparison against multi-hop PPR)."""

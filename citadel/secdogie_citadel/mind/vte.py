@@ -34,7 +34,20 @@ from typing import TYPE_CHECKING
 
 from .decide import decide
 from .plan import DISSUADE, PROCEED, REFUSE, Thought
-from .world import CausalWorldGraph, _norm_sym
+from .world import (
+    COUNTERFACTUAL_DEFAULT_BUDGET_MS,
+    COUNTERFACTUAL_FLAG_HIGH_UNCERTAINTY,
+    COUNTERFACTUAL_FLAG_PRUNED,
+    COUNTERFACTUAL_FLAG_TAINT_LOCAL_PRIVATE,
+    COUNTERFACTUAL_MAX_DEPTH,
+    COUNTERFACTUAL_NODE_BYTES,
+    CausalWorldGraph,
+    CounterfactualAction,
+    CounterfactualNode,
+    CounterfactualRolloutReport,
+    _norm_sym,
+    rollout_counterfactual,
+)
 
 if TYPE_CHECKING:
     from ..action_gate import GateContext, PlannedAction
@@ -576,7 +589,52 @@ def run_vte(
     )
 
 
+def run_dmn_counterfactual(
+    seed_rvq: bytes | Sequence[int],
+    seed_tree_hash: bytes | str,
+    *,
+    actions: Sequence[CounterfactualAction] = (),
+    tree_snapshot=None,
+    tree_assertions: Sequence = (),
+    transition_fn=None,
+    world_graph: CausalWorldGraph | None = None,
+    verifier=None,
+    shadow_buffer=None,
+    mode: str = "dmn",
+    max_depth: int = COUNTERFACTUAL_MAX_DEPTH,
+    budget_ms: float = COUNTERFACTUAL_DEFAULT_BUDGET_MS,
+    parent_hlc: int = 0,
+    taint_local_private: bool = False,
+) -> CounterfactualRolloutReport:
+    """Thin DMN-only wrapper delegating to ``mind.world.rollout_counterfactual``."""
+    return rollout_counterfactual(
+        seed_rvq,
+        seed_tree_hash,
+        max_depth=max_depth,
+        budget_ms=budget_ms,
+        mode=mode,
+        actions=actions,
+        tree_snapshot=tree_snapshot,
+        tree_assertions=tree_assertions,
+        transition_fn=transition_fn,
+        world_graph=world_graph,
+        verifier=verifier,
+        shadow_buffer=shadow_buffer,
+        parent_hlc=parent_hlc,
+        taint_local_private=taint_local_private,
+    )
+
+
 __all__ = [
+    "COUNTERFACTUAL_DEFAULT_BUDGET_MS",
+    "COUNTERFACTUAL_FLAG_HIGH_UNCERTAINTY",
+    "COUNTERFACTUAL_FLAG_PRUNED",
+    "COUNTERFACTUAL_FLAG_TAINT_LOCAL_PRIVATE",
+    "COUNTERFACTUAL_MAX_DEPTH",
+    "COUNTERFACTUAL_NODE_BYTES",
+    "CounterfactualAction",
+    "CounterfactualNode",
+    "CounterfactualRolloutReport",
     "FAST_NOVELTY_THRESHOLD",
     "VTEAction",
     "VTENode",
@@ -587,6 +645,8 @@ __all__ = [
     "VTE_MIN_BUDGET_MS",
     "VTE_MIN_DEPTH",
     "VTE_UTILITY_GAP",
+    "rollout_counterfactual",
+    "run_dmn_counterfactual",
     "run_vte",
     "should_trigger_vte",
 ]
