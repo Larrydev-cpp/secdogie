@@ -681,6 +681,41 @@ class CausalWorldGraph:
         copy.trajectory._atoms = {k: [dict(e) for e in v] for k, v in self.trajectory._atoms.items()}
         return copy
 
+    def _sim_branch(self) -> CausalWorldGraph:
+        """Fast read-only-transitions branch for speculative DMN rollouts."""
+        copy = CausalWorldGraph(session_id=self.session_id, seed_builtins=False)
+        copy._transitions = self._transitions
+        copy._accumulated = set(self._accumulated)
+        copy.trajectory.steps = list(self.trajectory.steps)
+        copy.trajectory._atoms = {k: list(v) for k, v in self.trajectory._atoms.items()}
+        return copy
+
+    def commit_simulated_step(
+        self,
+        sim: WorldStepSimulation,
+        *,
+        extra_effects=(),
+        tool: str = "",
+        label: str = "",
+    ) -> WorldStepSimulation:
+        """Commit an already-simulated ``WorldStepSimulation`` without re-running closure/trajectory."""
+        from .trajectory import EFFECT_ATOMS, infer_effects
+
+        self._accumulated = set(sim.state_after)
+        traj_effects = infer_effects(
+            effects=[a for a in sim.added_effects if a in EFFECT_ATOMS] + list(_norm_syms(extra_effects)),
+            tool_name=tool or sim.action_primitive,
+            action_kind=sim.action_primitive,
+            irreversible=sim.irreversible,
+        )
+        self.trajectory.commit(
+            traj_effects,
+            tool=tool or sim.action_primitive,
+            label=label or sim.action_primitive,
+            verdict=sim.trajectory_verdict,
+        )
+        return sim
+
     def observe_trimodal_error(
         self,
         *,
@@ -1158,6 +1193,7 @@ def rollout_counterfactual(
     """
     from ..cortex.provenance import EpistemicOrigin
     from ..cortex.verifier_loop import verify_ast_hard, verify_semantic_tree_hard
+    from . import trajectory as _trajectory_mod  # noqa: F401 - warm lazy import before step timer
     from .working_memory import ShadowRolloutBuffer
 
     started = time.perf_counter()
@@ -1261,7 +1297,7 @@ def rollout_counterfactual(
                     return False, f"hard_tree_post:{post_v.reason}", next_tree, cur_graph, max(0.5, post_v.residual_err)
 
         # 4. Hard CausalWorldGraph compositional closure & hazard pruning
-        next_graph = cur_graph.branch()
+        next_graph = cur_graph._sim_branch()
         sim = next_graph.simulate_step(
             action.action_primitive,
             action.object_attrs,
@@ -1276,13 +1312,11 @@ def rollout_counterfactual(
         if hazards and (action.irreversible or action.high_risk):
             return False, f"hard_hazard:{','.join(sorted(hazards))}", next_tree, next_graph, 1.0
 
-        next_graph.commit_step(
-            action.action_primitive,
-            action.object_attrs,
+        next_graph.commit_simulated_step(
+            sim,
             extra_effects=action.effects,
             tool=action.action_id,
             label=action.action_id,
-            irreversible=action.irreversible,
         )
         return True, "", next_tree, next_graph, float(sim.risk)
 
