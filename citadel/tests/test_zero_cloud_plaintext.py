@@ -127,3 +127,59 @@ def test_packet_rejects_oversized_or_non_readonly_construction() -> None:
         SanitizedQueryPacket(terms=("a", "b", "c", "d", "e", "f", "g"), read_only=True)
     with pytest.raises(ValueError):
         SanitizedQueryPacket.from_bytes(b'{"d":"0","hlc":0,"ro":0,"t":["backup"],"v":1}')
+
+
+def test_structured_public_identifier_slots_and_canary_rejection() -> None:
+    from secdogie_citadel.cortex.research_boundary import (
+        ALLOWED_PUBLIC_NAMESPACES,
+        StructuredPublicIdentifier,
+    )
+    from secdogie_citadel.cortex.research_boundary import (
+        build_sanitized_query_packet as boundary_build,
+    )
+
+    assert "rfc" in ALLOWED_PUBLIC_NAMESPACES
+    assert "pypi" in ALLOWED_PUBLIC_NAMESPACES
+    assert "stdlib" in ALLOWED_PUBLIC_NAMESPACES
+
+    # Valid standards, library names, and version tuples pass cleanly without regex
+    s_rfc = StructuredPublicIdentifier("rfc", "8032")
+    s_pypi = StructuredPublicIdentifier("pypi", "numpy", (2, 1, 0))
+    s_stdlib = StructuredPublicIdentifier("stdlib", "hashlib", (3, 12))
+    s_cve = StructuredPublicIdentifier("cve", "2024-3094")
+    assert s_rfc.to_wire_token() == "rfc:8032"
+    assert s_pypi.to_wire_token() == "pypi:numpy@2.1.0"
+    assert s_stdlib.to_wire_token() == "stdlib:hashlib@3.12"
+    assert StructuredPublicIdentifier.from_wire_token("pypi:numpy@2.1.0") == s_pypi
+
+    dec = boundary_build(
+        ["verify", "CANARY_SECRET_TOKEN_99481"],
+        structured_ids=[
+            s_rfc,
+            s_pypi,
+            s_stdlib,
+            s_cve,
+            # Malformed / private structured slots must be dropped fail-closed!
+            ("local_file", "/etc/passwd", ()),
+            ("pypi", "canary_secret_99481", ()),
+            ("rfc", "../../secret", ()),
+        ],
+        hlc_ts=4242,
+    )
+    assert dec.allowed is True
+    assert dec.packet is not None
+    assert dec.dropped_unlisted >= 4
+    assert len(dec.packet.structured_ids) == 4
+    assert len(dec.packet.terms) + len(dec.packet.structured_ids) <= MAX_SANITIZED_QUERY_TERMS
+    wire = dec.packet.to_bytes()
+    assert len(wire) <= MAX_SANITIZED_QUERY_BYTES
+    assert b"canary" not in wire.lower()
+    assert b"passwd" not in wire.lower()
+    assert SanitizedQueryPacket.from_bytes(wire) == dec.packet
+
+    # Taint bit STILL denies egress even when only valid StructuredPublicIdentifier slots are given!
+    dec_tainted = boundary_build(structured_ids=[s_rfc, s_pypi], taint_local_private=True)
+    assert dec_tainted.allowed is False
+    assert dec_tainted.decision == "DENY_EGRESS"
+    assert dec_tainted.packet is None
+
