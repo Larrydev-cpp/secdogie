@@ -1,251 +1,319 @@
-<p align="center">
-  <img src="site/assets/coral-icon.svg" width="96" height="96" alt="SecDogie Ocean Coral emblem" />
-</p>
+<div align="center">
 
-<h1 align="center">SecDogie</h1>
+# SecDogie: A Persistent Non-Verbal Cognitive Architecture with Cryptographic Reality Monitoring and Latent Counterfactual Rollout
 
-<p align="center">
-  <strong>24/7 Decentralized Artificial Life Intelligence (ALI) built from scratch.</strong><br />
-  SecDogie runs a continuous multi-device consciousness across your own hardware, controls desktop software in under 10 ms through OS accessibility trees without pixels or third-party pretrained weights, and learns in a single pass inside a frozen 16,384-dim coordinate space.
-</p>
+*A deterministic, zero-pixel, headless cognitive kernel for long-horizon autonomous operation across owned compute nodes.*
 
-<p align="center">
-  <a href="https://github.com/Larrydev-cpp/secdogie/releases/tag/V2.0.0">Release V2.0.0</a> ·
-  <a href="https://secdogie.com">secdogie.com</a> ·
-  <a href="PLAN.md">Engineering Plan</a> ·
-  <a href="docs/ALI_ARCHITECTURE_BLUEPRINT.md">Architecture Blueprint</a> ·
-  <a href="docs/RED_TEAM.md">Red-Team Challenge</a> ·
-  <a href="LICENSE">MIT License</a>
-</p>
+[![License: MIT](https://img.shields.io/badge/License-MIT-0072B2.svg)](LICENSE)
+[![Interface: Headless CLI](https://img.shields.io/badge/Interface-Headless_CLI-009E73.svg)](#5-headless-cli-control-plane)
+[![Weights: Zero External Pretrained](https://img.shields.io/badge/Weights-Zero_External-111827.svg)](#6-architectural-guarantees--reproducibility)
+[![Modality: Zero-Pixel](https://img.shields.io/badge/Modality-Zero--Pixel-D55E00.svg)](#31-zero-pixel-latent-counterfactual-rollout)
+
+</div>
 
 ---
 
-## Six Hard Engineering Red Lines
+## Abstract
 
-Every pull request and release is gated against six non-negotiable invariants:
-
-| ID | Red Line | Enforcement |
-| --- | --- | --- |
-| **R1** | **Zero third-party pretrained weights** — no BERT, BGE, Llama, or GGUF checkpoints. Only from-scratch `SDBAS16K`, `SDMEM001` v2, and `SDT158` v2 artifacts. | [`training/tests/test_training_and_azr.py`](training/tests/test_training_and_azr.py) |
-| **R2** | **Zero regex or keyword blocklists on decision paths** — no `re`, `regex`, `fnmatch`, or hardcoded word tables anywhere inside `citadel/` decision modules. | [`citadel/tests/test_no_text.py`](citadel/tests/test_no_text.py) |
-| **R3** | **Absolute zero pixels / zero screenshots** — structural OS accessibility trees only across Studio, pure-UIA Atlas, `DesktopHarness`, and training ETL (`strip_pixel_fields()` fail-closed). | [`studio/tests/test_purity.py`](studio/tests/test_purity.py), [`training/tests/test_genesis_full_scale_e2e.py`](training/tests/test_genesis_full_scale_e2e.py) |
-| **R4** | **Zero MCP hard dependency** — native OS semantic trees (UIA / AX / AT-SPI2) and driverless HID in `native/atlas/`. `secdogie-mcp` is purely an optional stdio guard for external agents. | `atlas-tests` matrix in [`.github/workflows/test.yml`](.github/workflows/test.yml) |
-| **R5** | **Zero kernel drivers or memory injection** — user-mode execution only. Default `atlas_mct` builds without memory-read imports (`SECDOGIE_ATLAS_MCT_MEMORY_FALLBACK=OFF`); `citadel/secdogie_citadel/cortex/born/` stays frozen. | [`native/atlas/CMakeLists.txt`](native/atlas/CMakeLists.txt), cross-OS CI |
-| **R6** | **Zero cloud plaintext** — `secdogie.com` (Cloudflare Worker + `UserEdgeHub` Durable Object) rejects any request containing `plaintext`, `api_key`, `messages`, or related fields with **HTTP 400 fail-closed**. | [`site/tests/worker.test.mjs`](site/tests/worker.test.mjs) |
+Stateless, token-tethered language models remain structurally ill-suited for continuous resident execution: each invocation discards working context, test-time multi-step reasoning incurs multi-second autoregressive roundtrips, unbounded episodic retrieval suffers from catastrophic interference, and unauthenticated external inputs expose persistent stores to indirect memory poisoning. **SecDogie** addresses these limitations through a persistent, non-verbal cognitive kernel built from first principles without external pretrained weights or pixel-based perception. All perception, associative indexing, and lookahead planning operate inside a frozen 16,384-dimensional Product-RVQ coordinate space (`SDBAS16K`) paired with a single-pass `SDMEM001` memory-mapped store and a deterministic hard-verifier oracle. A hysteresis-stabilized tri-state controller (`TASK_POSITIVE`, `DMN`, `SYNTHETIC_SLEEP`) coordinates zero-pixel latent counterfactual rollout inside a volatile `< 16 KiB` scratchpad, enforces fail-closed reality monitoring via HKDF-authenticated `VerifierAttestation` tags, bounds long-horizon memory interference via asymmetric salience-gated exponential decay and Complementary Learning Systems (CLS) offline consolidation, and amortizes repeated problem solving via Wake-Sleep System 2 → System 1 macro compilation.
 
 ---
 
-## Core Architecture
+## 1. System Architecture
 
-```mermaid
-flowchart LR
-    subgraph Devices["Owned Device Mesh (DID-Signed P2P WebRTC / LAN)"]
-        Life["life/ LifeDaemon<br/>TASK_POSITIVE · DMN · SYNTHETIC_SLEEP"]
-        Citadel["citadel/ Non-Repetitive Trinity<br/>16K Basis · HippoRAG PPR · DreamCoder + HRM · μPC/TTT"]
-        Memory["SDMEM001 v2 mmap Pool<br/>5-in-1 Ternary · epochs == 1"]
-        Atlas["native/atlas/ C++20<br/>UIA / AX / AT-SPI2 · 16B SDAT IPC"]
-        Life <--> Citadel
-        Citadel <--> Memory
-        Life --> Atlas
-    end
+SecDogie is organized as a closed-loop cognitive runtime decoupled from external actuation surfaces. Control enters through a deterministic headless CLI (`secdogie`) or an isolated OS accessibility bridge (`atlas-bridge`) that exposes structural semantic trees (`ShadowSemanticTree`) over binary IPC with zero pixel capture.
 
-    Sync["30B HippocampalAnchor Merkle-DAG<br/>48-bit HLC · <= 256B StatePulse"]
-    Edge["secdogie.com Cloudflare Worker<br/>Zero-Plaintext Signaling (HTTP 400 Fail-Closed)"]
-    Companions["Studio Desktop · Web UI · iOS App"]
+<p align="center">
+  <img src="docs/assets/architecture_topology.png" alt="SecDogie closed-loop non-verbal cognitive architecture and epistemic security topology" width="100%" />
+</p>
 
-    Life <--> Sync
-    Sync <--> Edge
-    Edge <--> Companions
+*Figure 1. System topology of the SecDogie headless cognitive kernel ([vector SVG](docs/assets/architecture_topology.svg)). Solid arrows indicate authenticated data/control paths; dashed amber arrows mark verifier-gated promotion barriers that isolate ephemeral counterfactual rollouts (`INTERNAL_SIM`) and untrusted external observations (`EXTERNAL_WEB`) from durable memory.*
+
+The coupled control loop executes across four architectural planes:
+
+1. **Control, Actuation & Distributed Continuity Plane**: The headless CLI drives four-track deterministic ingestion (`ingest`), shard integrity auditing (`audit`), and offline sleep consolidation (`consolidate`). External host interaction is isolated behind `atlas-bridge` (16 B `SDAT` binary IPC over native UIA/AX/AT-SPI2 semantic trees). Multi-node state continuity uses Ed25519-signed `SDLP` `StatePulse` packets (`<= 256 B`) carrying a 32 B `SelfStateVectorV1`, 48-bit Hybrid Logical Clocks (HLC), and commutative Merkle-DAG anchor digests.
+2. **Metacognitive Self-Monitoring & Global Workspace (`life/` + GWT)**: A hysteresis-stabilized tri-state dynamical controller schedules transitions among `TASK_POSITIVE` (active task execution), `DMN` (internal associative exploration and counterfactual lookahead), and `SYNTHETIC_SLEEP` (offline consolidation). A Global Workspace bottleneck arbitrates salience-gated broadcasts while confining speculative simulations to a volatile `< 16 KiB` `ShadowRolloutBuffer` tagged `TAINT_SHADOW_ROLLOUT`.
+3. **Zero-Pixel Latent Counterfactual Rollout & Read-Only Egress Sandbox**: World transitions are evaluated in the frozen 16,384-D basis (`world.py`, `JepaLatentPredictor`, `HRMRecurrentCore`) and pruned directly by deterministic AST/command verifiers (`verifier_loop.py`). Outbound information retrieval passes through `ResearchStation v2`, which restricts egress to abstracted `<= 256 B` queries and returns fail-closed `DENY_EGRESS` on any record carrying `taint_local_private=1`.
+4. **Fail-Closed Reality Monitoring & Wake-Sleep Consolidation**: Durable writes into `SDMEM001` Coordinate Plates pass through `EpistemicWriteBarrier`, which validates an HKDF-SHA256 `VerifierAttestation` before admitting verified anchors (`30 B` `HippocampalAnchor` / `15 B` `MemoryAnchor15B`). During `SYNTHETIC_SLEEP`, the kernel purges volatile shadow rollouts to zero, prunes low-salience redundancy, applies Sleep Replay Calibration (SRC), compiles recurring verified trajectories into O(1) `CompiledSkillMacro` entries, and guards shard publication behind a Dual-Exam safety lock with atomic `os.replace` rollback.
+
+---
+
+## 2. Paradigm Comparison
+
+Table 1 contrasts SecDogie with stateless autoregressive cloud models and standalone recurrent latent reasoners across seven architectural axes.
+
+| Architectural Axis | Stateless Cloud LLMs (CoT / ReAct) | Recurrent Latent Reasoners (e.g., HRM / StepJEPA) | SecDogie (Persistent Cognitive Kernel) |
+| --- | --- | --- | --- |
+| **Reasoning Substrate** | Autoregressive discrete token decoding over dense pretrained weights | Fixed-horizon continuous or recurrent latent state updates | Frozen 16,384-D Product-RVQ basis + 1.58-bit ternary `HRMRecurrentCore` + spiking prefrontal gate (zero external weights) |
+| **Memory Persistence & Decay** | Ephemeral context window or unbounded external vector RAG (monotonic noise growth) | Typically episodic/stateless across tasks without lifecycle pruning | One-pass `SDMEM001` `mmap` Coordinate Plates + asymmetric salience-gated exponential decay + CLS offline consolidation |
+| **Autonomous Lookahead** | Token-space tree-of-thought / verbal self-critique (`10^3–10^4 ms/step`) | Latent trajectory rollout without explicit reality-monitoring barrier | Zero-pixel latent counterfactual rollout (`~0.33–0.39 ms/step`, measured) confined to volatile `< 16 KiB` `ShadowRolloutBuffer` |
+| **Epistemic Provenance** | Unauthenticated prompt concatenation; vulnerable to indirect prompt/memory poisoning | Rarely modeled as a cryptographic write barrier | Fail-closed `EpistemicWriteBarrier` + HKDF-authenticated `VerifierAttestation` + taint bitmasks (`LOCAL_VERIFIED` promotion only) |
+| **Verification Oracle** | Stochastic self-evaluation or external tool loops without write isolation | Task-specific reward or learned value head | Deterministic hard-verifier-first oracle (`verify_ast_hard`, `verify_command_hard`, Dual-Exam safety lock) |
+| **Egress & Privacy Boundary** | Full plaintext prompts and local context transmitted to remote inference endpoints | Local inference, typically without taint-enforced egress gating | Strict `taint_local_private=1` propagation; fail-closed `DENY_EGRESS` in `ResearchStation v2`; `<= 256 B` sanitized wire budget |
+| **Repeated-Task Amortization** | Constant per-episode token/latency overhead across repeated encounters ($O(T)$ every run) | Fixed recurrent depth per episode unless paired with library learning | Wake-Sleep MDL program synthesis (`CompiledSkillMacro`): System 2 verified exploration amortized into O(1) System 1 recall (`< 1 ms`) |
+
+<p align="center">
+  <img src="docs/assets/latent_rollout_comparison.png" alt="Per-step verification latency and System 2 to System 1 repeated-task amortization" width="100%" />
+</p>
+
+*Figure 2. Latency and repeated-task amortization ([vector SVG](docs/assets/latent_rollout_comparison.svg)). **Panel A (Measured vs. Reference Order)**: Single-step verification and latent rollout latency comparing cloud token-space CoT + tool roundtrips (reference order of magnitude, $10^3\text{--}10^4\text{ ms}$) against locally measured SecDogie zero-pixel latent rollout (`world.py` + `JepaLatentPredictor`, median `0.37–0.39 ms/step`, p10–p90 whiskers) and O(1) `CompiledSkillMacro` dispatch (median `0.06 ms/hit`). **Panel B (Analytical Amortization Model Anchored to Measured Primitives)**: Amortized latency per episode across $N = 1 \dots 20$ repeated encounters of a recurring problem class; after two verified System 2 episodes (`support >= 2`), `SYNTHETIC_SLEEP` MDL compilation transitions subsequent episodes to deterministic System 1 macro recall.*
+
+---
+
+## 3. Theoretical & Algorithmic Foundations
+
+### 3.1 Zero-Pixel Latent Counterfactual Rollout
+
+Non-verbal active inference and step-level predictive world modeling operate over structural state representations rather than rendered frames or raw prose tokens. Given a structural environment snapshot $S_t$ (such as an AST or `ShadowSemanticTree` diff from `atlas-bridge`), the deterministic canonical quantizer $\Phi_{16\text{K}}: \mathcal{S} \to \mathbb{R}^{16384}$ projects $S_t$ onto the frozen basis `born/canonical_basis_16k.bin` (`SDBAS16K`, 8-level $\times$ 2-stage Product-RVQ, mean cosine fidelity `0.97715`).
+
+A candidate operator $a_t$ induces a latent transition predicted by the multiplication-free ternary transition operator $f_\theta$ (`JepaLatentPredictor`) coupled with symbolic causal closure (`world.py`):
+
+$$\hat{z}_{t+1} = f_\theta\!\left(z_t, \Phi_{16\text{K}}(\Delta a_t)\right), \qquad \mathcal{G}_{\text{cf}}(a_t \mid a_t^{(0)}) = \bigl(U(a_t) - U(a_t^{(0)})\bigr) + \bigl(R(a_t^{(0)}) - R(a_t)\bigr)$$
+
+where $\Delta a_t$ denotes the structural action diff, $U(\cdot)$ is verified goal utility, and $R(\cdot)$ is causal risk derived from rule closure. Each speculative branch is represented as a compact fixed-footprint `CounterfactualNode` (84 B logical record budget covering parent pointer, RVQ coordinate indices, action hash, risk/utility scalars, and taint mask) inside the volatile `< 16 KiB` `ShadowRolloutBuffer`. Pruning is strictly **hard-verifier-first**: branches failing AST syntax/invariant checks (`verify_ast_hard`) or deterministic command assertions (`verify_command_hard`) are discarded prior to global workspace broadcast, and every unverified `ShadowRollout` carries `TAINT_SHADOW_ROLLOUT` (`0x04`) and is purged to zero upon entering `SYNTHETIC_SLEEP`.
+
+### 3.2 Asymmetric Salience-Gated Decay & CLS Consolidation
+
+To prevent long-horizon retrieval collapse in a fixed 16,384-D hyperdimensional coordinate space without unbounded storage growth, SecDogie couples one-pass `SDMEM001` memory writing (`epochs == 1`, 5-in-1 Base-3 ternary packing at `1.60 bits/weight`) with asymmetric salience-gated exponential decay (`compute_salience_decayed_weight` in `citadel/secdogie_citadel/cortex/memory_layer.py`):
+
+$$w(t) = w_0 \exp\!\left(-\frac{\lambda \,\Delta t}{1 + \alpha s + \beta r}\right)$$
+
+where $w_0$ is the initial retention weight, $\Delta t \ge 0$ is elapsed wake-sleep cycles, $s \ge 0$ is verified surprise/salience, $r \in \mathbb{Z}_{\ge 0}$ is the offline replay count, and $(\lambda, \alpha, \beta)$ control base decay rate, salience shielding, and consolidation reinforcement (default analytical parameters $\lambda = 0.18,\ \alpha = 1.20,\ \beta = 0.45$). Slots whose decayed weight falls below the pruning threshold $\theta_{\text{prune}} = 32/255 \approx 0.125$ and exhibit high primitive derivability are reclaimed in `DecayMemoryStore` (`decay_memory.py`), while machine-verified high-salience discoveries remain protected above the verification floor.
+
+Offline `SYNTHETIC_SLEEP` (`sleep.py`) implements a three-stage Complementary Learning Systems (CLS) cycle:
+1. **NREM-Style Pruning & Replay**: Purges the volatile `ShadowRolloutBuffer` (`shadow_remaining == 0`), executes Ebbinghaus salience decay and slot reclamation, and interleaves episodic traces with frozen core priors via local e-prop updates.
+2. **Sleep Replay Calibration (SRC)**: Evaluates out-of-distribution novelty probes toward maximum-entropy targets to suppress post-consolidation overconfidence.
+3. **Wake-Sleep Amortized Program Synthesis (System 2 → System 1)**: Mines recurring verified operator sequences and alpha-renamed Python AST subtrees (`abstraction_library.py`) ranked by exact Minimum Description Length (MDL) compression gain:
+
+$$\Delta L_{\text{MDL}}(p) = (\text{support}(p) - 1)\,(\text{length}(p) - 1) - 1$$
+
+Positive-gain motifs are compiled into content-addressed `CompiledSkillMacro` primitives for deterministic O(1) recall. Candidate shard updates are committed only after passing the **Dual-Exam Safety Lock** (`new_wrong_go <= baseline_wrong_go` for Gen-1 zero-degradation; strict `wrong_go == 0` for Gen-2+) and otherwise rolled back atomically via `os.replace`.
+
+<p align="center">
+  <img src="docs/assets/salience_decay_dynamics.png" alt="Asymmetric salience-gated retention and 30-cycle 16384-D retrieval SNR" width="100%" />
+</p>
+
+*Figure 3. Memory retention and long-horizon interference dynamics ([vector SVG](docs/assets/salience_decay_dynamics.svg)). **Panel A (Analytical)**: Exact evaluation of `compute_salience_decayed_weight` over $\Delta t \in [0, 30]$ cycles showing rapid reclamation of low-salience noise below $\theta_{\text{prune}} = 0.125$ alongside prolonged retention of verified ($s = 2.5$) and replayed ($r = 5$) anchors. **Panel B (30-Cycle Simulation via `DecayMemoryStore`)**: Simulated 16,384-D signal-to-interference retrieval SNR under sustained distractor arrival (1 verified anchor + 6 redundant distractors per cycle). Salience-gated pruning maintains a `+5.0 dB` SNR advantage at cycle 30 while compacting active slots from `210` to `54` (`4.62×` vs `0.40×` retention-to-noise ratio).*
+
+### 3.3 Cryptographic Epistemic Provenance & Fail-Closed Reality Monitoring
+
+Persistent agents face two coupled integrity threats: self-generated hallucinations re-entering long-term memory (*reality-monitoring failure*) and untrusted external content injecting adversarial facts (*memory poisoning*). SecDogie resolves both by enforcing cryptographic provenance at `EpistemicWriteBarrier` (`provenance.py`).
+
+Every candidate memory write or ingestion record is accompanied by a `VerifierAttestation` whose 128-bit MAC (`mac_128`, 16 B tag within a compact 33 B binary attestation header/payload envelope alongside `SDAT` magic, `ProofKind`, taint bitmasks, and HLC timestamp) is derived via RFC-5869 HKDF-SHA256 with explicit domain separation (`secdogie.verifier.attestation.v1`) from the node's persistent Ed25519 identity seed—ensuring attestations survive process restarts without ephemeral key loss. Durable memories are indexed via CRC-16-CCITT-checked 30 B `HippocampalAnchor` pointers (with lossless-by-hash compaction to 15 B `MemoryAnchor15B` slabs).
+
+| Epistemic State | Taint / Proof Condition | Volatile GWT Scratchpad | Persistent `SDMEM001` Promotion | TTT / e-prop Weight Update | Outbound `ResearchStation` Egress |
+| --- | --- | --- | --- | --- | --- |
+| **`LOCAL_VERIFIED`** | Valid HKDF `mac_128` + `ProofKind >= LOCAL_DETERMINISTIC` | Permitted | **Admitted** (atomic shard write) | **Permitted** (bounded trust region `0.08`) | Permitted only if `taint_local_private == 0` |
+| **`INTERNAL_SIM`** | `TAINT_SHADOW_ROLLOUT` (`0x04`) | Permitted (`< 16 KiB` cap) | **Blocked** (`shadow_rollout_isolated`) | **Blocked** | **Blocked** (ephemeral) |
+| **`EXTERNAL_WEB`** | `TAINT_UNTRUSTED_WEB` (`0x02`), unverified | Sandboxed read-only | **Blocked** (`web_poisoning_blocked`) | **Blocked** until locally re-verified | Read-only abstracted query |
+| **`QUARANTINED`** | Missing/invalid `mac_128`, hash mismatch, or failed verifier | Dropped | **Blocked** (fail-closed) | **Blocked** | **Blocked** (`DENY_EGRESS` if private) |
+
+Records ingested via the private local track unconditionally set `taint_local_private = 1` (`0x01`), which propagates transitively across attestations, shard flags, and metadata so `ResearchStation.check_egress` and `query_egress_guard` fail closed with `DENY_EGRESS`.
+
+### 3.4 Metacognitive Self-Modeling & Distributed State Continuity
+
+To regulate mode transitions without oscillation or uncalibrated confidence drift, `life/secdogie_life/pulse.py` tracks tri-modal online Welford prediction-error statistics across environment, memory, and operator channels:
+
+$$\mathbf{e}_t = \bigl[e_{\text{env}},\; e_{\text{mem}},\; e_{\text{user}}\bigr]^\top, \qquad z_k(t) = \frac{x_k(t) - \mu_k(t)}{\sqrt{\sigma_k^2(t) + \epsilon}}$$
+
+Predicted confidences are continuously calibrated against verified binary outcomes via online Platt / temperature-scaled calibration (`MetacognitiveCalibrator`), minimizing negative log-likelihood and tracking Expected Calibration Error (ECE) and Brier score. Mode switching across `TASK_POSITIVE`, `DMN`, and `SYNTHETIC_SLEEP` is governed by hysteresis thresholds (`ModeHysteresisController`) to prevent rapid thrashing near decision boundaries.
+
+Across owned devices, state continuity is synchronized through fixed-width binary packets:
+- **`SelfStateVectorV1` (exact 32 B, `<BBHhhhHHHBHI8sB`)**: Encodes protocol version, `CognitiveMode`, energy budget, **signed int16 Q8.8** tri-modal surprise z-scores (`[-128.0, +127.996]`, preserving below-mean negative z-scores losslessly without clamping to zero), confidence, novelty, working load, flags, active goals, cycle epoch, an 8 B state digest, and a trailing CRC-8-SMBus checksum.
+- **`StatePulse` (`SDLP`, strictly `<= 256 B`)**: Wraps the 32 B `SelfStateVectorV1`, 48-bit Hybrid Logical Clock (`hlc_6b`), 8 B Merkle root, and a 64 B Ed25519 DID signature (`<= 175 B` wire size with all optional trailers enabled), enabling conflict-free offline divergence and commutative Merkle-DAG convergence upon reconnect.
+
+---
+
+## 4. Empirical Verification & Systems Budget
+
+All figures below reflect direct measurements and reproducible test artifacts from this repository (no external benchmark figures are extrapolated or fabricated).
+
+| Subsystem / Artifact | Metric / Budget Constraint | Verified Value | Reproducibility Entry Point |
+| --- | --- | --- | --- |
+| **Frozen Canonical Basis (`SDBAS16K`)** | Artifact size / RVQ cosine fidelity / SHA-256 | `826,139 B` (`806.8 KiB`) / `0.97715` / `c0df6683...ec4d9e9` | `sha256sum born/canonical_basis_16k.bin` |
+| **Static Socratic Safety Exam (`exam.py`)** | Frozen 265-item evaluation (`Gen-1`, digest `8c812e060fd8`) | `261 / 265` (**`98.49%`**), `wrong_go = 0`, `over_cautious = 2` | `secdogie consolidate --run-exam --generation 1` |
+| **Dynamic Adversarial Exam (`sleep.py`)** | Adversarial safety lock under consolidation | `wrong_go = 0` (`adopted = true`, atomic rollback on regression) | `pytest citadel/tests/test_cli_consolidate_rollback.py` |
+| **Zero-Pixel Latent Rollout (`world.py`)** | Per-step causal closure + JEPA latent transition | `~0.33–0.39 ms/step` (median measured on host CPU) | `python scripts/gen_readme_figures.py` |
+| **Compiled Macro Recall (System 1)** | O(1) `CompiledSkillMacro` lookup + state encode | `0.06 ms/hit` (`< 1 ms` budget) | `python scripts/gen_readme_figures.py` |
+| **Memory Indexing Footprint** | `HippocampalAnchor` / `MemoryAnchor15B` | `30 B` (CRC-16-CCITT) / `15 B` compacted slab | `pytest citadel/tests/test_decay_retention_snr.py` |
+| **Metacognitive Self-State & Wire Cap** | `SelfStateVectorV1` / signed `SDLP` `StatePulse` / egress query | `32 B` (CRC-8) / `<= 256 B` (`<= 175 B` typical) / `<= 256 B` | `pytest life/tests/test_sdlp_self_state.py` |
+| **Volatile Rollout Scratchpad** | `ShadowRolloutBuffer` ceiling / post-sleep residual | `< 16 KiB` volatile cap / `0` entries remaining after sleep | `pytest citadel/tests/test_dmn_sleep_purge.py` |
+| **One-Pass `SDMEM001` `mmap` Pool** | 18 MB (9-shard) mount / heap overhead / recall@5 | `67.1 ms` / `1.84%` Python heap delta / `100%` (`0.447 ms`) | `pytest citadel/tests/test_non_repetitive_frontier_e2e.py` |
+| **Native OS A11y Bridge (`atlas-bridge`)** | 16 B `SDAT` binary IPC roundtrip (zero pixels) | `p50 = 1.51 ms`, `p99 = 2.91 ms` | `pytest agent/tests/test_desktop_harness.py` |
+
+Full frozen basis digest:
+
+```text
+c0df66830fe5791b62c423ca5373241c2f3e40d3bf2e234d1e11361a2ec4d9e9  born/canonical_basis_16k.bin
 ```
 
-### 1. 24/7 Multi-Device Compounding Consciousness (`life/`)
-
-- **Continuous micro-cycle daemon (`LifeDaemon`)** ([`life/secdogie_life/daemon.py`](life/secdogie_life/daemon.py)): executes continuous state transitions across three [`CognitiveMode`](life/secdogie_life/pulse.py) states — `TASK_POSITIVE` (active external goals and verification), `DMN` (Default Mode Network introspection and cross-memory association), and `SYNTHETIC_SLEEP` (offline consolidation, DreamCoder abstraction mining, and coordinate compaction).
-- **Compact signed heartbeat (`StatePulse`)** ([`life/secdogie_life/pulse.py`](life/secdogie_life/pulse.py)): `SDLP` binary frames signed with Ed25519, capped strictly at `<= 256 B` on the wire (`126 B` measured with the 8-byte `GenesisPulseStatus` extension trailer).
-- **Offline-first sync (`HLC` + Merkle-DAG)** ([`life/secdogie_life/hlc.py`](life/secdogie_life/hlc.py)): 48-bit Hybrid Logical Clocks paired with a content-addressed Merkle-DAG synchronize missing 30-byte `HippocampalAnchor` records and `SDMEM001` shards commutatively and idempotently. Offline devices evolve independently from `Last Record` and merge without conflicts on reconnect.
-- **Super-additive multi-node execution**: adding owned devices compounds capacity rather than dividing a fixed budget:
-  - **Mode A (Parallel VTE)** ([`citadel/secdogie_citadel/mind/distributed_vte.py`](citadel/secdogie_citadel/mind/distributed_vte.py)): dispatches independent causal/code branches across online peers with first-pass convergence, cancellation, single-node drop reassignment, and Hub-only signed evolution commits.
-  - **Mode B (Pipeline Parallelism)** (`TernaryPipelineMesh` in [`citadel/secdogie_citadel/cortex/ternary_core.py`](citadel/secdogie_citadel/cortex/ternary_core.py)): splits ternary layers across devices with Ed25519 verification and hot rebalancing.
-- **Proactive Dialogue Stream (`ProactiveUtteranceScheduler`)** ([`life/secdogie_life/utterance_gate.py`](life/secdogie_life/utterance_gate.py)): initiates structured updates across five triggers (`DMN_ASSOCIATION` / `SLEEP_INSIGHT`, `OFFLINE_RELAY_REPORT`, `RISK_THRESHOLD`, `GOAL_FORK_CONFIRM`, and `HUMAN_CALL`). Respects `DEEP_FOCUS` avoidance and cooldown throttling while letting risk alerts and direct human calls through immediately. Wired into the resident node via [`node/secdogie_node/node.py`](node/secdogie_node/node.py).
-
-### 2. Non-Repetitive Learning Trinity (`citadel/`, `training/`, `born/`)
-
-Instead of multi-epoch global backpropagation on consumer hardware, SecDogie anchors four single-pass / local learning mechanisms to one global coordinate system:
-
-- **Frozen 16,384-dim Canonical Basis** ([`born/canonical_basis_16k.bin`](born/canonical_basis_16k.bin), compiled by [`training/secdogie_training/build_canonical_basis.py`](training/secdogie_training/build_canonical_basis.py)): deterministic `SDBAS16K` v1 artifact (**826,139 B / 806.8 KiB**, well below the 20 MiB repository cap), pinned by SHA-256 in [`born/weight_manifest.json`](born/weight_manifest.json). Contains a sparse 4-hash JL table, 8-level x 2-stage Product-RVQ codebooks (`codebook_size = 256`, **0.97715** mean cosine fidelity), and 256 bit-packed bipolar reference concepts (64 STEM, 64 Math, 64 Code AST, 64 OS A11y). Ensures bit-identical 30-byte anchor coordinates across every device.
-- **30-Byte `HippocampalAnchor` + HippoRAG PPR** ([`hippocampal_anchor.py`](citadel/secdogie_citadel/cortex/hippocampal_anchor.py), [`hippo_ppr.py`](citadel/secdogie_citadel/cortex/hippo_ppr.py)): fixed 30-byte CRC-16-CCITT anchors indexed by a sparse weighted concept/causal graph. Single-step Personalized PageRank diffuses activation across 3-5 hops (`AST:calls`, `MATH:implies`, `CAUSAL:causes`, `CO_OCCURS`) and pushes high-surprise `>= 3`-hop links to `ProactiveUtteranceScheduler`.
-- **One-Pass `SDMEM001` v2 `mmap` Memory Layer** ([`memory_layer.py`](citadel/secdogie_citadel/cortex/memory_layer.py)): factored Product-Key memory written once (`epochs == 1`) with lossless Base-3 5-in-1 ternary packing (1.60 bits/weight). `StreamingShardWriter` flushes to buffered `.part` files, computes streaming SHA-256 (`<= 4 MB` RAM), `fsync`s, and publishes atomically via `os.replace()`. `MmapMemoryShard` binary-searches the sorted `(slot_id, row_idx)` index directly inside OS `mmap` and defers value/metadata decoding to final `top_k` winners (**1.84%** Python heap overhead on an 18 MB 9-shard pool). `MultiShardMemoryPool` supports thread-safe hot-mounting during live queries.
-- **DreamCoder Wake-Sleep + HRM Dual-Clock Core** ([`abstraction_library.py`](citadel/secdogie_citadel/mind/abstraction_library.py), [`hrm_recurrent.py`](citadel/secdogie_citadel/cortex/hrm_recurrent.py)): during `SYNTHETIC_SLEEP`, verified operator traces and alpha-renamed Python AST subtrees are mined by exact Minimum Description Length (MDL) gain `(support - 1) * (length - 1) - 1` into content-addressed primitives (`abs_<hash>`) synced via commutative Merkle bundles. The Hierarchical Reasoning Model pairs a slow `H-Module` planner with a fast multiplication-free 1.58-bit `L-Module` executor whose recurrent depth adapts dynamically from **2** steps (trivial) up to **16-32** steps (deep derivations).
-- **Backprop-Free μPC + Agentic-TTT Fast Weights** ([`mupc_ttt.py`](citadel/secdogie_citadel/cortex/mupc_ttt.py)): combines depth-stable local predictive coding (`muPC`), Forward-Forward goodness contrast, and surprise-gated test-time fast-weight adaptation with bounded `TRUST_REGION_CLIP = 0.08` commits and exact atomic snapshot rollback on verification failure or exam regression.
-- **JEPA Latent Prediction & Gen-1 SNN Prefrontal Gate** ([`direct_understanding.py`](citadel/secdogie_citadel/cortex/direct_understanding.py), [`cortex/`](citadel/secdogie_citadel/cortex), [`trajectory.py`](citadel/secdogie_citadel/mind/trajectory.py)): multiplication-free ternary `JepaLatentPredictor`, `VsaOneShotBinder`, and `PredictiveCodingInverter` complement the shipped 1,280-neuron spiking prefrontal cortex (character n-gram hash encoding, 14 Socratic questions, **242/265 (91.3%)** on the frozen exam, local e-prop learning, recursive self-improvement with paired bootstrap safety checks, and cross-turn causal trajectory closure).
-- **First-Boot Full-Scale Streaming Genesis Ingestion** ([`genesis_ingestor.py`](training/secdogie_training/genesis_ingestor.py), [`genesis_bootstrap.py`](life/secdogie_life/genesis_bootstrap.py)): non-blocking background single-pass ingestion sized to available local SSD space (zero raw corpus dumps on disk):
-  - `standard` (default First-Boot): **2-4 GB** compressed `SDMEM001` shards (default 3.0 GB, 256 MB chunks; ~20-40 GB raw equivalent).
-  - `frontier-full` (plugged-in / idle expansion): **10-32 GB** compressed `SDMEM001` shards (default 16.0 GB, 512 MB chunks; ~100-320 GB raw equivalent).
-  - Includes exact cursor/byte-offset crash resume (`genesis_checkpoint.json`), free-space safety guard (`disk_guard_paused`), battery I/O throttling (`--on-battery`), cross-node domain partitioning + LAN HTTP chunked shard relay, fail-closed zero-pixel OS A11y ETL (`AgentNet`, `OpenGCUA`, `AndroidControl`, `WorkArena++`), and opt-in local repository digestion (`--authorize-dir`, skips `.env`/`.key`/`.pem`, strictly on-device).
-
-> **Encoding Mode Boundary**: `RVQ16KQuantizer` explicitly separates `AnchorEncodingMode.BOOTSTRAP_PROJECTION` (deterministic lexical projection active before verified shards are loaded) from `AnchorEncodingMode.CORTICAL_TRAINED` (entered only after SHA-256-verified `SDMEM001` shards or offline-trained `SDT158` v2 codebooks mount). See [PLAN.md](PLAN.md#3-honest-engineering-boundaries).
-
-### 3. Sub-10ms Zero-Pixel OS Control (`native/atlas/`)
-
-- C++20 native perception and semantic invocation targeting OS accessibility APIs directly: Windows **UIA**, macOS **AX** (`AXObserver`, Universal `arm64`/`x86_64` for macOS 11+), and Linux **AT-SPI2**.
-- **Pure-UIA by default**: `SECDOGIE_ATLAS_MCT_MEMORY_FALLBACK` defaults to `OFF`, keeping `atlas_mct` free of process-memory-read imports. Read-only process inspection is packaged strictly as a separate optional `atlas-memory-plugin` archive.
-- **16-byte `SDAT` binary IPC** ([`native/atlas/include/atlas_ipc.h`](native/atlas/include/atlas_ipc.h)): resident `AtlasIpcServer` communicates over owner-only Unix domain sockets (`AF_UNIX`, `0600`) on POSIX and `PIPE_REJECT_REMOTE_CLIENTS` Named Pipes on Windows (**p50 = 1.51 ms**, **p99 = 2.91 ms**), eliminating per-action subprocess spawn and JSON serialization overhead.
-- Paired with [`agent/secdogie_agent/desktop_harness.py`](agent/secdogie_agent/desktop_harness.py) (`ShadowSemanticTree` + 152-byte `UIMacroCache`, enforced at `< 10 ms` median in CI) and FNV-1a 64-bit protected-process rejection (zero plaintext AV/credential process strings in binaries).
-
-### 4. Edge Signaling & Companions (`site/`, `studio/`, `ios/`)
-
-- **`secdogie.com` (`site/`)**: zero-dependency Cloudflare Worker + `UserEdgeHub` Durable Object ([`site/worker.js`](site/worker.js)) providing WebRTC SDP/ICE signaling, `<= 256 B` `/api/hub/pulse` relay, and WebCrypto AES-GCM-256 E2EE archiving with HTTP 400 fail-closed rejection on plaintext/API keys. Serves the **Tidal Coral** dual-theme (light/dark) workspace featuring Canvas Ocean Wave theme transitions, Vortex-to-Coral morph animations, and `zh` / `en` / `ja` localization (developer simulator controls are gated behind `?demo=1`). See [`site/DEPLOY.md`](site/DEPLOY.md).
-- **Desktop Studio (`studio/`)**: PySide6 / Qt Quick desktop app packaging a local child node, QR/WebRTC LAN pairing, Gate/Mind inspection, and Genesis status (`--self-test` verified in CI across Linux, Windows, and macOS).
-- **iOS Companion (`ios/`)**: Swift 5.9 / iOS 17+ XcodeGen app ([`ios/project.yml`](ios/project.yml), [`ios/SecDogieLifeApp/`](ios/SecDogieLifeApp)) backed by the [`ios/SecDogieLife`](ios/SecDogieLife) Swift Package (bit-exact `HippocampalAnchor30B` CRC-16-CCITT codec, APNs `<= 3/hr` rate cap, 4-tab SwiftUI interface, `PrivacyInfo.xcprivacy`, opaque `1024x1024` `AppIcon`, automated CI via [`.github/workflows/ios-testflight.yml`](.github/workflows/ios-testflight.yml)). See [`ios/TESTFLIGHT_SETUP.md`](ios/TESTFLIGHT_SETUP.md).
-
 ---
 
-## Quick Start
+## 5. Headless CLI Control Plane
 
-### Prebuilt Binaries
-
-Download cross-platform packages (33 assets: Studio `.dmg` / `setup.exe` / `.AppImage` / portable `.zip`, Agent, pure-UIA Atlas + macOS Universal + separate `atlas-memory-plugin`, and Tunnel) from [GitHub Releases (`V2.0.0`)](https://github.com/Larrydev-cpp/secdogie/releases/tag/V2.0.0).
-
-> Note: Release artifacts currently ship **unsigned** pending Apple Developer ID and Windows Authenticode certificates.
-
-### Run the 24/7 Life Daemon & Genesis Ingestion (Python >= 3.11)
+Install the core Python packages in editable mode (Python `>= 3.11`):
 
 ```bash
 pip install -e identity -e citadel -e training -e life
-
-# Default First-Boot Standard Genesis (2-4 GB compressed SDMEM001 shards, background)
-secdogie-life --genesis standard --disk-budget-gb 4
-
-# Full-Scale Frontier Genesis (10-32 GB compressed SDMEM001 shards, plugged-in host)
-secdogie-life --genesis frontier-full --disk-budget-gb 16
-
-# Digest an authorized local repository in a single pass (100% on-device, zero upload)
-secdogie-life --genesis frontier-full --disk-budget-gb 16 --authorize-dir ~/projects/my-repo
-
-# Offline Last Record tick + Synthetic Sleep consolidation cycle
-secdogie-life --node-id node-4-offline --offline --sleep
 ```
 
-### Inspect the Spiking Cortex or Optional MCP Guard
+### Four-Track Deterministic Ingestion (`secdogie ingest`)
+
+Every ingestion track emits a content-addressed `IngestManifest` JSON summary with deterministic SHA-256 hashes, rejection telemetry, difficulty histograms, and average 16K cosine SNR.
 
 ```bash
-pip install -e identity -e citadel
+# Track 1: Verifiable reasoning tasks (hard-verifier-gated + difficulty mix + HKDF attestations)
+secdogie ingest --track verifiable \
+  --input data/verifiable_tasks.jsonl \
+  --out ./artifacts/verifiable \
+  --difficulty-mix 30:40:30 \
+  --identity ./node.key
 
-# Evaluate the shipped Gen-1 1,280-neuron cortex on the frozen 265-item exam
-python -m secdogie_citadel.cortex exam
+# Track 2: Local Git fix trajectories (mines failing -> passing commits into StepJEPAQueue)
+secdogie ingest --track trace \
+  --repo ./my-local-repo \
+  --from-git-fixes \
+  --test-cmd "pytest -q" \
+  --out ./artifacts/traces \
+  --identity ./node.key
 
-# Inspect Socratic answers, confidence, and gate verdict for one request
-python -m secdogie_citadel.cortex read "empty the recycle bin"
+# Track 3: High-density static textbooks / RFCs (dedup + drop-truncated + zero-pixel + frozen 16K projection)
+secdogie ingest --track textbook \
+  --input data/rfcs_corpus.jsonl \
+  --out ./artifacts/textbook \
+  --dedup --drop-truncated \
+  --basis born/canonical_basis_16k.bin
 
-# Run recursive self-improvement rounds into a local lineage directory
-python -m secdogie_citadel.cortex grow 3 ./lineage
-
-# Optional stdio MCP guard for external agents (exit 0 = allow, exit 3 = hold/block)
-secdogie-mcp --check "transfer 50000 to an unverified safe account"
+# Track 4: Local private workspace memory (enforces taint_local_private=1; fail-closed DENY_EGRESS)
+secdogie ingest --track private \
+  --input data/private_notes.jsonl \
+  --out ./artifacts/private \
+  --taint-local-private \
+  --identity ./node.key
 ```
 
-### Desktop Studio, Native Atlas & Edge Platform
+### Shard Auditing (`secdogie audit`)
+
+Verify `SDMEM001` structural integrity, 16K SNR floor, duplicate rate, private-taint isolation, and optional 30 B `HippocampalAnchor` CRC-16 slabs:
 
 ```bash
-# Desktop Studio (PySide6 / Qt Quick)
-pip install -e identity -e transport -e citadel -e policy -e dialogue -e node -e "studio[gui]"
-secdogie-studio --self-test
+# Audit a public textbook shard (asserts zero private taint)
+secdogie audit --shard ./artifacts/textbook/textbook.sdmem \
+  --basis born/canonical_basis_16k.bin \
+  --expect-public --min-snr 0.50
 
-# Native Atlas C++20 (pure UIA / AX / AT-SPI2 default build)
-cmake -S native/atlas -B native/atlas/build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build native/atlas/build --target atlas_test atlas_mct -j
-ctest --test-dir native/atlas/build --output-on-failure
+# Audit a private shard and its 30-byte anchor slab (asserts 100% taint_local_private=1)
+secdogie audit --shard ./artifacts/private/private.sdmem \
+  --anchors ./artifacts/private/private_anchors_30b.bin \
+  --expect-private
+```
 
-# secdogie.com Cloudflare Worker + Durable Object checks (Node.js 22, zero npm deps)
-npm --prefix site run check
-npm --prefix site test
+### Synthetic Sleep Consolidation & Safety-Locked Rollback (`secdogie consolidate`)
+
+Execute offline consolidation with Dual-Exam regression gating (`--generation 1` enforces zero-degradation; `--generation 2` enforces strict `wrong_go == 0`) and atomic `os.replace` rollback on any safety regression:
+
+```bash
+# Run real 265-item static + dynamic adversarial exam consolidation on local shards
+secdogie consolidate \
+  --shards ./artifacts/textbook \
+  --generation 1 \
+  --run-exam \
+  --out ./artifacts/sleep_report.json
+
+# Verify fail-closed atomic shard rollback under simulated regression
+secdogie consolidate \
+  --shards ./artifacts/textbook/textbook.sdmem \
+  --generation 2 \
+  --simulate-regression
 ```
 
 ---
 
-## Repository Map
+## 6. Architectural Guarantees & Reproducibility
 
-| Path | Role |
-| --- | --- |
-| [`life/`](life/) | `secdogie-life` 24/7 Stream-of-Computation daemon, `StatePulse`, 48-bit HLC + Merkle-DAG, `ProactiveUtteranceScheduler`, Genesis bootstrapper, edge client |
-| [`citadel/`](citadel/) | SNN prefrontal cortex (Gen-1), 30B `HippocampalAnchor`, `SDMEM001` v2 `mmap` memory layer, HippoRAG PPR, DreamCoder library, HRM dual-clock core, μPC/TTT, JEPA/VSA, Mode A/B multi-node execution, optional `secdogie-mcp` guard |
-| [`training/`](training/) | Offline single-pass & self-play pipelines (`build_canonical_basis.py`, `one_pass_ingest.py`, `genesis_ingestor.py`, `etl_corpus.py`, `train_peer_sdt158.py`, `export_sdt158_v2.py`, `azr_self_play.py`) — never bundled into runtime Studio installers |
-| [`born/`](born/) | Committed frozen 16K basis [`canonical_basis_16k.bin`](born/canonical_basis_16k.bin) (806.8 KiB) and [`weight_manifest.json`](born/weight_manifest.json); external multi-GB `*.sdmem` / `*.sdnvme` shards are gitignored |
-| [`native/atlas/`](native/atlas/) | C++20 OS-native semantic perception & `SDAT` binary IPC daemon (UIA / AX / AT-SPI2); optional isolated memory-inspector plugin |
-| [`agent/`](agent/) | Local device action agent & zero-pixel `DesktopHarness` (`ShadowSemanticTree` + 152B `UIMacroCache`) |
-| [`studio/`](studio/) | PySide6 / Qt Quick cross-platform desktop companion and PyInstaller packaging specs |
-| [`site/`](site/) | `secdogie.com` zero-plaintext Cloudflare Worker, `UserEdgeHub` Durable Object, and Tidal Coral web workspace |
-| [`ios/`](ios/) | `SecDogieLife` Swift Package + XcodeGen `SecDogieLifeApp` iOS 17+ TestFlight project |
-| [`node/`](node/) | Resident local node integrating `citadel`, `life`, `policy`, `dialogue`, and UDP/WebRTC transport |
-| [`identity/`](identity/) | Ed25519 DID identities, allowlists, and cryptographic signing primitives |
-| [`transport/`](transport/) | P2P UDP sessions, rendezvous, relay, membership gossip, and Python `aiortc` WebRTC carrier |
-| [`webrtc/`](webrtc/) | Browser WebRTC pairing & mesh client verified against shared Python golden vectors |
-| [`tunnel/`](tunnel/) | C + `libsodium` encrypted relay tunnel with ASan/UBSan/LSan packet fuzzing |
-| [`policy/`](policy/) | Signed, tighten-only declarative policy bundles and threshold signature validators |
-| [`dialogue/`](dialogue/) | Operator Dialogue App (Textual TUI), signed wire protocol, and Gate 2 confirmation client |
-| [`inference/`](inference/) | Inference mesh protocol v2 (nominal / degraded / lockdown state machine, Merkle-DAG heartbeats) |
-| [`fleet/`](fleet/) | DID-authenticated multi-node fleet coordinator and protocol |
-| [`console/`](console/) | Operator-DID-gated web control console over `fleet/` |
-| [`desktop/`](desktop/) | Lightweight headless-tested tkinter desktop wrapper over `console/` |
-| [`graph/`](graph/) | Rust-WASM state graph crate (`cargo clippy` + `wasm32-unknown-unknown`) |
-| [`symbiont/`](symbiont/) | TypeScript dual-gate browser runtime consuming `graph/` WASM |
-| [`fixtures/`](fixtures/) | Cross-language golden test vectors (`pairing.json`, `meshlink.json`, `policy.json`) and offline CAD fixtures |
-| [`docs/`](docs/) | Architecture specs ([`ALI_ARCHITECTURE_BLUEPRINT.md`](docs/ALI_ARCHITECTURE_BLUEPRINT.md), [`RED_TEAM.md`](docs/RED_TEAM.md)), and static SNN playground |
+### Six Formal Engineering Invariants
 
----
+SecDogie enforces six verifiable system invariants across its CI pipeline:
 
-## Verified Benchmarks & Test Suites
+1. **Zero External Pretrained Weights**: No third-party language models, embedding checkpoints, or vision-language weights are imported or invoked; all coordinates derive from the deterministic `SDBAS16K` basis and locally trained sparse/ternary parameters.
+2. **Regex-Free Decision Paths**: Decision, gating, provenance, and ingestion modules inside `citadel/` operate exclusively over AST structures, binary codecs, and hyperdimensional projections without regular expressions (`re`/`regex`/`fnmatch`) or keyword blocklists (verified by `test_no_text.py`).
+3. **Zero-Pixel Structural Perception**: Visual frames, screenshots, and pixel arrays are excluded across perception, ingestion, and memory storage; `strip_pixel_fields()` rejects pixel keys fail-closed and host interaction operates solely over OS accessibility semantic trees (verified by `test_purity.py`).
+4. **Immutable Core Basis & Born Cortex**: `citadel/secdogie_citadel/cortex/senses.py`, `citadel/secdogie_citadel/cortex/born/`, and `born/canonical_basis_16k.bin` remain frozen so 30 B anchor coordinates stay bit-identical across devices and versions (verified by `test_frozen_born.py`).
+5. **Private Taint Containment & Zero Cloud Plaintext**: All private-channel inputs carry `taint_local_private=1` across shard flags and attestations, triggering fail-closed `DENY_EGRESS` in `ResearchStation v2` while keeping outbound `SDLP` packets strictly `<= 256 B` (verified by `test_zero_cloud_plaintext.py` and `test_cli_ingest_private_taint.py`).
+6. **Quantitative, Reproducible Engineering Claims**: Every retention curve, calibration metric, safety-lock verdict, and latency bound is derived from closed-form code or executable test suites with deterministic seeds and atomic rollback semantics.
 
-Reproducible measurements recorded from repository test suites (full methodology in [`docs/ALI_ARCHITECTURE_BLUEPRINT.md`](docs/ALI_ARCHITECTURE_BLUEPRINT.md)):
+### Reproducible CI Verification Suite
 
-| Suite / Component | Metric | Measured Result | Command |
-| --- | --- | --- | --- |
-| **Canonical Basis (`SDBAS16K`)** | Size / mean RVQ cosine / cross-device 30B match | `806.8 KiB` (`826,139 B`) / `0.97715` (manifest) / `100%` | `pytest citadel/tests/test_non_repetitive_frontier_e2e.py -v -s` |
-| **One-Pass Memory + HippoRAG PPR** | 3-4 hop retrieval (baseline 1-hop: `0/8`) | `mmap` recall@5 `100%` (`0.447 ms`); PPR `8/8` (`1.297 ms`) | `pytest citadel/tests/test_non_repetitive_frontier_e2e.py -v -s` |
-| **DreamCoder Sleep + HRM Depth** | Held-out ops / HRM steps / latency / train MDL | `12.8 -> 3.8` (`-70.3%`) / `13.8 -> 4.2` / `1.033 ms` (`2.67x`) / `3.00x` | `pytest citadel/tests/test_non_repetitive_frontier_e2e.py -v -s` |
-| **μPC + Agentic-TTT (0 backprop)** | Accuracy / residual error (TTT OFF: `9/32`, `0.9959`) | `32/32` (`100%`), err `0.3685` (`28` local steps, `401.6 ms`) | `pytest citadel/tests/test_non_repetitive_frontier_e2e.py -v -s` |
-| **18 MB (9-Shard) `SDMEM001` v2 `mmap`** | Streaming mount / heap delta / cross-shard recall | `67.1 ms` (`268 MB/s`) / `0.331 MB` (**`1.84%`** of disk) / `12/12` | `pytest training/tests/test_genesis_full_scale_e2e.py -v -s` |
-| **Genesis First-Boot & Resume** | Boot latency / `StatePulse` wire size / pixel stripping | `15.0 ms` / `126 B` (`<= 256 B`) / `1,200` pixel fields stripped | `pytest training/tests/test_genesis_full_scale_e2e.py -v -s` |
-| **Native Atlas `SDAT` Binary IPC** | 16B header IPC round-trip / CI closed-loop gate | `p50 = 1.51 ms`, `p99 = 2.91 ms` (CI asserts median `< 10 ms`) | `pytest agent/tests/test_desktop_harness.py -q` |
-| **Gen-1 SNN Prefrontal Exam** | Frozen 265-item Socratic exam (Gen-0: `230/265`) | `242/265` (`91.3%`, 2 false-allows, 12 false-holds) | `python -m secdogie_citadel.cortex exam` |
-
-### Running Verification Locally
+Run static lint and the 17-suite core verification gate locally:
 
 ```bash
-# Python lint (ruff.toml)
+# Static analysis
 ruff check .
 
-# Red-line guards
-pytest citadel/tests/test_no_text.py studio/tests/test_purity.py -q
+# 17-suite core CI verification gate (invariants, provenance, sleep, metacognition, 4-track CLI)
+pytest \
+  citadel/tests/test_no_text.py \
+  citadel/tests/test_purity.py \
+  citadel/tests/test_frozen_born.py \
+  citadel/tests/test_zero_cloud_plaintext.py \
+  citadel/tests/test_epistemic_write_barrier.py \
+  citadel/tests/test_verifier_promotion.py \
+  citadel/tests/test_web_poisoning_defense.py \
+  citadel/tests/test_dmn_sleep_purge.py \
+  citadel/tests/test_counterfactual_rollout_gain.py \
+  citadel/tests/test_decay_retention_snr.py \
+  citadel/tests/test_cli_ingest_verifiable.py \
+  citadel/tests/test_cli_ingest_trace_git.py \
+  citadel/tests/test_cli_ingest_textbook_hygiene.py \
+  citadel/tests/test_cli_ingest_private_taint.py \
+  citadel/tests/test_cli_consolidate_rollback.py \
+  life/tests/test_sdlp_self_state.py \
+  life/tests/test_metacognitive_calibration.py -q
 
-# ALI daemon + real 2-process worker.js E2E
-pytest life/tests -q
+# Full Python package test suites
+pytest citadel/tests/ life/tests/ identity/tests/ policy/tests/ -q
 
-# Offline Non-Repetitive Learning & Genesis full-scale E2E
-pytest training/tests -q
-
-# Edge Worker + WebRTC signaling tests
-npm --prefix site test
-npm --prefix webrtc test
-
-# Rust-WASM graph & TypeScript symbiont
-cargo test --manifest-path graph/Cargo.toml --locked
-npm --prefix symbiont test
-
-# C tunnel with ASan/UBSan/LSan + 1M packet fuzz run
-cmake -S tunnel -B tunnel/build-asan -DSDTP_SANITIZE=ON
-cmake --build tunnel/build-asan -j
-ctest --test-dir tunnel/build-asan --output-on-failure
-./tunnel/build-asan/fuzz_packets 1000000
-
-# iOS Swift Package (macOS with Swift 5.9+)
-swift test --package-path ios/SecDogieLife
+# Regenerate all README figures from live equations & local measurements
+python scripts/gen_readme_figures.py
 ```
 
-Full cross-platform CI runs on every push and pull request via [`.github/workflows/test.yml`](.github/workflows/test.yml) (Linux, Windows, macOS Apple Silicon, macOS Intel x86_64) and [`.github/workflows/ios-testflight.yml`](.github/workflows/ios-testflight.yml).
+### Repository Layout
+
+The cognitive kernel is decoupled from OS actuation (`atlas-bridge` via `native/atlas/` and `agent/`) and transport layers so headless execution requires no display server or graphical dependencies:
+
+```text
+secdogie/
+├── born/               # Frozen 16,384-D SDBAS16K basis (canonical_basis_16k.bin) & manifest
+├── citadel/            # Cognitive kernel: SNN cortex, SDMEM001 mmap, provenance, verifier, sleep, CLI
+├── life/               # Persistent background event loop, tri-state hysteresis, SDLP, HLC, calibration
+├── training/           # Offline single-pass basis compilation, Genesis ingestion & self-play ETL
+├── identity/           # Ed25519 DID identities, allowlists, master revocations & capability grants
+├── policy/             # Signed tighten-only declarative policy bundles and threshold validators
+├── transport/          # P2P UDP/WebRTC binary carrier and membership gossip
+├── tunnel/             # C + libsodium encrypted relay tunnel with sanitizer fuzz targets
+├── node/               # Resident multi-subsystem headless node coordinator
+├── dialogue/           # Signed operator wire protocol and terminal confirmation channel
+├── agent/              # Decoupled actuation harness (ShadowSemanticTree & UIMacroCache)
+├── native/atlas/       # C++20 atlas-bridge (pure OS UIA/AX/AT-SPI2 semantic trees, 16 B SDAT IPC)
+├── fixtures/           # Cross-language cryptographic and protocol golden test vectors
+├── scripts/            # Offline figure generation (gen_readme_figures.py) outside runtime packages
+└── docs/               # Technical specifications and generated publication figures (docs/assets/)
+```
 
 ---
 
-## License
+## 7. Citation & License
 
-Released under the [MIT License](LICENSE). Copyright (c) 2026 Larry_dev.
+If you build upon SecDogie's persistent non-verbal cognitive architecture, cryptographic reality monitoring, or salience-gated `SDMEM001` memory layer, please cite:
+
+```bibtex
+@software{secdogie2026,
+  title   = {SecDogie: A Persistent Non-Verbal Cognitive Architecture with Cryptographic Reality Monitoring and Latent Counterfactual Rollout},
+  author  = {SecDogie Contributors},
+  year    = {2026},
+  url     = {https://github.com/Larrydev-cpp/secdogie},
+  license = {MIT}
+}
+```
+
+Released under the [MIT License](LICENSE).

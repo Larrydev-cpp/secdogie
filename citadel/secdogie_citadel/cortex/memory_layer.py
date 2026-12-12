@@ -3476,6 +3476,28 @@ class MultiShardMemoryPool:
         )
 
 
+def compute_salience_decayed_weight(
+    w0: float,
+    delta_t: float,
+    salience: float,
+    replay_count: int = 0,
+    *,
+    lam: float = 0.18,
+    alpha: float = 1.2,
+    beta: float = 0.45,
+) -> float:
+    """Closed-form asymmetric salience-gated exponential retention weight.
+
+    Computes ``w(t) = w0 * exp(-(lam * delta_t) / (1 + alpha * s + beta * r))``
+    with non-negative clamping on ``delta_t``, ``salience``, and ``replay_count``.
+    """
+    dt = max(0.0, float(delta_t))
+    s = max(0.0, float(salience))
+    r = max(0, int(replay_count))
+    denom = 1.0 + max(0.0, float(alpha)) * s + max(0.0, float(beta)) * float(r)
+    return float(w0) * math.exp(-(max(0.0, float(lam)) * dt) / denom)
+
+
 __all__ = [
     "DEFAULT_PLATE_COUNT",
     "DEFAULT_V4_DICT_BYTES",
@@ -3505,6 +3527,7 @@ __all__ = [
     "ShardManifestEntry",
     "StreamingShardWriter",
     "compute_morton_lsh_order",
+    "compute_salience_decayed_weight",
     "encode_hdt_section",
     "estimate_sharded_capacity",
     "open_sdmem_shard",
