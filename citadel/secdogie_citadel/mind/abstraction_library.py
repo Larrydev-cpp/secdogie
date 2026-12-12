@@ -288,6 +288,9 @@ class AbstractionLibrary:
         self.node_id = str(node_id)
         self._primitives: dict[str, PrimitiveSpec] = {}
         self._traces: dict[str, VerifiedTrace] = {}
+        self._verified_trajectories: list[VerifiedSkillTrajectory] = []
+        self._compiled_macros: dict[str, CompiledSkillMacro] = {}
+        self._macro_by_signature: dict[str, str] = {}
         self._logical_clock: int = 0
         self._sleep_rounds: int = 0
 
@@ -825,10 +828,259 @@ def public_abstraction_symbols(library: AbstractionLibrary | None = None) -> fro
     return frozenset(out)
 
 
+@dataclass(frozen=True)
+class VerifiedSkillTrajectory:
+    """Verified multi-step trajectory eligible for System 2 -> System 1 macro compilation."""
+
+    trajectory_id: str
+    task_signature: str
+    params: tuple[str, ...]
+    preconditions: tuple[dict[str, Any], ...]
+    steps: tuple[dict[str, Any], ...]
+    postconditions: tuple[dict[str, Any], ...]
+    verified: bool = True
+    origin: int = 0  # EpistemicOrigin.LOCAL_VERIFIED
+    attestation: Any = None
+
+
+@dataclass(frozen=True)
+class CompiledSkillMacro:
+    """Parameterized deterministic O(1) System 1 skill macro with pre/post assertions."""
+
+    macro_id: str
+    task_signature: str
+    params: tuple[str, ...]
+    preconditions: tuple[dict[str, Any], ...]
+    steps: tuple[dict[str, Any], ...]
+    postconditions: tuple[dict[str, Any], ...]
+    support_count: int
+    content_hash: str
+
+    def instantiate(
+        self,
+        bindings: dict[str, Any],
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+        """Bind ``$param`` placeholders deterministically across pre/steps/post (zero regex)."""
+        missing = [p for p in self.params if p not in bindings]
+        if missing:
+            raise KeyError(f"missing required macro bindings: {missing}")
+
+        def _subst(obj: Any) -> Any:
+            if isinstance(obj, str):
+                out = obj
+                for p in self.params:
+                    out = out.replace(f"${p}", str(bindings[p]))
+                return out
+            if isinstance(obj, dict):
+                return {_subst(k): _subst(v) for k, v in obj.items()}
+            if isinstance(obj, list):
+                return [_subst(x) for x in obj]
+            if isinstance(obj, tuple):
+                return tuple(_subst(x) for x in obj)
+            return obj
+
+        return (
+            [_subst(d) for d in self.preconditions],
+            [_subst(d) for d in self.steps],
+            [_subst(d) for d in self.postconditions],
+        )
+
+
+@dataclass(frozen=True)
+class MacroExecutionResult:
+    """Result of executing a compiled System 1 skill macro with hard pre/post verification."""
+
+    matched: bool
+    executed: bool
+    passed: bool
+    macro_id: str
+    reason: str
+    final_state: dict[str, Any]
+    elapsed_ms: float
+
+
+def _al_compiled_macros_prop(self: AbstractionLibrary) -> tuple[CompiledSkillMacro, ...]:
+    return tuple(self._compiled_macros[k] for k in sorted(self._compiled_macros.keys()))
+
+
+def _al_record_verified_skill_trajectory(
+    self: AbstractionLibrary,
+    trajectory: VerifiedSkillTrajectory,
+    *,
+    verifier: Any = None,
+) -> bool:
+    """Record a verified multi-step trajectory (fail-closed on unverified or non-LOCAL_VERIFIED)."""
+    from secdogie_citadel.cortex.provenance import (
+        enforce_epistemic_write_barrier,
+        require_local_verified_origin,
+    )
+
+    if not trajectory.verified:
+        return False
+    require_local_verified_origin(trajectory.origin, context="AbstractionLibrary.record_verified_skill_trajectory")
+    if trajectory.attestation is not None:
+        enforce_epistemic_write_barrier(
+            origin=trajectory.origin,
+            attestation=trajectory.attestation,
+            verifier=verifier,
+            context="AbstractionLibrary.record_verified_skill_trajectory",
+        )
+    if not trajectory.task_signature.strip() or not trajectory.steps:
+        return False
+    self._verified_trajectories.append(trajectory)
+    step_ops = tuple(str(st.get("action_primitive") or st.get("op") or "step") for st in trajectory.steps)
+    self.record_verified_trace(trajectory.task_signature, step_ops, verified=True)
+    return True
+
+
+def _al_compile_verified_skill_macros(
+    self: AbstractionLibrary,
+    *,
+    min_support: int = 2,
+) -> tuple[CompiledSkillMacro, ...]:
+    """Compile repeated verified System 2 trajectories into O(1) parameterized System 1 macros."""
+    grouped: dict[tuple[str, str], list[VerifiedSkillTrajectory]] = {}
+    for traj in self._verified_trajectories:
+        if not traj.verified or not traj.steps:
+            continue
+        sig = traj.task_signature.strip().lower()
+        body_key = json.dumps(
+            {
+                "params": list(traj.params),
+                "pre": list(traj.preconditions),
+                "steps": list(traj.steps),
+                "post": list(traj.postconditions),
+            },
+            sort_keys=True,
+        )
+        grouped.setdefault((sig, body_key), []).append(traj)
+
+    compiled: list[CompiledSkillMacro] = []
+    req_support = max(1, int(min_support))
+    for (sig, body_key), trajs in sorted(grouped.items()):
+        if len(trajs) < req_support:
+            continue
+        exemplar = trajs[0]
+        if not exemplar.preconditions or not exemplar.postconditions:
+            continue
+        ch = _canonical_hash(f"{sig}|{body_key}", person=b"sd-mac1", digest_size=12)
+        mid = f"macro_{ch[:10]}"
+        macro = CompiledSkillMacro(
+            macro_id=mid,
+            task_signature=sig,
+            params=tuple(exemplar.params),
+            preconditions=tuple(dict(p) for p in exemplar.preconditions),
+            steps=tuple(dict(s) for s in exemplar.steps),
+            postconditions=tuple(dict(p) for p in exemplar.postconditions),
+            support_count=len(trajs),
+            content_hash=ch,
+        )
+        self._compiled_macros[mid] = macro
+        self._macro_by_signature[sig] = mid
+        compiled.append(macro)
+    return tuple(compiled)
+
+
+def _al_lookup_compiled_macro(self: AbstractionLibrary, task_signature: str) -> CompiledSkillMacro | None:
+    """O(1) System 1 dispatch lookup by normalized ``task_signature``."""
+    mid = self._macro_by_signature.get((task_signature or "").strip().lower())
+    return self._compiled_macros.get(mid) if mid is not None else None
+
+
+def _al_execute_compiled_macro(
+    self: AbstractionLibrary,
+    task_signature: str,
+    bindings: dict[str, Any],
+    *,
+    tree_snapshot: Any,
+    step_executor: Any = None,
+    verifier: Any = None,
+) -> MacroExecutionResult:
+    """Execute a compiled macro in O(1) time with mandatory hard pre/post assertion verification."""
+    from secdogie_citadel.cortex.verifier_loop import (
+        _normalize_semantic_tree_snapshot,
+        verify_semantic_tree_hard,
+    )
+
+    t0 = time.perf_counter()
+    macro = self.lookup_compiled_macro(task_signature)
+    if macro is None:
+        return MacroExecutionResult(
+            matched=False,
+            executed=False,
+            passed=False,
+            macro_id="",
+            reason="macro_not_found",
+            final_state={},
+            elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+        )
+
+    pre_asserts, bound_steps, post_asserts = macro.instantiate(bindings)
+    cur_state = {k: dict(v) for k, v in _normalize_semantic_tree_snapshot(tree_snapshot).items()}
+
+    # 1. Hard precondition check (fail-closed)
+    pre_v = (
+        verifier.verify_semantic_tree_hard(cur_state, pre_asserts)
+        if verifier is not None and hasattr(verifier, "verify_semantic_tree_hard")
+        else verify_semantic_tree_hard(cur_state, pre_asserts)
+    )
+    if not pre_v.passed:
+        return MacroExecutionResult(
+            matched=True,
+            executed=False,
+            passed=False,
+            macro_id=macro.macro_id,
+            reason=f"precondition_failed:{pre_v.reason}",
+            final_state=cur_state,
+            elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+        )
+
+    # 2. Deterministic step execution
+    for step in bound_steps:
+        if step_executor is not None:
+            cur_state = {k: dict(v) for k, v in _normalize_semantic_tree_snapshot(step_executor(cur_state, step)).items()}
+        else:
+            mutations = step.get("tree_mutations") or {}
+            for path, patch in mutations.items():
+                p = str(path)
+                if patch is None:
+                    cur_state.pop(p, None)
+                else:
+                    node = dict(cur_state.get(p, {}))
+                    node.update(dict(patch))
+                    cur_state[p] = node
+
+    # 3. Hard postcondition check (fail-closed)
+    post_v = (
+        verifier.verify_semantic_tree_hard(cur_state, post_asserts)
+        if verifier is not None and hasattr(verifier, "verify_semantic_tree_hard")
+        else verify_semantic_tree_hard(cur_state, post_asserts)
+    )
+    return MacroExecutionResult(
+        matched=True,
+        executed=True,
+        passed=bool(post_v.passed),
+        macro_id=macro.macro_id,
+        reason="macro_verified" if post_v.passed else f"postcondition_failed:{post_v.reason}",
+        final_state=cur_state,
+        elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
+    )
+
+
+AbstractionLibrary.compiled_macros = property(_al_compiled_macros_prop)  # type: ignore[attr-defined]
+AbstractionLibrary.record_verified_skill_trajectory = _al_record_verified_skill_trajectory  # type: ignore[attr-defined]
+AbstractionLibrary.compile_verified_skill_macros = _al_compile_verified_skill_macros  # type: ignore[attr-defined]
+AbstractionLibrary.lookup_compiled_macro = _al_lookup_compiled_macro  # type: ignore[attr-defined]
+AbstractionLibrary.execute_compiled_macro = _al_execute_compiled_macro  # type: ignore[attr-defined]
+
+
 __all__ = [
     "AbstractionLibrary",
+    "CompiledSkillMacro",
+    "MacroExecutionResult",
     "PrimitiveSpec",
     "SleepAbstractionReport",
+    "VerifiedSkillTrajectory",
     "VerifiedTrace",
     "canonical_ast_subtrees",
     "public_abstraction_symbols",

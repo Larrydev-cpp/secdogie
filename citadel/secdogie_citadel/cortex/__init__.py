@@ -170,6 +170,7 @@ from .hrm_recurrent import (
 )
 from .memory_layer import (
     MAGIC_SDMEM,
+    SALIENCE_DECAY_MAX_SALIENCE,
     SDMEM_VERSION_V1,
     SDMEM_VERSION_V2,
     SDMEM_VERSION_V3,
@@ -187,8 +188,11 @@ from .memory_layer import (
     PlateManifestEntry,
     PlateRecord,
     ProductKeyMemoryLayer,
+    SalienceDecayPolicy,
+    SalienceDecayReport,
     ShardManifestEntry,
     StreamingShardWriter,
+    compute_salience_decayed_weight,
     estimate_sharded_capacity,
     open_sdmem_shard,
     sha256_file_streaming,
@@ -260,6 +264,11 @@ from .research_station import (
     format_research_brief,
     make_code_opt_problem,
     run_mesh_research_campaign,
+)
+from .sleep import (
+    SLEEP_MAX_CALIBRATE_DELTA,
+    SyntheticSleepCycleReport,
+    run_synthetic_sleep_cycle,
 )
 from .verifier_loop import (
     GRID_PRIMITIVES,
@@ -518,8 +527,13 @@ __all__ = [
     "PromotionDecision",
     "ProofKind",
     "QuarantinedClaimRecord",
+    "SALIENCE_DECAY_MAX_SALIENCE",
+    "SLEEP_MAX_CALIBRATE_DELTA",
+    "SalienceDecayPolicy",
+    "SalienceDecayReport",
     "SanitizedQueryPacket",
     "StructuredPublicIdentifier",
+    "SyntheticSleepCycleReport",
     "VERIFIER_HKDF_INFO_PREFIX",
     "VERIFIER_HKDF_SALT",
     "VerifiedClaimRecord",
@@ -528,11 +542,13 @@ __all__ = [
     "build_sanitized_query_packet",
     "compute_attestation_mac",
     "compute_claim_id",
+    "compute_salience_decayed_weight",
     "derive_verifier_attestation_key",
     "enforce_epistemic_write_barrier",
     "hkdf_sha256",
     "issue_attestation",
     "require_local_verified_origin",
     "rollout_counterfactual",
+    "run_synthetic_sleep_cycle",
     "strip_pixel_fields",
 ]

@@ -201,6 +201,75 @@ def estimate_sharded_capacity(
     )
 
 
+SALIENCE_DECAY_MAX_SALIENCE: float = 2.5
+SALIENCE_DECAY_DEFAULT_LAMBDA: float = 0.22
+SALIENCE_DECAY_DEFAULT_ALPHA: float = 2.4
+SALIENCE_DECAY_DEFAULT_BETA: float = 1.0
+SALIENCE_DECAY_DEFAULT_PRUNE_THRESHOLD: float = 0.25
+
+
+@dataclass(frozen=True)
+class SalienceDecayPolicy:
+    """Asymmetric salience-gated decay parameters:
+    ``w(t) = w_0 * exp(-lambda * dt / (1 + alpha * salience + beta * replay))``.
+    """
+
+    lambda_decay: float = SALIENCE_DECAY_DEFAULT_LAMBDA
+    alpha: float = SALIENCE_DECAY_DEFAULT_ALPHA
+    beta: float = SALIENCE_DECAY_DEFAULT_BETA
+    max_salience: float = SALIENCE_DECAY_MAX_SALIENCE
+    prune_threshold: float = SALIENCE_DECAY_DEFAULT_PRUNE_THRESHOLD
+
+    def __post_init__(self) -> None:
+        if self.max_salience <= 0.0 or self.max_salience > SALIENCE_DECAY_MAX_SALIENCE:
+            raise ValueError(
+                f"max_salience must be in (0, {SALIENCE_DECAY_MAX_SALIENCE}], got {self.max_salience}"
+            )
+
+
+@dataclass(frozen=True)
+class _DecaySlotMeta:
+    w0: float
+    created_cycle: float
+    last_cycle: float
+    verified_salience: float
+    replay_count: int
+
+
+@dataclass(frozen=True)
+class SalienceDecayReport:
+    """Outcome of pruning low-weight decayed slots during ``SYNTHETIC_SLEEP``."""
+
+    cycle: float
+    before_count: int
+    after_count: int
+    pruned_count: int
+    pruned_ids: tuple[str, ...]
+    mean_weight_retained: float
+    min_weight_retained: float
+
+
+def compute_salience_decayed_weight(
+    w0: float,
+    dt: float,
+    *,
+    salience: float = 0.0,
+    replay: int | float = 0.0,
+    policy: SalienceDecayPolicy | None = None,
+) -> float:
+    """Compute ``w(t) = w_0 * exp(-lambda * dt / (1 + alpha * salience + beta * replay))``.
+
+    ``salience`` is strictly clamped to ``[0.0, 2.5]`` and represents verified surprise only.
+    """
+    pol = policy if policy is not None else SalienceDecayPolicy()
+    base = max(0.0, float(w0))
+    elapsed = max(0.0, float(dt))
+    sal = max(0.0, min(pol.max_salience, float(salience)))
+    rep = max(0.0, float(replay))
+    denom = 1.0 + pol.alpha * sal + pol.beta * rep
+    return float(base * math.exp((-pol.lambda_decay * elapsed) / max(1e-9, denom)))
+
+
 class ProductKeyMemoryLayer:
     """One-Pass sparse Product-Key KV memory (``C1 x C2``) with 5-in-1 ternary compression.
 
@@ -237,7 +306,10 @@ class ProductKeyMemoryLayer:
         # Sparse dictionary of occupied virtual slots (scales smoothly to mmap shards on disk)
         self._buckets: dict[int, list[MemorySlotRecord]] = {}
         self._by_concept: dict[str, MemorySlotRecord] = {}
+        self._slot_decay: dict[str, _DecaySlotMeta] = {}
+        self.current_cycle: float = 0.0
         self.writes_total: int = 0
+        self.unverified_writes_blocked: int = 0
         self.epochs_used: int = 1  # Strictly one-pass write invariant
 
     def __len__(self) -> int:
@@ -277,8 +349,30 @@ class ProductKeyMemoryLayer:
         *,
         salience: float = 1.0,
         metadata: dict[str, Any] | None = None,
+        origin: int = int(EpistemicOrigin.LOCAL_VERIFIED),
+        attestation: VerifierAttestation | None = None,
+        verifier: Any = None,
+        require_attestation: bool = False,
+        cycle: float | None = None,
+        replay_count: int = 0,
+        w0: float = 1.0,
     ) -> MemorySlotRecord:
         """Write one key-value fact in a SINGLE pass (5-in-1 ternary packed, zero backprop)."""
+        from .provenance import enforce_epistemic_write_barrier
+
+        try:
+            require_local_verified_origin(origin, context="ProductKeyMemoryLayer.write_once")
+            if require_attestation or attestation is not None:
+                enforce_epistemic_write_barrier(
+                    origin=origin,
+                    attestation=attestation,
+                    verifier=verifier,
+                    context="ProductKeyMemoryLayer.write_once",
+                )
+        except EpistemicViolationError:
+            self.unverified_writes_blocked += 1
+            raise
+
         k_arr = np.asarray(key_vec, dtype=np.float32).ravel()
         v_arr = np.asarray(value_vec, dtype=np.float32).ravel()
         if k_arr.size != self.key_dim:
@@ -286,7 +380,13 @@ class ProductKeyMemoryLayer:
         if v_arr.size != self.value_dim:
             raise ValueError(f"Expected value_vec dim {self.value_dim}, got {v_arr.size}")
 
-        # Route to primary product-key address (plus replica slot for recall resilience under quantization)
+        # Cap salience to verified surprise ceiling (2.5)
+        capped_salience = max(0.0, min(SALIENCE_DECAY_MAX_SALIENCE, float(salience)))
+        t_cycle = self.current_cycle if cycle is None else float(cycle)
+        if t_cycle > self.current_cycle:
+            self.current_cycle = t_cycle
+
+        # Route to primary product-key address
         cands = self._candidate_slot_ids(k_arr, probe_k=4)
         primary_slot = cands[0]
 
@@ -299,7 +399,7 @@ class ProductKeyMemoryLayer:
             key_scale=float(k_scale),
             packed_value=pack_ternary_5in1(v_tern),
             value_scale=float(v_scale),
-            salience=float(salience),
+            salience=capped_salience,
             flags=1,
             metadata=dict(metadata or {}),
         )
@@ -307,9 +407,20 @@ class ProductKeyMemoryLayer:
         if rec.concept_id in self._by_concept:
             old = self._by_concept[rec.concept_id]
             old_b = self._buckets.get(old.slot_id, [])
-            self._buckets[old.slot_id] = [r for r in old_b if r.concept_id != rec.concept_id]
+            kept_b = [r for r in old_b if r.concept_id != rec.concept_id]
+            if kept_b:
+                self._buckets[old.slot_id] = kept_b
+            else:
+                self._buckets.pop(old.slot_id, None)
         self._buckets.setdefault(primary_slot, []).append(rec)
         self._by_concept[rec.concept_id] = rec
+        self._slot_decay[rec.concept_id] = _DecaySlotMeta(
+            w0=max(0.01, float(w0)),
+            created_cycle=t_cycle,
+            last_cycle=t_cycle,
+            verified_salience=capped_salience,
+            replay_count=max(0, int(replay_count)),
+        )
         self.writes_total += 1
         return rec
 
@@ -321,6 +432,13 @@ class ProductKeyMemoryLayer:
         *,
         salience: float = 1.0,
         metadata: dict[str, Any] | None = None,
+        origin: int = int(EpistemicOrigin.LOCAL_VERIFIED),
+        attestation: VerifierAttestation | None = None,
+        verifier: Any = None,
+        require_attestation: bool = False,
+        cycle: float | None = None,
+        replay_count: int = 0,
+        w0: float = 1.0,
     ) -> MemorySlotRecord:
         """Convenience single-pass text-to-5-in-1-ternary KV write."""
         return self.write_once(
@@ -329,7 +447,146 @@ class ProductKeyMemoryLayer:
             self.encode_value(value_text),
             salience=salience,
             metadata=metadata,
+            origin=origin,
+            attestation=attestation,
+            verifier=verifier,
+            require_attestation=require_attestation,
+            cycle=cycle,
+            replay_count=replay_count,
+            w0=w0,
         )
+
+    def record_verified_replay(
+        self,
+        concept_id: str,
+        *,
+        verified_surprise: float | None = None,
+        cycle: float | None = None,
+        origin: int = int(EpistemicOrigin.LOCAL_VERIFIED),
+    ) -> bool:
+        """Reinforce a verified slot's replay count (and optional verified surprise <= 2.5)."""
+        require_local_verified_origin(origin, context="ProductKeyMemoryLayer.record_verified_replay")
+        cid = str(concept_id)
+        if cid not in self._by_concept:
+            return False
+        t_cycle = self.current_cycle if cycle is None else float(cycle)
+        if t_cycle > self.current_cycle:
+            self.current_cycle = t_cycle
+        prev = self._slot_decay.get(cid)
+        if prev is None:
+            rec = self._by_concept[cid]
+            prev = _DecaySlotMeta(
+                w0=1.0,
+                created_cycle=t_cycle,
+                last_cycle=t_cycle,
+                verified_salience=max(0.0, min(SALIENCE_DECAY_MAX_SALIENCE, float(rec.salience))),
+                replay_count=0,
+            )
+        new_sal = prev.verified_salience
+        if verified_surprise is not None:
+            new_sal = max(
+                prev.verified_salience,
+                max(0.0, min(SALIENCE_DECAY_MAX_SALIENCE, float(verified_surprise))),
+            )
+        self._slot_decay[cid] = _DecaySlotMeta(
+            w0=prev.w0,
+            created_cycle=prev.created_cycle,
+            last_cycle=t_cycle,
+            verified_salience=new_sal,
+            replay_count=prev.replay_count + 1,
+        )
+        return True
+
+    def slot_weight(
+        self,
+        concept_id: str,
+        *,
+        at_cycle: float | None = None,
+        policy: SalienceDecayPolicy | None = None,
+    ) -> float:
+        """Evaluate asymmetric salience-gated decay weight ``w(t)`` for ``concept_id``."""
+        cid = str(concept_id)
+        if cid not in self._by_concept:
+            return 0.0
+        pol = policy if policy is not None else SalienceDecayPolicy()
+        t_now = self.current_cycle if at_cycle is None else float(at_cycle)
+        meta = self._slot_decay.get(cid)
+        if meta is None:
+            rec = self._by_concept[cid]
+            return compute_salience_decayed_weight(1.0, 0.0, salience=rec.salience, replay=0, policy=pol)
+        dt = max(0.0, t_now - meta.created_cycle)
+        return compute_salience_decayed_weight(
+            meta.w0,
+            dt,
+            salience=meta.verified_salience,
+            replay=meta.replay_count,
+            policy=pol,
+        )
+
+    def prune_decayed_slots(
+        self,
+        *,
+        at_cycle: float | None = None,
+        policy: SalienceDecayPolicy | None = None,
+    ) -> SalienceDecayReport:
+        """Prune low-weight decayed slots (``w(t) < prune_threshold``) during ``SYNTHETIC_SLEEP``."""
+        pol = policy if policy is not None else SalienceDecayPolicy()
+        t_now = self.current_cycle if at_cycle is None else float(at_cycle)
+        if t_now > self.current_cycle:
+            self.current_cycle = t_now
+
+        before = len(self._by_concept)
+        pruned_ids: list[str] = []
+        retained_weights: list[float] = []
+
+        for cid in list(self._by_concept.keys()):
+            w = self.slot_weight(cid, at_cycle=t_now, policy=pol)
+            if w < pol.prune_threshold:
+                rec = self._by_concept.pop(cid)
+                self._slot_decay.pop(cid, None)
+                bucket = self._buckets.get(rec.slot_id)
+                if bucket is not None:
+                    kept = [r for r in bucket if r.concept_id != cid]
+                    if kept:
+                        self._buckets[rec.slot_id] = kept
+                    else:
+                        self._buckets.pop(rec.slot_id, None)
+                pruned_ids.append(cid)
+            else:
+                retained_weights.append(w)
+
+        after = len(self._by_concept)
+        mean_w = float(sum(retained_weights) / len(retained_weights)) if retained_weights else 0.0
+        min_w = float(min(retained_weights)) if retained_weights else 0.0
+        return SalienceDecayReport(
+            cycle=t_now,
+            before_count=before,
+            after_count=after,
+            pruned_count=len(pruned_ids),
+            pruned_ids=tuple(pruned_ids),
+            mean_weight_retained=round(mean_w, 5),
+            min_weight_retained=round(min_w, 5),
+        )
+
+    def snapshot_state(self) -> dict[str, Any]:
+        """Capture an atomic in-memory snapshot for safety-lock rollback during sleep."""
+        return {
+            "buckets": {sid: list(recs) for sid, recs in self._buckets.items()},
+            "by_concept": dict(self._by_concept),
+            "slot_decay": dict(self._slot_decay),
+            "current_cycle": self.current_cycle,
+            "writes_total": self.writes_total,
+            "unverified_writes_blocked": self.unverified_writes_blocked,
+        }
+
+    def restore_state(self, snapshot: Mapping[str, Any]) -> None:
+        """Atomically restore memory slots after a failed sleep safety-regression lock."""
+        self._buckets = {int(sid): list(recs) for sid, recs in snapshot["buckets"].items()}
+        self._by_concept = dict(snapshot["by_concept"])
+        self._slot_decay = dict(snapshot["slot_decay"])
+        self.current_cycle = float(snapshot["current_cycle"])
+        self.writes_total = int(snapshot["writes_total"])
+        self.unverified_writes_blocked = int(snapshot["unverified_writes_blocked"])
 
     def get_concept(self, concept_id: str) -> MemorySlotRecord | None:
         return self._by_concept.get(concept_id)
@@ -3579,6 +3836,11 @@ __all__ = [
     "DEFAULT_V4_FRAME_BYTES",
     "DEFAULT_V4_VECTOR_DIM",
     "MAGIC_SDMEM",
+    "SALIENCE_DECAY_DEFAULT_ALPHA",
+    "SALIENCE_DECAY_DEFAULT_BETA",
+    "SALIENCE_DECAY_DEFAULT_LAMBDA",
+    "SALIENCE_DECAY_DEFAULT_PRUNE_THRESHOLD",
+    "SALIENCE_DECAY_MAX_SALIENCE",
     "SDMEM_VERSION_V1",
     "SDMEM_VERSION_V2",
     "SDMEM_VERSION_V3",
@@ -3599,9 +3861,12 @@ __all__ = [
     "PlateManifestEntry",
     "PlateRecord",
     "ProductKeyMemoryLayer",
+    "SalienceDecayPolicy",
+    "SalienceDecayReport",
     "ShardManifestEntry",
     "StreamingShardWriter",
     "compute_morton_lsh_order",
+    "compute_salience_decayed_weight",
     "encode_hdt_section",
     "estimate_sharded_capacity",
     "open_sdmem_shard",

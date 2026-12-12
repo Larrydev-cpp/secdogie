@@ -1397,6 +1397,9 @@ class LifeDaemon:
             # SYNTHETIC SLEEP: mandatory volatile rollout purge + offline consolidation + DreamCoder Abstraction Sleep
             self.mode = self.mode_controller.step(force_mode=CognitiveMode.SYNTHETIC_SLEEP)
             self.shadow_buffer.purge()
+            fr = getattr(self, "_frontier_reasoner", None)
+            if fr is not None and hasattr(fr, "shadow_buffer"):
+                fr.shadow_buffer.purge()
             from_sleep = True
             self.sleep_cycles += 1
             self.idle_ticks = 0
@@ -1404,6 +1407,8 @@ class LifeDaemon:
             rec = self.cortex.think_recurrent(sensory, initial_state=self._cortical_state, max_steps=6)
             self._cortical_state = rec.state
             sleep_rep = self.abstractions.run_abstraction_sleep()
+            if hasattr(self.abstractions, "compile_verified_skill_macros"):
+                self.abstractions.compile_verified_skill_macros()
             new_anchor_id, _ = self._record_anchor(
                 f"sleep-consolidation:{self.cfg.node_id}:cycle-{self.cycle_count}:abs-{len(self.abstractions)}",
                 modality=MODALITY_SLEEP_CONSOLIDATED,
