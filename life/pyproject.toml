@@ -20,4 +20,5 @@ where = ["."]
 include = ["secdogie_life*"]
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 testpaths = ["tests"]

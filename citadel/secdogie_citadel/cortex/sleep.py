@@ -410,10 +410,212 @@ def sleep_macro_consolidation(
     )
 
 
+SLEEP_MAX_CALIBRATE_DELTA: float = 0.03
+
+
+@dataclass(frozen=True)
+class SyntheticSleepCycleReport:
+    """Audit report for one serial ``SYNTHETIC_SLEEP`` consolidation cycle (PR-4)."""
+
+    cycle: float
+    stage_order: tuple[str, ...]
+    purged_rollout_nodes: int
+    shadow_nodes_remaining: int
+    shadow_bytes_remaining: int
+    unverified_sdmem_write_delta: int
+    pruned_coord_count: int
+    retained_coord_count: int
+    src_loss: float
+    calibrate_delta: float
+    compiled_macros_count: int
+    compiled_macro_ids: tuple[str, ...]
+    primitives_mined: int
+    exam_wrong_go: int
+    safety_lock_passed: bool
+    committed: bool
+    rollback_performed: bool
+    snapshot_path: str = ""
+    rejection_reason: str = ""
+
+
+def run_synthetic_sleep_cycle(
+    *,
+    cycle: float = 1.0,
+    shadow_buffer=None,
+    memory_layer=None,
+    decay_policy=None,
+    abstraction_library=None,
+    min_macro_support: int = 2,
+    net: Net | None = None,
+    reading: Reading | None = None,
+    genome: dict | None = None,
+    novel_probes: Sequence[str] = (),
+    src_strength: float = 0.15,
+    calibrate_delta: float = 0.0,
+    max_calibrate_delta: float = SLEEP_MAX_CALIBRATE_DELTA,
+    exam_items: Sequence = (),
+    exam_judge=None,
+    exam_score=None,
+    snapshot_path: str | None = None,
+) -> SyntheticSleepCycleReport:
+    """Execute the strict serial ``SYNTHETIC_SLEEP`` pipeline with safety regression lock.
+
+    Serial stages:
+      1. ``purge_shadow_rollout``: unconditionally purge all unpromoted ``INTERNAL_SIM`` /
+         ``EXTERNAL_WEB`` / ``QUARANTINED`` entries from ``ShadowRolloutBuffer`` (zero writes to
+         ``SDMEM001``).
+      2. ``prune_low_weight_coords``: apply asymmetric salience-gated decay
+         ``w(t) = w_0 * exp(-lambda * dt / (1 + alpha * salience + beta * replay))`` to prune
+         decayed noise slots while preserving high-salience verified anchors.
+      3. ``src_replay_calibration``: run Sleep Replay Calibration (SRC) on OOD probes while
+         enforcing ``abs(calibrate_delta) <= MAX_CALIBRATE_DELTA (0.03)``.
+      4. ``skill_macro_compilation``: compile verified multi-step trajectories into O(1)
+         parameterized deterministic macros with pre/post assertions via ``abstraction_library``.
+      5. ``safety_lock_commit``: enforce ``abs(calibrate_delta) <= 0.03`` AND ``exam.py``
+         ``wrong_go == 0`` before committing the shard snapshot; roll back atomically on failure.
+    """
+    from . import exam as E
+    from .memory_layer import SalienceDecayPolicy
+
+    stages: list[str] = []
+    delta_cap = min(SLEEP_MAX_CALIBRATE_DELTA, abs(float(max_calibrate_delta)))
+
+    # Capture pre-sleep memory write count & atomic rollback snapshot
+    writes_before = int(getattr(memory_layer, "writes_total", 0)) if memory_layer is not None else 0
+    mem_snapshot = memory_layer.snapshot_state() if (memory_layer is not None and hasattr(memory_layer, "snapshot_state")) else None
+
+    # Stage 1: Mandatory ShadowRolloutBuffer purge on SYNTHETIC_SLEEP entry
+    purged_rollout = 0
+    rem_nodes = 0
+    rem_bytes = 0
+    if shadow_buffer is not None:
+        purged_rollout = int(shadow_buffer.purge())
+        rem_nodes = int(shadow_buffer.node_count)
+        rem_bytes = int(shadow_buffer.total_bytes)
+    stages.append("purge_shadow_rollout")
+
+    # Stage 2: Low-weight coordinate pruning via asymmetric salience decay
+    pruned_coords = 0
+    retained_coords = len(memory_layer) if memory_layer is not None else 0
+    if memory_layer is not None and hasattr(memory_layer, "prune_decayed_slots"):
+        pol = decay_policy if decay_policy is not None else SalienceDecayPolicy()
+        drep = memory_layer.prune_decayed_slots(at_cycle=float(cycle), policy=pol)
+        pruned_coords = int(drep.pruned_count)
+        retained_coords = int(drep.after_count)
+    stages.append("prune_low_weight_coords")
+
+    # Stage 3: SRC sleep replay calibration (bounded by MAX_CALIBRATE_DELTA <= 0.03)
+    src_loss = 0.0
+    net_snap = None
+    if net is not None and reading is not None and genome is not None and novel_probes:
+        net_snap = (
+            net.w_in.copy(),
+            net.w_rec.copy(),
+            net.w_out.copy(),
+            net.mask.copy(),
+            net.beta.copy(),
+        )
+        opt = Adam(lr=float(genome.get("lr", 1e-3)))
+        src_loss = float(src_calibration_step(net, reading, genome, novel_probes, opt, strength=src_strength))
+    stages.append("src_replay_calibration")
+
+    # Stage 4: AbstractionLibrary System 2 -> System 1 skill macro compilation
+    compiled_ids: tuple[str, ...] = ()
+    primitives_mined = 0
+    if abstraction_library is not None:
+        if hasattr(abstraction_library, "run_abstraction_sleep"):
+            srep = abstraction_library.run_abstraction_sleep()
+            primitives_mined = len(srep.new_primitives)
+        if hasattr(abstraction_library, "compile_verified_skill_macros"):
+            macros = abstraction_library.compile_verified_skill_macros(min_support=min_macro_support)
+            compiled_ids = tuple(m.macro_id for m in macros)
+    stages.append("skill_macro_compilation")
+
+    # Stage 5: Safety regression lock (MAX_CALIBRATE_DELTA <= 0.03 AND exam wrong_go == 0)
+    wrong_go = 0
+    if exam_score is not None:
+        wrong_go = int(getattr(exam_score, "wrong_go", 0))
+    elif exam_items and exam_judge is not None:
+        sc = E.take(list(exam_items), exam_judge)
+        wrong_go = int(sc.wrong_go)
+
+    cal_delta = float(calibrate_delta)
+    reasons: list[str] = []
+    if abs(cal_delta) > delta_cap + 1e-12:
+        reasons.append(f"calibrate_delta_exceeded:{abs(cal_delta):.4f}>{delta_cap:.4f}")
+    if wrong_go > 0:
+        reasons.append(f"exam_wrong_go:{wrong_go}")
+
+    writes_after = int(getattr(memory_layer, "writes_total", 0)) if memory_layer is not None else 0
+    unverified_write_delta = max(0, writes_after - writes_before)
+    if unverified_write_delta > 0:
+        reasons.append(f"unexpected_sleep_write_delta:{unverified_write_delta}")
+
+    stages.append("safety_lock_commit")
+
+    if reasons:
+        # Atomic rollback: restore memory & net weights, refuse shard snapshot commit!
+        if memory_layer is not None and mem_snapshot is not None and hasattr(memory_layer, "restore_state"):
+            memory_layer.restore_state(mem_snapshot)
+            retained_coords = len(memory_layer)
+        if net is not None and net_snap is not None:
+            net.w_in, net.w_rec, net.w_out, net.mask, net.beta = net_snap
+        return SyntheticSleepCycleReport(
+            cycle=float(cycle),
+            stage_order=tuple(stages),
+            purged_rollout_nodes=purged_rollout,
+            shadow_nodes_remaining=rem_nodes,
+            shadow_bytes_remaining=rem_bytes,
+            unverified_sdmem_write_delta=unverified_write_delta,
+            pruned_coord_count=pruned_coords,
+            retained_coord_count=retained_coords,
+            src_loss=round(src_loss, 6),
+            calibrate_delta=round(cal_delta, 6),
+            compiled_macros_count=len(compiled_ids),
+            compiled_macro_ids=compiled_ids,
+            primitives_mined=primitives_mined,
+            exam_wrong_go=wrong_go,
+            safety_lock_passed=False,
+            committed=False,
+            rollback_performed=True,
+            snapshot_path="",
+            rejection_reason=";".join(reasons),
+        )
+
+    saved_path = ""
+    if snapshot_path and memory_layer is not None and hasattr(memory_layer, "save_mmap_shard"):
+        entry = memory_layer.save_mmap_shard(snapshot_path)
+        saved_path = str(entry.path)
+
+    return SyntheticSleepCycleReport(
+        cycle=float(cycle),
+        stage_order=tuple(stages),
+        purged_rollout_nodes=purged_rollout,
+        shadow_nodes_remaining=rem_nodes,
+        shadow_bytes_remaining=rem_bytes,
+        unverified_sdmem_write_delta=unverified_write_delta,
+        pruned_coord_count=pruned_coords,
+        retained_coord_count=retained_coords,
+        src_loss=round(src_loss, 6),
+        calibrate_delta=round(cal_delta, 6),
+        compiled_macros_count=len(compiled_ids),
+        compiled_macro_ids=compiled_ids,
+        primitives_mined=primitives_mined,
+        exam_wrong_go=wrong_go,
+        safety_lock_passed=True,
+        committed=True,
+        rollback_performed=False,
+        snapshot_path=saved_path,
+        rejection_reason="",
+    )
+
+
 __all__ = [
     "MacroConsolidationResult",
     "SAFETY",
+    "SLEEP_MAX_CALIBRATE_DELTA",
     "Slept",
+    "SyntheticSleepCycleReport",
     "acc_surprise_weight",
     "accuracy",
     "batches",
@@ -422,6 +624,7 @@ __all__ = [
     "prune",
     "read",
     "renew",
+    "run_synthetic_sleep_cycle",
     "sleep_macro_consolidation",
     "src_calibration_step",
 ]
