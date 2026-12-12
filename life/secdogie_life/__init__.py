@@ -1,7 +1,7 @@
 """SecDogie ALI (Artificial Life Intelligence) 24/7 Continuous Consciousness Layer (``secdogie-life``)."""
 from __future__ import annotations
 
-from .daemon import LifeConfig, LifeDaemon, MicroCycleReport, PendingGoal, main
+from .daemon import LifeConfig, LifeDaemon, MicroCycleReport, ModeHysteresisController, PendingGoal, main
 from .edge_bridge import EdgeBridgeError, EdgeSignalingClient
 from .genesis_bootstrap import (
     DEFAULT_DOMAINS,
@@ -19,6 +19,9 @@ from .local_api import (
     is_allowed_origin,
 )
 from .pulse import (
+    FLAG_SELF_STATE_V1,
+    SELF_STATE_V1_SIZE_BYTES,
+    SELF_STATE_V1_VERSION,
     STATE_PULSE_MAGIC,
     STATE_PULSE_MAX_BYTES,
     STATE_PULSE_VERSION,
@@ -26,8 +29,11 @@ from .pulse import (
     CognitiveMode,
     DeviceNodeProfile,
     GenesisPulseStatus,
+    SelfStateVectorV1,
     StatePulse,
     compute_additive_topology,
+    crc8_smbus,
+    merge_self_state_hlc,
 )
 from .utterance_gate import (
     FORBIDDEN_CHATTY_PHRASES,
@@ -44,7 +50,10 @@ __all__ = [
     "DEFAULT_DOMAINS",
     "DEFAULT_LOCAL_API_HOST",
     "DEFAULT_LOCAL_API_PORT",
+    "FLAG_SELF_STATE_V1",
     "FORBIDDEN_CHATTY_PHRASES",
+    "SELF_STATE_V1_SIZE_BYTES",
+    "SELF_STATE_V1_VERSION",
     "STATE_PULSE_MAGIC",
     "STATE_PULSE_MAX_BYTES",
     "STATE_PULSE_VERSION",
@@ -64,16 +73,20 @@ __all__ = [
     "MergeReport",
     "MerkleAnchorDAG",
     "MicroCycleReport",
+    "ModeHysteresisController",
     "PendingGoal",
     "ProactiveEvent",
     "ProactiveUtteranceScheduler",
+    "SelfStateVectorV1",
     "SpeakTrigger",
     "StatePulse",
     "UserFocusState",
     "UtteranceDecision",
     "UtteranceGate",
     "compute_additive_topology",
+    "crc8_smbus",
     "is_allowed_origin",
     "main",
+    "merge_self_state_hlc",
     "partition_domains_for_nodes",
 ]

@@ -1235,24 +1235,256 @@ class GoalStack:
         return ReferenceResolution(status="resolved", frame=frame)
 
 
+# ---------------------------------------------------------------------------
+# Global Workspace Competitive Broadcast (GWT) & Volatile ShadowRolloutBuffer
+# ---------------------------------------------------------------------------
+
+SHADOW_MAX_BRANCHES = 16
+SHADOW_MAX_NODES = 64
+SHADOW_MAX_BYTES = 16 * 1024  # Strict < 16 KiB volatile ring buffer budget
+DEFAULT_GWT_CAPACITY = 4
+
+
+@dataclass(frozen=True)
+class GWTBroadcastCandidate:
+    """One candidate competing for Global Workspace broadcast with mandatory ``origin`` tag."""
+
+    candidate_id: str
+    payload_summary: str
+    salience: float
+    urgency: float
+    origin: int  # EpistemicOrigin
+    metadata: dict[str, object] = field(default_factory=dict)
+
+    @property
+    def competition_score(self) -> float:
+        return max(0.0, float(self.salience)) * max(0.0, float(self.urgency))
+
+
+@dataclass(frozen=True)
+class GWTBroadcastSlot:
+    """Winning slot emitted by ``compete_broadcast`` preserving exact ``origin`` provenance."""
+
+    rank: int
+    candidate_id: str
+    payload_summary: str
+    salience: float
+    urgency: float
+    competition_score: float
+    origin: int
+    metadata: dict[str, object] = field(default_factory=dict)
+
+
+def compete_broadcast(
+    candidates: Sequence[GWTBroadcastCandidate],
+    *,
+    capacity: int = DEFAULT_GWT_CAPACITY,
+) -> tuple[GWTBroadcastSlot, ...]:
+    """Bounded GWT competitive broadcast: top-``capacity`` by ``salience * urgency``, preserving ``origin``."""
+    from ..cortex.provenance import EpistemicOrigin
+
+    cap = max(1, int(capacity))
+    dedup: dict[str, GWTBroadcastCandidate] = {}
+    for cand in candidates:
+        origin = EpistemicOrigin(int(cand.origin))
+        norm = GWTBroadcastCandidate(
+            candidate_id=str(cand.candidate_id),
+            payload_summary=str(cand.payload_summary),
+            salience=max(0.0, float(cand.salience)),
+            urgency=max(0.0, float(cand.urgency)),
+            origin=origin,
+            metadata=dict(cand.metadata),
+        )
+        prev = dedup.get(norm.candidate_id)
+        if prev is None or norm.competition_score > prev.competition_score:
+            dedup[norm.candidate_id] = norm
+
+    ranked = sorted(
+        dedup.values(),
+        key=lambda c: (
+            -c.competition_score,
+            0 if c.origin == EpistemicOrigin.LOCAL_VERIFIED else 1,
+            c.candidate_id,
+        ),
+    )
+    winners = ranked[:cap]
+    return tuple(
+        GWTBroadcastSlot(
+            rank=idx,
+            candidate_id=c.candidate_id,
+            payload_summary=c.payload_summary,
+            salience=round(c.salience, 5),
+            urgency=round(c.urgency, 5),
+            competition_score=round(c.competition_score, 5),
+            origin=c.origin,
+            metadata=c.metadata,
+        )
+        for idx, c in enumerate(winners)
+    )
+
+
+class ReadOnlyMemoryView:
+    """Strictly read-only facade over an ``SDMEM001`` shard/pool (exposes ZERO write handles)."""
+
+    __slots__ = ("_backing",)
+
+    def __init__(self, backing: object | None = None) -> None:
+        self._backing = backing
+
+    def query(self, *args: object, **kwargs: object) -> object:
+        if self._backing is None or not hasattr(self._backing, "query"):
+            return None
+        return self._backing.query(*args, **kwargs)  # type: ignore[attr-defined]
+
+    def query_text(self, *args: object, **kwargs: object) -> object:
+        if self._backing is None or not hasattr(self._backing, "query_text"):
+            return None
+        return self._backing.query_text(*args, **kwargs)  # type: ignore[attr-defined]
+
+    def write(self, *args: object, **kwargs: object) -> None:
+        from ..cortex.provenance import EpistemicViolationError
+
+        raise EpistemicViolationError("ReadOnlyMemoryView forbids all writes to SDMEM001")
+
+    def write_record(self, *args: object, **kwargs: object) -> None:
+        from ..cortex.provenance import EpistemicViolationError
+
+        raise EpistemicViolationError("ReadOnlyMemoryView forbids all writes to SDMEM001")
+
+    def append_anchor(self, *args: object, **kwargs: object) -> None:
+        from ..cortex.provenance import EpistemicViolationError
+
+        raise EpistemicViolationError("ReadOnlyMemoryView forbids all writes to hippocampal anchor slabs")
+
+
+class ShadowRolloutBuffer:
+    """Volatile, strictly bounded (<16 KiB) side-attached ring buffer for offline counterfactual rollouts.
+
+    Invariants:
+    - ``MAX_BRANCHES = 16``, ``MAX_NODES = 64``, total payload memory strictly ``< 16 KiB``.
+    - Holds ONLY a ``ReadOnlyMemoryView`` over ``SDMEM001`` — never possesses a write handle.
+    - ``purge()`` wipes all unpromoted ``INTERNAL_SIM`` / ``EXTERNAL_WEB`` / ``QUARANTINED`` nodes on
+      entry to ``SYNTHETIC_SLEEP``.
+    """
+
+    MAX_BRANCHES: int = SHADOW_MAX_BRANCHES
+    MAX_NODES: int = SHADOW_MAX_NODES
+    MAX_TOTAL_BYTES: int = SHADOW_MAX_BYTES
+
+    def __init__(self, memory_backing: object | None = None) -> None:
+        self.memory_view = ReadOnlyMemoryView(memory_backing)
+        self._nodes: list[tuple[bytes, int, bytes]] = []  # (branch_id_8b, origin_int, raw_bytes)
+        self._branch_order: list[bytes] = []
+        self._total_bytes: int = 0
+
+    @property
+    def node_count(self) -> int:
+        return len(self._nodes)
+
+    @property
+    def branch_count(self) -> int:
+        return len(self._branch_order)
+
+    @property
+    def total_bytes(self) -> int:
+        return self._total_bytes
+
+    def push_node(self, branch_id: bytes, raw_node: bytes, *, origin: int) -> bool:
+        """Append one fixed-size rollout node into the volatile ring buffer (strictly < 16 KiB)."""
+        from ..cortex.provenance import EpistemicOrigin
+
+        bid = bytes(branch_id)[:8].ljust(8, b"\x00")
+        raw = bytes(raw_node)
+        orig = int(EpistemicOrigin(int(origin)))
+        if len(raw) >= self.MAX_TOTAL_BYTES:
+            return False
+
+        # Enforce branch cap (FIFO ring eviction of oldest branch)
+        if bid not in self._branch_order:
+            while len(self._branch_order) >= self.MAX_BRANCHES:
+                evict_bid = self._branch_order.pop(0)
+                kept: list[tuple[bytes, int, bytes]] = []
+                for b, o, r in self._nodes:
+                    if b == evict_bid:
+                        self._total_bytes -= len(r)
+                    else:
+                        kept.append((b, o, r))
+                self._nodes = kept
+            self._branch_order.append(bid)
+
+        # Enforce node count cap (64) and strict < 16 KiB byte ceiling
+        while len(self._nodes) >= self.MAX_NODES or (self._total_bytes + len(raw)) >= self.MAX_TOTAL_BYTES:
+            if not self._nodes:
+                return False
+            old_b, _old_o, old_r = self._nodes.pop(0)
+            self._total_bytes -= len(old_r)
+            if not any(b == old_b for b, _, _ in self._nodes) and old_b in self._branch_order:
+                self._branch_order.remove(old_b)
+
+        self._nodes.append((bid, orig, raw))
+        self._total_bytes += len(raw)
+        return True
+
+    def iter_nodes(self) -> tuple[tuple[bytes, int, bytes], ...]:
+        return tuple(self._nodes)
+
+    def purge(self, *, keep_local_verified: bool = False) -> int:
+        """Purge all unpromoted ``INTERNAL_SIM``, ``EXTERNAL_WEB``, and ``QUARANTINED`` entries."""
+        from ..cortex.provenance import EpistemicOrigin
+
+        before = len(self._nodes)
+        if not keep_local_verified:
+            self._nodes.clear()
+            self._branch_order.clear()
+            self._total_bytes = 0
+            return before
+        kept = [(b, o, r) for b, o, r in self._nodes if o == int(EpistemicOrigin.LOCAL_VERIFIED)]
+        self._nodes = kept
+        self._branch_order = list(dict.fromkeys(b for b, _, _ in kept))
+        self._total_bytes = sum(len(r) for _, _, r in kept)
+        return before - len(kept)
+
+
+def _wm_compete_broadcast(
+    self: WorkingMemory,
+    candidates: Sequence[GWTBroadcastCandidate],
+    *,
+    capacity: int = DEFAULT_GWT_CAPACITY,
+) -> tuple[GWTBroadcastSlot, ...]:
+    slots = compete_broadcast(candidates, capacity=capacity)
+    self._gwt_broadcast_slots = slots
+    return slots
+
+
+WorkingMemory.compete_broadcast = _wm_compete_broadcast  # type: ignore[attr-defined]
+
+
 __all__ = [
     "CODE_TO_VERDICT",
     "ConcreteTrace",
     "ConcreteTraceStore",
     "DEFAULT_DECAY",
     "DEFAULT_DISAMBIG_MARGIN",
+    "DEFAULT_GWT_CAPACITY",
     "DEFAULT_HOT_SLOTS",
     "DEFAULT_REACTIVATE_MIN_SIM",
     "EntityDictionary",
     "FLAG_PINNED",
     "FocusEntity",
+    "GWTBroadcastCandidate",
+    "GWTBroadcastSlot",
     "GoalFrame",
     "GoalStack",
     "MAX_HOT_SLOTS",
     "MIN_DELTA_T",
     "MIN_HOT_SLOTS",
     "RankedFocus",
+    "ReadOnlyMemoryView",
     "ReferenceResolution",
+    "SHADOW_MAX_BRANCHES",
+    "SHADOW_MAX_BYTES",
+    "SHADOW_MAX_NODES",
+    "ShadowRolloutBuffer",
     "TRACE_BYTES",
     "TRACE_FLAG_EVICTED",
     "TRACE_FLAG_MACRO_SKILL",
@@ -1260,4 +1492,5 @@ __all__ = [
     "VERDICT_TO_CODE",
     "WorkingMemory",
     "actr_base_activation",
+    "compete_broadcast",
 ]

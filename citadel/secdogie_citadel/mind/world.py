@@ -677,6 +677,59 @@ class CausalWorldGraph:
         copy.trajectory._atoms = {k: [dict(e) for e in v] for k, v in self.trajectory._atoms.items()}
         return copy
 
+    def observe_trimodal_error(
+        self,
+        *,
+        prev_tree: dict[str, object] | None = None,
+        curr_tree: dict[str, object] | None = None,
+        env_jump: float | None = None,
+        memory_mismatch: float = 0.0,
+        user_deviation: float = 0.0,
+    ) -> object:
+        """Merge semantic-tree jump, memory mismatch, and user feedback deviation into z-scored ``[e_env, e_mem, e_user]``."""
+        from ..cortex.mupc_ttt import TriModalErrorNormalizer
+
+        norm = getattr(self, "_error_normalizer", None)
+        if norm is None:
+            norm = TriModalErrorNormalizer()
+            self._error_normalizer = norm
+        e_env_raw = (
+            float(env_jump)
+            if env_jump is not None
+            else compute_semantic_tree_jump(prev_tree or {}, curr_tree or {})
+        )
+        return norm.update(e_env_raw, float(memory_mismatch), float(user_deviation))
+
+
+def compute_semantic_tree_jump(
+    prev_tree: dict[str, object],
+    curr_tree: dict[str, object],
+) -> float:
+    """Compute normalized structural Jaccard jump in [0, 1] between two zero-pixel semantic tree snapshots."""
+    def _extract_keys(tree: dict[str, object]) -> set[tuple[str, str, str]]:
+        nodes = tree.get("nodes", tree) if isinstance(tree, dict) else {}
+        out: set[tuple[str, str, str]] = set()
+        if isinstance(nodes, list):
+            for idx, item in enumerate(nodes):
+                if isinstance(item, dict):
+                    p = str(item.get("path", idx))
+                    out.add((p, str(item.get("role", "")), str(item.get("state", item.get("enabled", "")))))
+        elif isinstance(nodes, dict):
+            for p, val in nodes.items():
+                if isinstance(val, dict):
+                    out.add((str(p), str(val.get("role", "")), str(val.get("state", val.get("enabled", "")))))
+                else:
+                    out.add((str(p), "", str(val)))
+        return out
+
+    a = _extract_keys(prev_tree)
+    b = _extract_keys(curr_tree)
+    if not a and not b:
+        return 0.0
+    union = a | b
+    inter = a & b
+    return round(1.0 - (len(inter) / max(1, len(union))), 5)
+
 
 __all__ = [
     "ACTS",
@@ -697,6 +750,7 @@ __all__ = [
     "WEIGHTY",
     "WorldStepSimulation",
     "closure",
+    "compute_semantic_tree_jump",
     "scene",
 ]
 
