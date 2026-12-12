@@ -1,11 +1,11 @@
 /**
- * SecDogie Offline PWA Service Worker (iOS Safari + Desktop Chromium/Firefox).
+ * rufa v1.1 Offline PWA Service Worker (iOS Safari + Desktop Chromium/Firefox).
  *
- * Caches static editorial shell + local Web Worker brain so an installed iPhone
- * Home Screen web app boots and saves 30B anchors completely offline.
- * Strictly bypasses /api/* and loopback 127.0.0.1 / localhost requests (zero stale signaling).
+ * Caches static shell + local Web Worker brain so an installed home-screen web app
+ * boots and saves 15B/30B anchors completely offline.
+ * Strictly bypasses /api/* and loopback 127.0.0.1 / localhost requests.
  */
-const CACHE_NAME = "secdogie-coral-v2.3.1-sdmem";
+const CACHE_NAME = "rufa-v1.1.0-sdmem";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -20,12 +20,8 @@ const PRECACHE_URLS = [
   "./manifest.json",
   "./assets/genesis-manifest.json",
   "./assets/genesis-core.sdmem",
-  "./assets/coral-icon.svg",
+  "./assets/rufa-delta.svg",
   "./assets/apple-touch-icon.png",
-  "./assets/portal-cave-dark.webp",
-  "./assets/portal-frame-dark.webp",
-  "./assets/portal-cave-light.webp",
-  "./assets/portal-frame-light.webp",
 ];
 
 self.addEventListener("install", (event) => {

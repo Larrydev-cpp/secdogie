@@ -9,7 +9,7 @@ final class SecDogieAppDelegate: NSObject, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         Task { @MainActor in
-            SecDogieLifeStore.shared.registerSystemBackgroundTasks()
+            RufaAppStore.shared.registerSystemBackgroundTasks()
         }
         return true
     }
@@ -20,18 +20,13 @@ final class SecDogieAppDelegate: NSObject, UIApplicationDelegate {
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
         Task { @MainActor in
-            let accepted = SecDogieLifeStore.shared.handleSilentPushWake()
+            let accepted = RufaAppStore.shared.handleSilentPushWake()
             guard accepted else {
                 completionHandler(.noData)
                 return
             }
-            let status = await SecDogieLifeStore.shared.signaling.probeEdge()
-            SecDogieLifeStore.shared.linkState = status
-            if case .reachable = status {
-                completionHandler(.newData)
-            } else {
-                completionHandler(.noData)
-            }
+            let synced = await RufaAppStore.shared.pollEdgeStreamOnce()
+            completionHandler(synced ? .newData : .noData)
         }
     }
 }
@@ -39,11 +34,18 @@ final class SecDogieAppDelegate: NSObject, UIApplicationDelegate {
 @main
 struct SecDogieLifeApp: App {
     @UIApplicationDelegateAdaptor(SecDogieAppDelegate.self) private var appDelegate
-    @StateObject private var store = SecDogieLifeStore.shared
+    @StateObject private var store = RufaAppStore.shared
 
     var body: some Scene {
         WindowGroup {
-            MainContentView(store: store)
+            Group {
+                if store.isAuthenticated {
+                    RufaPortalView(store: store)
+                } else {
+                    RufaLoginView(store: store)
+                }
+            }
+            .preferredColorScheme(store.isAuthenticated ? store.theme.colorScheme : .dark)
         }
     }
 }

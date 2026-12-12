@@ -5,7 +5,7 @@
   <key>CFBundleDevelopmentRegion</key>
   <string>$(DEVELOPMENT_LANGUAGE)</string>
   <key>CFBundleDisplayName</key>
-  <string>SecDogie Life</string>
+  <string>rufa</string>
   <key>CFBundleExecutable</key>
   <string>$(EXECUTABLE_NAME)</string>
   <key>CFBundleIdentifier</key>
@@ -36,7 +36,7 @@
     <string>remote-notification</string>
   </array>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>SecDogie Life discovers your own desktop and server nodes on the local network for low-latency end-to-end encrypted synchronization.</string>
+  <string>rufa discovers your own desktop and server nodes on the local network for low-latency end-to-end encrypted synchronization.</string>
   <key>UIApplicationSceneManifest</key>
   <dict>
     <key>UIApplicationSupportsMultipleScenes</key>

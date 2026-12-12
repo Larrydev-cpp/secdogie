@@ -684,18 +684,16 @@ test("Tidal Coral UI purity: zero water-drop remnants, Ocean Wave & Coral Vortex
   assert.ok(html.includes('id="demoSimDock" class="demo-sim-dock hidden"'));
   // Avoid slow per-frame CPU feDisplacementMap SVG filter on iOS Safari WebKit
   assert.equal(html.includes("feDisplacementMap"), false);
-  // Exact canonical main stem from site/assets/coral-icon.svg
-  assert.ok(html.includes("M 118 394 Q 230 290 338 116"));
-  // Verify Abyssal Coral Portal RGBA WebP assets are bundled
-  for (const asset of [
-    "../assets/portal-cave-dark.webp",
-    "../assets/portal-frame-dark.webp",
-    "../assets/portal-cave-light.webp",
-    "../assets/portal-frame-light.webp",
-  ]) {
-    const buf = readFileSync(new URL(asset, import.meta.url));
-    assert.ok(buf.length > 10_000, `Missing or empty portal asset ${asset}`);
-  }
+  // Exact canonical rufa v1.1 mirrored geometric Delta SVG path (and zero legacy coral paths!)
+  assert.ok(html.includes("M32 8L56 54H8ZM27.1 26.6L15.2 49.5H39Z"));
+  assert.equal(html.includes("M 118 394 Q 230 290 338 116"), false, "Legacy coral SVG path must be removed");
+  assert.equal(html.includes("pairCodeInput"), false, "User-facing 6-digit pairing UI must be removed");
+  assert.equal(html.includes("btnAuthDid"), false, "User-facing did:key login button must be removed");
+  assert.ok(html.includes("coverDomainInput") && html.includes("coverAdminKeyInput"), "Zero-friction Domain + ADMIN_KEY cover login required");
+  assert.ok(html.includes("museSocraticAuditList") && html.includes("museMem15bVal"), "Muse grouped Settings sheet required");
+  // Verify rufa mirrored Delta vector asset is bundled
+  const deltaSvg = readFileSync(new URL("../assets/rufa-delta.svg", import.meta.url), "utf8");
+  assert.ok(deltaSvg.includes("#000000") && deltaSvg.includes("M32 8L56 54H8ZM27.1 26.6L15.2 49.5H39Z"));
 
   const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   assert.ok(css.includes(':root[data-theme="light"]'));
@@ -1078,14 +1076,14 @@ test("WebGL2 Liquid Glass compositor: valid GLSL ES 3.00 Snell shaders, gating, 
   assert.equal(rmHandle.fallbackReason, "reduced-motion");
   rmHandle.destroy();
 
-  // 6. index.html viewport-fit=cover & data-liquid-glass attributes + sw.js precache check
+  // 6. index.html viewport-fit=cover & restrained Pro Liquid Glass (ONLY bottom composer pill!) + sw.js precache check
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.ok(html.includes("viewport-fit=cover"), "Missing viewport-fit=cover in index.html");
-  assert.ok(html.includes('data-liquid-glass="pill"'), "Missing pill data-liquid-glass surfaces");
-  assert.ok(html.includes('data-liquid-glass="card"'), "Missing card data-liquid-glass surfaces");
-  assert.ok(html.includes('data-liquid-glass="strong"'), "Missing strong data-liquid-glass surfaces");
+  assert.ok(html.includes('data-liquid-glass="pill"'), "Missing pill data-liquid-glass on bottom composer capsule");
+  const lgCount = (html.match(/data-liquid-glass=/g) || []).length;
+  assert.equal(lgCount, 1, `Restrained liquid glass principle violated: expected 1 static surface (bottom pill), found ${lgCount}`);
   const sw = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
-  assert.ok(sw.includes("secdogie-coral-v2.3.1-sdmem"), "Missing updated sw.js CACHE_NAME");
+  assert.ok(sw.includes("rufa-v1.1.0-sdmem"), "Missing updated sw.js CACHE_NAME");
   assert.ok(sw.includes("./liquid_glass_gl.js"), "Missing ./liquid_glass_gl.js in sw.js PRECACHE_URLS");
   assert.ok(sw.includes("./sdmem-v2.js"), "Missing ./sdmem-v2.js in sw.js PRECACHE_URLS");
   assert.ok(sw.includes("./assets/genesis-core.sdmem"), "Missing ./assets/genesis-core.sdmem in sw.js PRECACHE_URLS");

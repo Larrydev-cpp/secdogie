@@ -13,12 +13,21 @@
  */
 
 import { base64ToBytes, hexToBytes, pubkeyFromDid, verifyEd25519 } from "./ed25519.js";
+import {
+  EdgeConsciousnessDO,
+  findForbiddenStimulusKey,
+  parseAllowlistDids,
+} from "./edge_brain_do.js";
+
+export { EdgeConsciousnessDO };
 
 const SUPPORTED_LOCALES = new Set(["zh", "en", "ja"]);
 const SESSION_COOKIE = "sd_session";
+const EDGE_SESSION_COOKIE = "sd_edge_session";
 const OAUTH_STATE_COOKIE = "sd_oauth_state";
 const NODE_TTL_MS = 90_000;
 const CHALLENGE_TTL_MS = 5 * 60_000;
+const EDGE_DID_CLOCK_SKEW_MS = 5 * 60_000;
 const PAIR_CODE_TTL_MS = 10 * 60_000;
 const PAIRING_HUB_NAME = "__pairing_registry__";
 
@@ -36,55 +45,56 @@ const FORBIDDEN_CLOUD_FIELDS = [
 ];
 
 const RELEASE_MANIFEST = {
-  version: "2.3.0",
-  updated_at: "2026-12-05",
+  brand: "rufa",
+  version: "1.1.0",
+  updated_at: "2026-12-08",
   privacy_guarantee:
-    "24/7 local-first ALI daemon, zero-pixel desktop automation, zero third-party pretrained weights, zero plaintext cloud storage.",
+    "rufa v1.1 — 24/7 local-first & W&P edge ALI daemon, 15B dynamic-decay anchors, zero-pixel automation, zero third-party pretrained weights, zero plaintext cloud storage.",
   life_daemons: [
     {
       id: "ios-testflight",
-      name: "SecDogie Life — iOS Companion (TestFlight Beta)",
+      name: "rufa — iOS Companion (TestFlight Beta v1.1)",
       description:
-        "Apple 4-tier BackgroundTasks (BGAppRefreshTask <=30s, overnight BGProcessingTask Synthetic Sleep, Silent APNs <=3/hr) + 30B RVQ Anchor sync + SwiftUI Pulse Canvas.",
+        "Apple 4-tier BackgroundTasks (BGAppRefreshTask <=30s, overnight BGProcessingTask Synthetic Sleep, Silent APNs <=3/hr) + 15B/30B Anchor sync.",
       platform: "ios-arm64",
       size_mb: 14.2,
-      filename: "SecDogie-Life-iOS-TestFlight.ipa",
+      filename: "rufa-iOS-v1.1-TestFlight.ipa",
       url: "https://testflight.apple.com/join/secdogie-life",
       sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
       channel: "testflight",
     },
     {
       id: "secdogie-life-macos",
-      name: "secdogie-life 24/7 Daemon (macOS Apple Silicon)",
+      name: "rufa Host Daemon v1.1 (macOS Apple Silicon)",
       description:
-        "Continuous Stream-of-Computation LaunchAgent (Task-Positive / DMN / Synthetic Sleep), <=256B signed StatePulse, 30B Merkle-DAG sync.",
+        "Continuous Stream-of-Computation LaunchAgent (pytest/Z3/Lean4 host verification delegation), <=256B signed StatePulse, 15B/30B Merkle-DAG sync.",
       platform: "macos-arm64",
       size_mb: 11.4,
-      filename: "secdogie-life-1.4.0-macos-arm64.tar.gz",
+      filename: "rufa-daemon-1.1.0-macos-arm64.tar.gz",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/secdogie-life-macos-arm64.tar.gz",
       sha256: "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
       channel: "daemon",
     },
     {
       id: "secdogie-life-win64",
-      name: "secdogie-life 24/7 Daemon (Windows x64)",
+      name: "rufa Host Daemon v1.1 (Windows x64)",
       description:
-        "Background ALI service with non-linear additive mesh stacking, silent-by-default UtteranceGate, and offline Last Record autonomy.",
+        "Background ALI service with non-linear additive mesh stacking, Counterfactual Socratic Gate, and offline Last Record autonomy.",
       platform: "windows-x64",
       size_mb: 12.1,
-      filename: "secdogie-life-1.4.0-win64.zip",
+      filename: "rufa-daemon-1.1.0-win64.zip",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/secdogie-life-win64.zip",
       sha256: "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
       channel: "daemon",
     },
     {
       id: "secdogie-life-linux",
-      name: "secdogie-life 24/7 Daemon (Linux x64 / Server)",
+      name: "rufa Host Daemon v1.1 (Linux x64 / Server)",
       description:
-        "Headless systemd unit for idle AZR self-play, 262K PEER micro-expert consolidation, and LAN/WebRTC mesh anchoring.",
+        "Headless systemd unit for idle ResearchStation v2, SDMEM001 v4 Coordinate Plates, and LAN/WebRTC mesh anchoring.",
       platform: "linux-x64",
       size_mb: 9.8,
-      filename: "secdogie-life-1.4.0-linux-x64.tar.gz",
+      filename: "rufa-daemon-1.1.0-linux-x64.tar.gz",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/secdogie-life-linux-x64.tar.gz",
       sha256: "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
       channel: "daemon",
@@ -93,36 +103,36 @@ const RELEASE_MANIFEST = {
   fast_op_modules: [
     {
       id: "atlas-mct-win64",
-      name: "Atlas MCT Fast-Op Module (Windows x64)",
+      name: "rufa Atlas MCT Fast-Op Module v1.1 (Windows x64)",
       description:
         "Pure Windows UIA Control Patterns (<10ms cached tree + Semantic Invoke/Value/Selection), zero ReadProcessMemory, AV-clean.",
       platform: "windows-x64",
       size_mb: 1.4,
-      filename: "secdogie-atlas-mct-1.4.0-win64.zip",
+      filename: "rufa-atlas-mct-1.1.0-win64.zip",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/secdogie-atlas-mct-win64.zip",
       sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       default_bundled: true,
     },
     {
       id: "atlas-mct-macos",
-      name: "Atlas MCT Fast-Op Module (macOS Universal)",
+      name: "rufa Atlas MCT Fast-Op Module v1.1 (macOS Universal)",
       description:
         "Native AXUIElement semantic accessibility driver (<10ms), zero screen-recording permission required.",
       platform: "macos-universal",
       size_mb: 1.2,
-      filename: "secdogie-atlas-mct-1.4.0-macos.tar.gz",
+      filename: "rufa-atlas-mct-1.1.0-macos.tar.gz",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/secdogie-atlas-mct-macos.tar.gz",
       sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
       default_bundled: true,
     },
     {
       id: "atlas-inspect-opt",
-      name: "Atlas Inspect Read-Only Memory Plugin (Optional)",
+      name: "rufa Atlas Inspect Read-Only Plugin v1.1 (Optional)",
       description:
-        "Opt-in read-only memory & blind-spot inspector for custom canvases/Electron apps; never writes memory, skips PPL/kernel.",
+        "Opt-in read-only blind-spot inspector for custom canvases/Electron apps; never writes memory, skips PPL/kernel.",
       platform: "cross-platform",
       size_mb: 0.9,
-      filename: "secdogie-atlas-inspect-1.4.0-opt.zip",
+      filename: "rufa-atlas-inspect-1.1.0-opt.zip",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/secdogie-atlas-inspect-opt.zip",
       sha256: "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
       default_bundled: false,
@@ -131,28 +141,28 @@ const RELEASE_MANIFEST = {
   full_releases: [
     {
       id: "studio-win64",
-      name: "SecDogie Studio + Local Node (Windows x64)",
+      name: "rufa v1.1 Desktop + Local Node (Windows x64)",
       platform: "windows-x64",
       size_mb: 48.6,
-      filename: "SecDogie-Studio-1.4.0-win64.exe",
+      filename: "rufa-v1.1.0-win64.exe",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/SecDogie-Studio-win64.exe",
       sha256: "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
     },
     {
       id: "studio-macos-arm64",
-      name: "SecDogie Studio + Local Node (macOS Apple Silicon)",
+      name: "rufa v1.1 Desktop + Local Node (macOS Apple Silicon)",
       platform: "macos-arm64",
       size_mb: 46.2,
-      filename: "SecDogie-Studio-1.4.0-macos-arm64.dmg",
+      filename: "rufa-v1.1.0-macos-arm64.dmg",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/SecDogie-Studio-macos-arm64.dmg",
       sha256: "ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f",
     },
     {
       id: "studio-linux-x64",
-      name: "SecDogie Studio + Local Node (Linux x64)",
+      name: "rufa v1.1 Desktop + Local Node (Linux x64)",
       platform: "linux-x64",
       size_mb: 44.8,
-      filename: "SecDogie-Studio-1.4.0-linux-x64.AppImage",
+      filename: "rufa-v1.1.0-linux-x64.AppImage",
       url: "https://github.com/Larrydev-cpp/secdogie/releases/latest/download/SecDogie-Studio-linux-x64.AppImage",
       sha256: "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8",
     },
@@ -348,6 +358,18 @@ export class UserEdgeHub {
     this.state = state;
     this.env = env;
     this.sockets = new Map(); // node_id -> WebSocket
+    this._edgeBrain = null;
+  }
+
+  _getEdgeBrain() {
+    if (!this._edgeBrain) {
+      this._edgeBrain = new EdgeConsciousnessDO(this.state, this.env);
+    }
+    return this._edgeBrain;
+  }
+
+  async alarm() {
+    return this._getEdgeBrain().alarm();
   }
 
   async _getMap(key) {
@@ -372,6 +394,14 @@ export class UserEdgeHub {
     const url = new URL(request.url);
     const path = url.pathname;
     const now = Date.now();
+
+    // 0. Embedded EdgeConsciousnessDO route (zero v2 DO migration required on Workers Builds)
+    if (path === "/_edge" || path.startsWith("/_edge/")) {
+      const innerSub = path === "/_edge" ? "/status" : path.slice("/_edge".length) || "/status";
+      return this._getEdgeBrain().fetch(
+        new Request(`https://edge.internal${innerSub}${url.search}`, request),
+      );
+    }
 
     // 1. Owned-node heartbeat registration
     if (path === "/nodes/heartbeat" && request.method === "POST") {
@@ -749,14 +779,174 @@ async function verifyDidProof(body, env) {
   return { ok: true, did, pubkey };
 }
 
+export async function constantTimeSecretEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || !a || !b) {
+    return false;
+  }
+  const enc = new TextEncoder();
+  const [haBuf, hbBuf] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(a)),
+    crypto.subtle.digest("SHA-256", enc.encode(b)),
+  ]);
+  const ha = new Uint8Array(haBuf);
+  const hb = new Uint8Array(hbBuf);
+  let diff = 0;
+  for (let i = 0; i < 32; i += 1) {
+    diff |= ha[i] ^ hb[i];
+  }
+  return diff === 0;
+}
+
+function resolveAllowedOriginsList(url, env) {
+  const allowedRaw =
+    env.ALLOWED_ORIGINS || "https://secdogie.com,https://www.secdogie.com,https://ai.am000.dpdns.org";
+  const set = new Set(
+    String(allowedRaw)
+      .split(",")
+      .map((s) => s.trim().replace(/\/+$/, ""))
+      .filter(Boolean),
+  );
+  if (url?.origin) set.add(url.origin.replace(/\/+$/, ""));
+  return set;
+}
+
+function buildEdgeCorsHeaders(request, url, env) {
+  const origin = (request.headers.get("Origin") || "").trim().replace(/\/+$/, "");
+  if (!origin) return {};
+  const allowed = resolveAllowedOriginsList(url, env);
+  if (!allowed.has(origin)) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Credentials": "true",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers":
+      "Content-Type, Authorization, X-Rufa-Client, X-SecDogie-DID, X-SecDogie-Timestamp, X-SecDogie-Signature",
+    Vary: "Origin",
+  };
+}
+
+function withExtraHeaders(resp, extraHeaders = {}) {
+  const entries = Object.entries(extraHeaders);
+  if (!entries.length) return resp;
+  const headers = new Headers(resp.headers);
+  for (const [k, v] of entries) {
+    if (v !== undefined && v !== null) headers.set(k, String(v));
+  }
+  return new Response(resp.body, {
+    status: resp.status,
+    statusText: resp.statusText,
+    headers,
+  });
+}
+
+async function authorizeEdgeRequest(request, env, path) {
+  const signingSecret = env.SESSION_SECRET || env.ADMIN_KEY || "";
+
+  // 1. Signed HttpOnly sd_edge_session cookie
+  const cookies = parseCookies(request);
+  if (cookies[EDGE_SESSION_COOKIE] && signingSecret) {
+    const sess = await verifySessionToken(cookies[EDGE_SESSION_COOKIE], signingSecret);
+    if (sess && sess.scope === "edge_brain") {
+      return { ok: true, mode: "edge_cookie", principal: String(sess.sub || "edge_admin") };
+    }
+  }
+
+  // 2. Authorization: Bearer <ADMIN_KEY | edge_session_token>
+  const authHeader = request.headers.get("Authorization") || "";
+  if (authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token && env.ADMIN_KEY && (await constantTimeSecretEqual(token, String(env.ADMIN_KEY)))) {
+      return { ok: true, mode: "admin_key", principal: "edge_admin" };
+    }
+    if (token && signingSecret) {
+      const sess = await verifySessionToken(token, signingSecret);
+      if (sess && sess.scope === "edge_brain") {
+        return { ok: true, mode: "edge_bearer", principal: String(sess.sub || "edge_admin") };
+      }
+    }
+  }
+
+  // 3. Explicit Ed25519 DID allowlist proof headers (fail-closed when ALLOWLIST_DIDS is empty)
+  const did = (request.headers.get("X-SecDogie-DID") || "").trim();
+  const tsRaw = (request.headers.get("X-SecDogie-Timestamp") || "").trim();
+  const sigRaw = (request.headers.get("X-SecDogie-Signature") || "").trim();
+  if (did && tsRaw && sigRaw) {
+    const allow = parseAllowlistDids(env.ALLOWLIST_DIDS || "");
+    if (allow.size === 0 || !allow.has(did)) {
+      return { ok: false, error: "did_not_in_allowlist" };
+    }
+    const tsNum = Number(tsRaw);
+    if (!Number.isFinite(tsNum) || Math.abs(Date.now() - tsNum) > EDGE_DID_CLOCK_SKEW_MS) {
+      return { ok: false, error: "edge_signature_timestamp_expired" };
+    }
+    let pubkey;
+    let sigBytes;
+    try {
+      pubkey = pubkeyFromDid(did);
+      sigBytes = /^[0-9a-fA-F]{128}$/.test(sigRaw) ? hexToBytes(sigRaw) : base64ToBytes(sigRaw);
+    } catch {
+      return { ok: false, error: "invalid_edge_did_signature_encoding" };
+    }
+    if (!pubkey || !sigBytes || sigBytes.length !== 64) {
+      return { ok: false, error: "ed25519_signature_64_bytes_required" };
+    }
+    const canonical = `${request.method.toUpperCase()}:${path}:${tsRaw}`;
+    const valid = await verifyEd25519(sigBytes, new TextEncoder().encode(canonical), pubkey);
+    if (valid) {
+      return { ok: true, mode: "ed25519_allowlist", principal: did };
+    }
+    return { ok: false, error: "ed25519_signature_verification_failed" };
+  }
+
+  return { ok: false, error: "unauthorized_edge_brain" };
+}
+
 export default {
   async fetch(request, env = {}) {
     const url = new URL(request.url);
     const path = url.pathname;
     const secureCookie = isSecureRequest(url);
+    const isWriteMethod =
+      request.method === "POST" || request.method === "PUT" || request.method === "PATCH";
+
+    // Explicit R6 zero-plaintext gate on public relay & WebRTC signaling namespaces
+    if (path.startsWith("/api/relay/") || path.startsWith("/api/webrtc/")) {
+      if (isWriteMethod) {
+        const cloned = request.clone();
+        const body = await cloned.json().catch(() => null);
+        if (body && typeof body === "object") {
+          const badCloud = containsForbiddenCloudField(body);
+          if (badCloud) {
+            return jsonResponse(
+              { error: "plaintext_forbidden_on_public_relay", field: badCloud },
+              400,
+            );
+          }
+          const badStim = findForbiddenStimulusKey(body);
+          if (badStim) {
+            return jsonResponse(
+              { error: "plaintext_forbidden_on_public_relay", field: badStim },
+              400,
+            );
+          }
+        }
+      }
+      const user = await resolveSession(request, env);
+      if (!user) {
+        return jsonResponse({ error: "unauthorized" }, 401);
+      }
+      if (!env.USER_EDGE_HUB) {
+        return jsonResponse({ error: "hub_binding_unavailable" }, 503);
+      }
+      const stub = env.USER_EDGE_HUB.get(env.USER_EDGE_HUB.idFromName(user.sub));
+      const innerPath = path.startsWith("/api/webrtc/")
+        ? `/signal${url.search}`
+        : `${path.slice("/api/relay".length) || "/signal"}${url.search}`;
+      return stub.fetch(new Request(`https://hub.internal${innerPath}`, request));
+    }
 
     // Hard global guard: never accept external API keys or chat plaintext on any backend endpoint!
-    if (path.startsWith("/api/") && (request.method === "POST" || request.method === "PUT")) {
+    if (path.startsWith("/api/") && isWriteMethod) {
       const cloned = request.clone();
       const body = await cloned.json().catch(() => null);
       if (body) {
@@ -773,10 +963,164 @@ export default {
       }
     }
 
+    // Private self-hosted Elastic Edge Brain routes (/api/edge/* — Milestones 101-C & 101-D, R6)
+    if (path === "/api/edge" || path.startsWith("/api/edge/")) {
+      const corsHeaders = buildEdgeCorsHeaders(request, url, env);
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: corsHeaders });
+      }
+      if (path === "/api/edge/auth" && request.method === "POST") {
+        if (!env.ADMIN_KEY || !String(env.ADMIN_KEY).trim()) {
+          return jsonResponse({ error: "edge_admin_key_not_configured" }, 503, corsHeaders);
+        }
+        const body = await request.json().catch(() => null);
+        if (body && typeof body === "object") {
+          const badField = findForbiddenStimulusKey(body);
+          if (badField) {
+            return jsonResponse({ error: "forbidden_edge_field", field: badField }, 400, corsHeaders);
+          }
+        }
+        const authHdr = request.headers.get("Authorization") || "";
+        const supplied =
+          typeof body?.admin_key === "string" && body.admin_key
+            ? body.admin_key
+            : authHdr.startsWith("Bearer ")
+              ? authHdr.slice(7).trim()
+              : "";
+        const matched = await constantTimeSecretEqual(supplied, String(env.ADMIN_KEY));
+        if (!matched) {
+          return jsonResponse({ error: "invalid_admin_key" }, 401, corsHeaders);
+        }
+        const now = Date.now();
+        const signingSecret = env.SESSION_SECRET || env.ADMIN_KEY;
+        const sessionPayload = {
+          sub: "edge_admin",
+          scope: "edge_brain",
+          iat: now,
+          exp: now + 7 * 24 * 60 * 60 * 1000,
+        };
+        const token = await signSessionToken(sessionPayload, signingSecret);
+        let nodeSummary = null;
+        const authEdgeTarget = env.EDGE_CONSCIOUSNESS
+          ? {
+              stub: env.EDGE_CONSCIOUSNESS.get(env.EDGE_CONSCIOUSNESS.idFromName("primary")),
+              prefix: "",
+            }
+          : env.USER_EDGE_HUB
+            ? {
+                stub: env.USER_EDGE_HUB.get(
+                  env.USER_EDGE_HUB.idFromName("__edge_consciousness_primary__"),
+                ),
+                prefix: "/_edge",
+              }
+            : null;
+        if (authEdgeTarget) {
+          try {
+            const stResp = await authEdgeTarget.stub.fetch(
+              new Request(`https://edge.internal${authEdgeTarget.prefix}/state`, { method: "GET" }),
+            );
+            if (stResp.ok) {
+              const st = await stResp.json();
+              nodeSummary = {
+                morph_state: st.morph?.state || "ACTIVE_BRAIN",
+                hlc: st.hlc || 0,
+                federation_peers: st.federation_peers || [],
+                memory_15b: st.memory_15b || null,
+                r2_plates: st.r2_plates || null,
+              };
+            }
+          } catch {
+            // non-fatal during auth
+          }
+        }
+        return jsonResponse(
+          {
+            authenticated: true,
+            brand: env.BRAND_NAME || "rufa",
+            version: env.RELEASE_VERSION || RELEASE_MANIFEST.version,
+            scope: "edge_brain",
+            token,
+            node_summary: nodeSummary,
+          },
+          200,
+          {
+            ...corsHeaders,
+            "Set-Cookie": sessionCookieHeader(
+              EDGE_SESSION_COOKIE,
+              token,
+              60 * 60 * 24 * 7,
+              secureCookie,
+            ),
+          },
+        );
+      }
+      if (path === "/api/edge/logout" && request.method === "POST") {
+        return jsonResponse(
+          { ok: true },
+          200,
+          {
+            ...corsHeaders,
+            "Set-Cookie": sessionCookieHeader(EDGE_SESSION_COOKIE, "", 0, secureCookie),
+          },
+        );
+      }
+      const auth = await authorizeEdgeRequest(request, env, path);
+      if (!auth.ok) {
+        return jsonResponse(
+          { error: auth.error },
+          401,
+          { ...corsHeaders, "WWW-Authenticate": 'Bearer realm="rufa-edge"' },
+        );
+      }
+      if (isWriteMethod) {
+        const cloned = request.clone();
+        const body = await cloned.json().catch(() => null);
+        if (body && typeof body === "object") {
+          const badStim = findForbiddenStimulusKey(body);
+          if (badStim) {
+            return jsonResponse(
+              { error: "forbidden_edge_field", field: badStim },
+              400,
+              corsHeaders,
+            );
+          }
+        }
+      }
+      const edgeTarget = env.EDGE_CONSCIOUSNESS
+        ? {
+            stub: env.EDGE_CONSCIOUSNESS.get(env.EDGE_CONSCIOUSNESS.idFromName("primary")),
+            prefix: "",
+          }
+        : env.USER_EDGE_HUB
+          ? {
+              stub: env.USER_EDGE_HUB.get(
+                env.USER_EDGE_HUB.idFromName("__edge_consciousness_primary__"),
+              ),
+              prefix: "/_edge",
+            }
+          : null;
+      if (!edgeTarget) {
+        return jsonResponse(
+          { error: "edge_consciousness_binding_unavailable" },
+          503,
+          corsHeaders,
+        );
+      }
+      const subPath = path === "/api/edge" ? "/status" : path.slice("/api/edge".length) || "/status";
+      const doResp = await edgeTarget.stub.fetch(
+        new Request(`https://edge.internal${edgeTarget.prefix}${subPath}${url.search}`, request),
+      );
+      return withExtraHeaders(doResp, {
+        ...corsHeaders,
+        "X-SecDogie-Edge-Auth": auth.mode,
+      });
+    }
+
     // 1. Health & release manifest APIs
     if (path === "/api/health") {
       return jsonResponse({
         ok: true,
+        brand: env.BRAND_NAME || "rufa",
         service: "secdogie-edge",
         version: env.RELEASE_VERSION || RELEASE_MANIFEST.version,
         origin: resolvePublicOrigin(url, env),

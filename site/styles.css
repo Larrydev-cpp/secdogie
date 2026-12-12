@@ -1,126 +1,125 @@
-/* SecDogie — secdogie.com
- * Original "Tidal Coral" (潮汐珊瑚) Editorial Visual Language
+/* rufa v1.1 — Minimalist Purple Fluid + Electric Blue Visual Language
  *
- * Dual Hand-Tuned Themes (WCAG >= 4.5:1 across all readable text):
- *   Light ("浅海晨光"): Warm sea-sand paper (#FAF7F2 / #FFFDF9 / #F3EDE3)
- *                       + deep sea celadon-ink (#13252C / #2E4851 / #53686F)
- *                       + coral cinnabar (#C15647) + sea celadon (#2D6A73) + amber (#B27A34)
- *   Dark  ("深海夜潮"): Deep abyssal indigo-slate (#0C131C / #131B26 / #1A2433)
- *                       + warm pearl-white (#F2EEE6 / #C6D0D8 / #8FA1AE)
- *                       + warm coral glow (#E5826F) + pelagic celadon (#6DB3BC) + lantern amber (#DFA055)
+ * Dual Purple Themes (WCAG >= 4.5:1):
+ *   Dark  (Default): Deep Purple Fluid (#0C0618 -> #1B0B36 -> #2D1159) + Electric Blue (#007BFF -> #00D4FF)
+ *   Light (Toggle) : Translucent Light Purple Fluid (#EDE7FF -> #D9C8FF -> #C8B6FF) + Electric Blue (#007BFF -> #00D4FF)
  *
- * Signature Physical Motion:
- *   1. Ocean Wave Light <-> Dark transition (#oceanWaveStage)
- *   2. Full-Page Fluid Vortex -> Canonical SecDogie Coral Morph (#coralVortexStage)
- *   3. Damped-spring tab glide, card reveals, amber autonomous breath & merge tidal wave
+ * Restrained Liquid Glass:
+ *   Pro Optical Liquid Glass is reserved strictly for the bottom dialogue input capsule
+ *   and the initial transparent emergence phase of rufa dialogue cards.
  */
 
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --paper-canvas: #faf7f2;
-  --paper-pure: #fffdf9;
-  --paper-tint: #f3ede3;
-  --paper-glass: rgba(250, 247, 242, 0.86);
-  --paper-pill: rgba(255, 253, 249, 0.92);
-  --paper-corner: rgba(255, 253, 249, 0.72);
-  --dock-fade-solid: rgba(250, 247, 242, 0.97);
-  --dock-fade-clear: rgba(250, 247, 242, 0);
+  --paper-canvas: #ede7ff;
+  --paper-pure: #f8f5ff;
+  --paper-tint: #dcd0ff;
+  --paper-glass: rgba(244, 239, 255, 0.84);
+  --paper-pill: rgba(255, 255, 255, 0.72);
+  --paper-corner: rgba(255, 255, 255, 0.74);
+  --dock-fade-solid: rgba(237, 231, 255, 0.94);
+  --dock-fade-clear: rgba(237, 231, 255, 0);
 
-  --ink: #0c2128;
-  --ink-soft: #1d3942;
-  --ink-muted: #39555f;
-  --ink-faint: #557079;
+  --ink: #130829;
+  --ink-soft: #29184d;
+  --ink-muted: #503d78;
+  --ink-faint: #74629c;
 
-  --coral: #bf4e3f;
-  --coral-soft: rgba(191, 78, 63, 0.13);
-  --coral-border: rgba(191, 78, 63, 0.42);
-  --coral-card-bg: rgba(255, 236, 231, 0.36);
-  --coral-glow-core: rgba(214, 92, 74, 0.92);
-  --coral-glow-halo: rgba(214, 92, 74, 0.42);
+  --electric-start: #007bff;
+  --electric-end: #00d4ff;
+  --electric-grad: linear-gradient(135deg, #007bff 0%, #00b8ff 56%, #00d4ff 100%);
 
-  --celadon: #1d5f69;
-  --celadon-soft: rgba(29, 95, 105, 0.12);
-  --celadon-border: rgba(29, 95, 105, 0.34);
+  --coral: #007bff;
+  --coral-soft: rgba(0, 123, 255, 0.14);
+  --coral-border: rgba(0, 123, 255, 0.42);
+  --coral-card-bg: rgba(0, 123, 255, 0.08);
+  --coral-glow-core: rgba(0, 178, 255, 0.92);
+  --coral-glow-halo: rgba(0, 123, 255, 0.36);
 
-  --amber: #a36a22;
-  --amber-soft: rgba(163, 106, 34, 0.14);
-  --amber-card: rgba(251, 245, 235, 0.42);
-  --amber-border: rgba(163, 106, 34, 0.48);
+  --celadon: #5b3cc4;
+  --celadon-soft: rgba(91, 60, 196, 0.12);
+  --celadon-border: rgba(91, 60, 196, 0.34);
 
-  --sage: #2d6f5f;
-  --sage-soft: rgba(45, 111, 95, 0.14);
+  --amber: #8a5cf6;
+  --amber-soft: rgba(138, 92, 246, 0.14);
+  --amber-card: rgba(237, 231, 255, 0.54);
+  --amber-border: rgba(138, 92, 246, 0.42);
 
-  --hairline: rgba(12, 33, 40, 0.11);
-  --hairline-strong: rgba(12, 33, 40, 0.22);
-  --hover-wash: rgba(255, 255, 255, 0.32);
-  --modal-scrim: rgba(10, 34, 42, 0.24);
-  --drawer-scrim: rgba(10, 34, 42, 0.18);
+  --sage: #0089a7;
+  --sage-soft: rgba(0, 137, 167, 0.14);
 
-  /* Unified Liquid Glass Optical System (Light Shallow-Sea) */
-  --lg-bg: rgba(255, 255, 255, 0.28);
-  --lg-bg-hover: rgba(255, 255, 255, 0.40);
-  --lg-bg-pill: rgba(255, 255, 255, 0.30);
-  --lg-bg-user: rgba(255, 255, 255, 0.34);
-  --lg-bg-strong: rgba(246, 252, 251, 0.78);
-  --lg-bg-inset: rgba(255, 255, 255, 0.26);
-  --lg-border: rgba(255, 255, 255, 0.46);
-  --lg-border-hair: rgba(12, 42, 50, 0.10);
-  --lg-blur: blur(20px) saturate(180%) brightness(1.06);
-  --lg-blur-strong: blur(28px) saturate(195%) brightness(1.07);
-  --lg-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.04) 45%, rgba(255, 255, 255, 0.16) 100%);
-  --lg-rim: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.34) 24%, rgba(255, 255, 255, 0.06) 50%, rgba(255, 255, 255, 0.26) 76%, rgba(255, 255, 255, 0.84) 100%);
-  --lg-rim-opacity: 0.92;
+  --hairline: rgba(27, 11, 54, 0.10);
+  --hairline-strong: rgba(27, 11, 54, 0.20);
+  --hover-wash: rgba(255, 255, 255, 0.44);
+  --modal-scrim: rgba(12, 6, 24, 0.32);
+  --drawer-scrim: rgba(12, 6, 24, 0.24);
+
+  /* Restrained Pro Liquid Glass Optical Tokens (Light Purple) */
+  --lg-bg: rgba(255, 255, 255, 0.26);
+  --lg-bg-hover: rgba(255, 255, 255, 0.38);
+  --lg-bg-pill: rgba(255, 255, 255, 0.24);
+  --lg-bg-user: rgba(255, 255, 255, 0.48);
+  --lg-bg-strong: rgba(246, 242, 255, 0.92);
+  --lg-bg-inset: rgba(255, 255, 255, 0.56);
+  --lg-border: rgba(255, 255, 255, 0.72);
+  --lg-border-hair: rgba(27, 11, 54, 0.10);
+  --lg-blur: blur(5px) saturate(160%) brightness(1.04);
+  --lg-blur-strong: blur(14px) saturate(145%);
+  --lg-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.05) 45%, rgba(255, 255, 255, 0.22) 100%);
+  --lg-rim: linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(230, 222, 255, 0.36) 24%, rgba(255, 255, 255, 0.08) 50%, rgba(0, 178, 255, 0.22) 78%, rgba(255, 255, 255, 0.88) 100%);
+  --lg-rim-opacity: 0.94;
   --lg-shadow:
-    inset 0 1.25px 0 rgba(255, 255, 255, 0.86),
-    inset 1.25px 0 0 rgba(255, 255, 255, 0.50),
-    inset 0 -1.5px 2px rgba(10, 48, 56, 0.09),
-    inset -1px -1px 0 rgba(255, 255, 255, 0.36),
-    0 12px 34px rgba(8, 42, 50, 0.11),
-    0 2px 6px rgba(8, 42, 50, 0.05);
+    inset 0 1.25px 0 rgba(255, 255, 255, 0.92),
+    inset 1.25px 0 0 rgba(255, 255, 255, 0.54),
+    inset 0 -1.4px 2px rgba(27, 11, 54, 0.08),
+    0 12px 34px rgba(27, 11, 54, 0.12),
+    0 2px 6px rgba(27, 11, 54, 0.06);
   --lg-shadow-float:
-    inset 0 1.3px 0 rgba(255, 255, 255, 0.90),
-    inset 1.2px 0 0 rgba(255, 255, 255, 0.56),
-    inset 0 -1.5px 2px rgba(10, 48, 56, 0.11),
-    inset -1px -1px 0 rgba(255, 255, 255, 0.42),
-    0 16px 44px rgba(8, 39, 48, 0.16),
-    0 2px 8px rgba(8, 39, 48, 0.06);
-  --lg-tab-active-bg: rgba(255, 255, 255, 0.56);
-  --lg-tab-active-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    inset 0 -1px 1px rgba(10, 48, 56, 0.07),
-    0 3px 10px rgba(8, 42, 50, 0.09);
+    inset 0 1.3px 0 rgba(255, 255, 255, 0.94),
+    inset 1.2px 0 0 rgba(255, 255, 255, 0.58),
+    inset 0 -1.5px 2px rgba(27, 11, 54, 0.10),
+    0 18px 46px rgba(27, 11, 54, 0.16),
+    0 2px 8px rgba(27, 11, 54, 0.06);
+  --lg-tab-active-bg: rgba(255, 255, 255, 0.84);
+  --lg-tab-active-shadow: 0 2px 8px rgba(27, 11, 54, 0.09);
   --lg-text-shadow: 0 1px 10px rgba(255, 255, 255, 0.44);
-  --lg-canvas-text: #092027;
-  --lg-canvas-text-soft: rgba(9, 32, 39, 0.78);
-  --lg-canvas-shadow: 0 1px 12px rgba(240, 250, 249, 0.86), 0 0 2px rgba(255, 255, 255, 0.65);
+  --lg-canvas-text: #130829;
+  --lg-canvas-text-soft: rgba(19, 8, 41, 0.78);
+  --lg-canvas-shadow: 0 1px 12px rgba(237, 231, 255, 0.85);
 
-  --deckle-main: #fffdf9;
-  --deckle-feather: rgba(255, 253, 249, 0.48);
-  --art-bg: #1e2d34;
+  --muse-sheet-bg: rgba(244, 240, 255, 0.94);
+  --muse-group-bg: rgba(255, 255, 255, 0.82);
+  --muse-sep: rgba(27, 11, 54, 0.08);
+  --muse-badge-bg: #000000;
+  --muse-badge-ink: #ffffff;
+
+  --deckle-main: #f8f5ff;
+  --deckle-feather: rgba(248, 245, 255, 0.48);
+  --art-bg: #1b0b36;
   --art-filter: contrast(1.03) saturate(1.03);
-  --art-vignette: linear-gradient(90deg, rgba(255, 253, 249, 0.06) 0%, rgba(255, 253, 249, 0) 18%);
+  --art-vignette: linear-gradient(90deg, rgba(248, 245, 255, 0.06) 0%, rgba(248, 245, 255, 0) 18%);
 
-  --shadow-book: 0 30px 84px rgba(10, 42, 50, 0.14), 0 4px 18px rgba(10, 42, 50, 0.06);
-  --shadow-float: 0 12px 34px rgba(10, 42, 50, 0.12), 0 1px 3px rgba(10, 42, 50, 0.05);
-  --shadow-card: 0 8px 26px rgba(10, 42, 50, 0.08);
-  --shadow-drawer: -16px 0 48px rgba(10, 42, 50, 0.14);
+  --shadow-book: 0 30px 84px rgba(27, 11, 54, 0.14), 0 4px 18px rgba(27, 11, 54, 0.06);
+  --shadow-float: 0 12px 34px rgba(27, 11, 54, 0.12), 0 1px 3px rgba(27, 11, 54, 0.05);
+  --shadow-card: 0 8px 26px rgba(27, 11, 54, 0.08);
+  --shadow-drawer: -16px 0 48px rgba(27, 11, 54, 0.16);
 
-  --genesis-badge-bg: rgba(255, 255, 255, 0.36);
-  --genesis-track: rgba(12, 33, 40, 0.12);
-  --genesis-fill: linear-gradient(90deg, #1d5f69 0%, #bf4e3f 100%);
+  --genesis-badge-bg: rgba(0, 123, 255, 0.12);
+  --genesis-track: rgba(27, 11, 54, 0.10);
+  --genesis-fill: linear-gradient(90deg, #007bff 0%, #00d4ff 100%);
 
-  --topo-link: rgba(12, 33, 40, 0.28);
-  --topo-flow: rgba(29, 95, 105, 0.80);
-  --topo-bridge: rgba(29, 95, 105, 0.42);
-  --topo-node-bg: rgba(255, 255, 255, 0.54);
-  --topo-node-extra-bg: rgba(255, 255, 255, 0.36);
-  --topo-node-stroke: rgba(255, 255, 255, 0.76);
-  --topo-hub-stroke: rgba(191, 78, 63, 0.66);
+  --topo-link: rgba(27, 11, 54, 0.24);
+  --topo-flow: rgba(0, 123, 255, 0.85);
+  --topo-bridge: rgba(91, 60, 196, 0.42);
+  --topo-node-bg: rgba(255, 255, 255, 0.72);
+  --topo-node-extra-bg: rgba(255, 255, 255, 0.50);
+  --topo-node-stroke: rgba(27, 11, 54, 0.14);
+  --topo-hub-stroke: rgba(0, 123, 255, 0.68);
 
-  --vortex-scrim: radial-gradient(circle at 50% 50%, rgba(250, 247, 242, 0.74) 0%, rgba(243, 237, 227, 0.52) 48%, rgba(19, 37, 44, 0.14) 100%);
-  --vortex-hint-bg: rgba(255, 253, 249, 0.92);
-  --vortex-hint-border: rgba(19, 37, 44, 0.13);
+  --vortex-scrim: radial-gradient(circle at 50% 50%, rgba(237, 231, 255, 0.80) 0%, rgba(200, 182, 255, 0.56) 52%, rgba(27, 11, 54, 0.18) 100%);
+  --vortex-hint-bg: rgba(255, 255, 255, 0.94);
+  --vortex-hint-border: rgba(27, 11, 54, 0.12);
 
   --radius-book: 28px;
   --radius-sheet: 22px;
@@ -133,109 +132,117 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper-canvas: #07131c;
-  --paper-pure: #0e1e2a;
-  --paper-tint: #142836;
-  --paper-glass: rgba(8, 20, 30, 0.72);
-  --paper-pill: rgba(14, 30, 42, 0.78);
-  --paper-corner: rgba(14, 30, 42, 0.72);
-  --dock-fade-solid: rgba(7, 19, 28, 0.76);
-  --dock-fade-clear: rgba(7, 19, 28, 0);
+  --paper-canvas: #0c0618;
+  --paper-pure: #150a2a;
+  --paper-tint: #1b0b36;
+  --paper-glass: rgba(18, 9, 36, 0.68);
+  --paper-pill: rgba(21, 10, 42, 0.34);
+  --paper-corner: rgba(21, 10, 42, 0.62);
+  --dock-fade-solid: rgba(12, 6, 24, 0.72);
+  --dock-fade-clear: rgba(12, 6, 24, 0);
 
-  --ink: #f5f2eb;
-  --ink-soft: #d7e2e7;
-  --ink-muted: #abc0cb;
-  --ink-faint: #7d96a4;
+  --ink: #f7f5ff;
+  --ink-soft: #dcd4f5;
+  --ink-muted: #a494cb;
+  --ink-faint: #75649e;
 
-  --coral: #ee8c77;
-  --coral-soft: rgba(238, 140, 119, 0.18);
-  --coral-border: rgba(238, 140, 119, 0.50);
-  --coral-card-bg: rgba(238, 118, 96, 0.13);
-  --coral-glow-core: rgba(242, 142, 120, 0.95);
-  --coral-glow-halo: rgba(242, 142, 120, 0.50);
+  --electric-start: #007bff;
+  --electric-end: #00d4ff;
+  --electric-grad: linear-gradient(135deg, #007bff 0%, #00b2ff 54%, #00d4ff 100%);
 
-  --celadon: #7ec7d0;
-  --celadon-soft: rgba(126, 199, 208, 0.16);
-  --celadon-border: rgba(126, 199, 208, 0.42);
+  --coral: #00a3ff;
+  --coral-soft: rgba(0, 163, 255, 0.16);
+  --coral-border: rgba(0, 212, 255, 0.48);
+  --coral-card-bg: rgba(0, 123, 255, 0.12);
+  --coral-glow-core: rgba(0, 212, 255, 0.92);
+  --coral-glow-halo: rgba(0, 123, 255, 0.36);
 
-  --amber: #e6ac63;
-  --amber-soft: rgba(230, 172, 99, 0.16);
-  --amber-card: rgba(230, 172, 99, 0.12);
-  --amber-border: rgba(230, 172, 99, 0.56);
+  --celadon: #a890ff;
+  --celadon-soft: rgba(168, 144, 255, 0.16);
+  --celadon-border: rgba(168, 144, 255, 0.40);
 
-  --sage: #80bfac;
-  --sage-soft: rgba(128, 191, 172, 0.18);
+  --amber: #c084fc;
+  --amber-soft: rgba(192, 132, 252, 0.16);
+  --amber-card: rgba(192, 132, 252, 0.10);
+  --amber-border: rgba(192, 132, 252, 0.42);
 
-  --hairline: rgba(255, 255, 255, 0.14);
-  --hairline-strong: rgba(255, 255, 255, 0.28);
-  --hover-wash: rgba(255, 255, 255, 0.11);
-  --modal-scrim: rgba(2, 8, 14, 0.54);
-  --drawer-scrim: rgba(2, 8, 14, 0.42);
+  --sage: #38bdf8;
+  --sage-soft: rgba(56, 189, 248, 0.16);
 
-  /* Unified Liquid Glass Optical System (Dark Abyssal Ocean) */
-  --lg-bg: rgba(255, 255, 255, 0.08);
-  --lg-bg-hover: rgba(255, 255, 255, 0.14);
-  --lg-bg-pill: rgba(255, 255, 255, 0.09);
-  --lg-bg-user: rgba(255, 255, 255, 0.13);
-  --lg-bg-strong: rgba(7, 21, 31, 0.84);
-  --lg-bg-inset: rgba(255, 255, 255, 0.08);
-  --lg-border: rgba(255, 255, 255, 0.32);
-  --lg-border-hair: rgba(255, 255, 255, 0.12);
-  --lg-blur: blur(20px) saturate(180%) brightness(1.06);
-  --lg-blur-strong: blur(28px) saturate(190%) brightness(1.08);
-  --lg-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.03) 45%, rgba(255, 255, 255, 0.10) 100%);
-  --lg-rim: linear-gradient(135deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.24) 24%, rgba(255, 255, 255, 0.04) 50%, rgba(255, 255, 255, 0.18) 76%, rgba(255, 255, 255, 0.68) 100%);
-  --lg-rim-opacity: 0.86;
+  --hairline: rgba(212, 198, 255, 0.11);
+  --hairline-strong: rgba(212, 198, 255, 0.24);
+  --hover-wash: rgba(255, 255, 255, 0.08);
+  --modal-scrim: rgba(7, 3, 15, 0.62);
+  --drawer-scrim: rgba(7, 3, 15, 0.52);
+
+  /* Restrained Pro Optical Liquid Glass (bottom input capsule + emerging glass frame) */
+  --lg-bg: rgba(20, 10, 42, 0.22);
+  --lg-bg-hover: rgba(30, 14, 62, 0.32);
+  --lg-bg-pill: rgba(18, 9, 38, 0.20);
+  --lg-bg-user: rgba(36, 18, 72, 0.56);
+  --lg-bg-strong: rgba(18, 9, 36, 0.90);
+  --lg-bg-inset: rgba(255, 255, 255, 0.05);
+  --lg-border: rgba(226, 214, 255, 0.28);
+  --lg-border-hair: rgba(226, 214, 255, 0.14);
+  --lg-blur: blur(5px) saturate(142%) contrast(1.04);
+  --lg-blur-strong: blur(16px) saturate(140%);
+  --lg-sheen: linear-gradient(138deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.0) 38%, rgba(0, 178, 255, 0.04) 76%, rgba(255, 255, 255, 0.10) 100%);
+  --lg-rim: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(214, 198, 255, 0.42) 18%, rgba(255, 255, 255, 0.04) 48%, rgba(0, 212, 255, 0.30) 78%, rgba(236, 232, 255, 0.66) 100%);
+  --lg-rim-opacity: 0.96;
   --lg-shadow:
-    inset 0 1.25px 0 rgba(255, 255, 255, 0.52),
-    inset 1.25px 0 0 rgba(255, 255, 255, 0.26),
-    inset 0 -1.5px 2px rgba(1, 9, 16, 0.34),
-    inset -1px -1px 0 rgba(255, 255, 255, 0.18),
-    0 14px 38px rgba(1, 8, 15, 0.38),
-    0 2px 8px rgba(1, 8, 15, 0.22);
+    inset 0 1.4px 0 rgba(255, 255, 255, 0.86),
+    inset 1.4px 0 0 rgba(228, 220, 255, 0.52),
+    inset 0 0 0 2.4px rgba(6, 2, 16, 0.30),
+    inset 0 -1.2px 0 rgba(0, 212, 255, 0.34),
+    inset -1.0px -1.0px 0 rgba(196, 180, 255, 0.24),
+    0 24px 64px rgba(4, 1, 12, 0.72),
+    0 3px 12px rgba(4, 1, 12, 0.46);
   --lg-shadow-float:
-    inset 0 1.3px 0 rgba(255, 255, 255, 0.62),
-    inset 1.2px 0 0 rgba(255, 255, 255, 0.32),
-    inset 0 -1.5px 2px rgba(1, 9, 16, 0.40),
-    inset -1px -1px 0 rgba(255, 255, 255, 0.24),
-    0 18px 46px rgba(1, 7, 14, 0.50),
-    0 2px 10px rgba(1, 7, 14, 0.28);
-  --lg-tab-active-bg: rgba(255, 255, 255, 0.20);
-  --lg-tab-active-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.56),
-    inset 0 -1px 1px rgba(1, 9, 16, 0.22),
-    0 3px 12px rgba(1, 8, 15, 0.28);
-  --lg-text-shadow: 0 1px 10px rgba(2, 10, 18, 0.48);
-  --lg-canvas-text: #f5f2eb;
-  --lg-canvas-text-soft: rgba(234, 243, 246, 0.82);
-  --lg-canvas-shadow: 0 1px 12px rgba(2, 10, 18, 0.72), 0 0 2px rgba(2, 10, 18, 0.55);
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.92),
+    inset 1.4px 0 0 rgba(232, 224, 255, 0.58),
+    inset 0 0 0 2.2px rgba(6, 2, 16, 0.30),
+    inset 0 -1.3px 0 rgba(0, 212, 255, 0.38),
+    0 20px 54px rgba(4, 1, 12, 0.76),
+    0 2px 10px rgba(4, 1, 12, 0.50);
+  --lg-tab-active-bg: rgba(255, 255, 255, 0.14);
+  --lg-tab-active-shadow: 0 3px 12px rgba(4, 1, 12, 0.40);
+  --lg-text-shadow: 0 1px 12px rgba(6, 2, 16, 0.68);
+  --lg-canvas-text: #f7f5ff;
+  --lg-canvas-text-soft: rgba(220, 212, 245, 0.84);
+  --lg-canvas-shadow: 0 1px 14px rgba(6, 2, 16, 0.88);
 
-  --deckle-main: #131b26;
-  --deckle-feather: rgba(19, 27, 38, 0.58);
-  --art-bg: #07131c;
+  --muse-sheet-bg: rgba(18, 9, 36, 0.94);
+  --muse-group-bg: rgba(31, 16, 61, 0.78);
+  --muse-sep: rgba(214, 198, 255, 0.09);
+  --muse-badge-bg: #000000;
+  --muse-badge-ink: #ffffff;
+
+  --deckle-main: #150a2a;
+  --deckle-feather: rgba(21, 10, 42, 0.58);
+  --art-bg: #0c0618;
   --art-filter: brightness(0.76) contrast(1.08) saturate(0.88);
-  --art-vignette: linear-gradient(90deg, rgba(19, 27, 38, 0.48) 0%, rgba(12, 19, 28, 0.10) 24%, rgba(12, 19, 28, 0.26) 100%);
+  --art-vignette: linear-gradient(90deg, rgba(18, 9, 36, 0.48) 0%, rgba(12, 6, 24, 0.12) 24%, rgba(12, 6, 24, 0.28) 100%);
 
-  --shadow-book: 0 34px 96px rgba(2, 6, 12, 0.62), 0 0 0 1px rgba(242, 238, 230, 0.12);
-  --shadow-float: 0 14px 40px rgba(2, 6, 12, 0.54), 0 0 0 1px rgba(242, 238, 230, 0.12);
-  --shadow-card: 0 10px 28px rgba(2, 6, 12, 0.30);
-  --shadow-drawer: -20px 0 56px rgba(2, 6, 12, 0.56);
+  --shadow-book: 0 34px 96px rgba(4, 1, 12, 0.66), 0 0 0 1px rgba(214, 198, 255, 0.12);
+  --shadow-float: 0 14px 40px rgba(4, 1, 12, 0.58), 0 0 0 1px rgba(214, 198, 255, 0.12);
+  --shadow-card: 0 10px 28px rgba(4, 1, 12, 0.36);
+  --shadow-drawer: -20px 0 56px rgba(4, 1, 12, 0.62);
 
-  --genesis-badge-bg: rgba(255, 255, 255, 0.10);
-  --genesis-track: rgba(255, 255, 255, 0.14);
-  --genesis-fill: linear-gradient(90deg, #7ec7d0 0%, #ee8c77 100%);
+  --genesis-badge-bg: rgba(0, 163, 255, 0.16);
+  --genesis-track: rgba(255, 255, 255, 0.12);
+  --genesis-fill: linear-gradient(90deg, #007bff 0%, #00d4ff 100%);
 
-  --topo-link: rgba(245, 242, 235, 0.24);
-  --topo-flow: rgba(126, 199, 208, 0.88);
-  --topo-bridge: rgba(126, 199, 208, 0.44);
-  --topo-node-bg: rgba(10, 28, 40, 0.58);
-  --topo-node-extra-bg: rgba(10, 28, 40, 0.38);
-  --topo-node-stroke: rgba(255, 255, 255, 0.28);
-  --topo-hub-stroke: rgba(238, 140, 119, 0.74);
+  --topo-link: rgba(214, 198, 255, 0.24);
+  --topo-flow: rgba(0, 212, 255, 0.88);
+  --topo-bridge: rgba(168, 144, 255, 0.44);
+  --topo-node-bg: rgba(26, 12, 52, 0.72);
+  --topo-node-extra-bg: rgba(26, 12, 52, 0.52);
+  --topo-node-stroke: rgba(214, 198, 255, 0.26);
+  --topo-hub-stroke: rgba(0, 212, 255, 0.74);
 
-  --vortex-scrim: radial-gradient(circle at 50% 50%, rgba(12, 19, 28, 0.82) 0%, rgba(12, 19, 28, 0.62) 48%, rgba(4, 8, 13, 0.34) 100%);
-  --vortex-hint-bg: rgba(19, 27, 38, 0.92);
-  --vortex-hint-border: rgba(242, 238, 230, 0.16);
+  --vortex-scrim: radial-gradient(circle at 50% 50%, rgba(12, 6, 24, 0.86) 0%, rgba(27, 11, 54, 0.66) 48%, rgba(6, 2, 16, 0.42) 100%);
+  --vortex-hint-bg: rgba(21, 10, 42, 0.94);
+  --vortex-hint-border: rgba(214, 198, 255, 0.16);
 }
 
 *,
@@ -422,44 +429,38 @@ html.lg-webgl-active:not(.lg-webgl-paused) .stream-card-ali.is-risk[data-liquid-
   border-color: var(--coral-border);
 }
 
-/* Elevated overlays crossing other HTML text keep a crisp translucent CSS veil
- * + subtle backdrop-filter so DOM text underneath never bleeds sharply through. */
+/* Elevated overlays crossing other HTML text keep a restrained obsidian-crystal veil
+ * so DOM text underneath never bleeds sharply while retaining Pro rim refraction. */
 html.lg-webgl-active:not(.lg-webgl-paused) .workspace-popover[data-liquid-glass],
 html.lg-webgl-active:not(.lg-webgl-paused) .connect-glass-sheet[data-liquid-glass],
+html.lg-webgl-active:not(.lg-webgl-paused) .control-sheet[data-liquid-glass],
 html.lg-webgl-active:not(.lg-webgl-paused) .modal-sheet[data-liquid-glass],
 html.lg-webgl-active:not(.lg-webgl-paused) .trace-drawer[data-liquid-glass] {
-  background-color: rgba(244, 251, 250, 0.72);
-  -webkit-backdrop-filter: blur(18px) saturate(168%);
-  backdrop-filter: blur(18px) saturate(168%);
-  border-color: rgba(255, 255, 255, 0.42);
+  background-color: rgba(238, 250, 252, 0.56);
+  -webkit-backdrop-filter: blur(10px) saturate(145%);
+  backdrop-filter: blur(10px) saturate(145%);
+  border-color: rgba(255, 255, 255, 0.34);
 }
 
 :root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .workspace-popover[data-liquid-glass],
 :root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .connect-glass-sheet[data-liquid-glass],
+:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .control-sheet[data-liquid-glass],
 :root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .modal-sheet[data-liquid-glass],
 :root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .trace-drawer[data-liquid-glass] {
-  background-color: rgba(7, 21, 31, 0.78);
-  border-color: rgba(255, 255, 255, 0.24);
+  background-color: rgba(3, 8, 20, 0.58);
+  border-color: rgba(255, 255, 255, 0.16);
 }
 
-/* Sticky floating chrome (top nav pills + bottom composer) scrolls over live DOM cards,
- * so soften any HTML text passing underneath without hiding WebGL2 rim refraction. */
-html.lg-webgl-active:not(.lg-webgl-paused) .nb-tabs[data-liquid-glass],
-html.lg-webgl-active:not(.lg-webgl-paused) .nb-header .liquid-glass-btn[data-liquid-glass],
-html.lg-webgl-active:not(.lg-webgl-paused) .composer-pill[data-liquid-glass],
-html.lg-webgl-active:not(.lg-webgl-paused) .send-circle-btn[data-liquid-glass] {
-  background-color: rgba(232, 248, 247, 0.44);
-  -webkit-backdrop-filter: blur(12px) saturate(155%);
-  backdrop-filter: blur(12px) saturate(155%);
-}
-
-:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .nb-tabs[data-liquid-glass],
-:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .nb-header .liquid-glass-btn[data-liquid-glass],
-:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .composer-pill[data-liquid-glass],
-:root[data-theme="dark"].lg-webgl-active:not(.lg-webgl-paused) .send-circle-btn[data-liquid-glass] {
-  background-color: rgba(8, 34, 46, 0.48);
-  -webkit-backdrop-filter: blur(12px) saturate(155%);
-  backdrop-filter: blur(12px) saturate(155%);
+/* Pro Liquid Glass 3-Element Stage: ZERO milky frost layer on top of WebGL2 Snell lenses! */
+html.lg-webgl-active:not(.lg-webgl-paused) .corner-orb[data-liquid-glass],
+html.lg-webgl-active:not(.lg-webgl-paused) .focal-monolith[data-liquid-glass],
+html.lg-webgl-active:not(.lg-webgl-paused) .monolith-restore-pill[data-liquid-glass],
+html.lg-webgl-active:not(.lg-webgl-paused) .composer-pill[data-liquid-glass] {
+  background-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 :root[data-theme="light"].lg-webgl-active:not(.lg-webgl-paused) .nb-tab-indicator {
@@ -3737,4 +3738,1835 @@ html.lg-webgl-active:not(.lg-webgl-paused) .send-circle-btn[data-liquid-glass] {
 .user-handle-chip:hover {
   color: var(--ink);
   background: var(--hover-wash);
+}
+
+/* Multi-Domain Elastic Edge Federation, Endogenous Self-Trace & Socratic Grounding (101-E) */
+.edge-fed-card {
+  padding: 16px 20px;
+  border-radius: 22px;
+  margin-bottom: 18px;
+}
+
+.edge-morph-badge {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--lg-border-hair);
+  background: var(--lg-bg-inset);
+  color: var(--ink-soft);
+}
+
+.edge-morph-badge.is-active {
+  color: var(--sage);
+  border-color: color-mix(in srgb, var(--sage) 42%, transparent);
+}
+
+.edge-morph-badge.is-sharded {
+  color: var(--celadon);
+  border-color: color-mix(in srgb, var(--celadon) 42%, transparent);
+}
+
+.edge-morph-badge.is-index {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 48%, transparent);
+}
+
+.edge-morph-badge.is-recovery {
+  color: var(--coral);
+  border-color: var(--coral-border);
+}
+
+.edge-fed-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.edge-fed-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 13px;
+  background: var(--lg-bg-inset);
+  border: 1px solid var(--lg-border-hair);
+}
+
+.edge-fed-stat-label {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+.edge-fed-stat-val {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.edge-load-track {
+  margin-top: 10px;
+}
+
+.edge-peer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.edge-peer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 11px;
+  border-radius: 12px;
+  background: var(--lg-bg-inset);
+  border: 1px solid var(--lg-border-hair);
+  font-size: 11.5px;
+}
+
+.edge-peer-origin {
+  font-family: var(--font-mono);
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edge-peer-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.edge-modal-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.self-trace-details {
+  margin-top: 10px;
+  border-top: 1px solid var(--hairline);
+  padding-top: 7px;
+}
+
+.self-trace-summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--ink-muted);
+  list-style: none;
+  user-select: none;
+}
+
+.self-trace-summary::-webkit-details-marker {
+  display: none;
+}
+
+.self-trace-summary::before {
+  content: "▸ ";
+  opacity: 0.7;
+}
+
+.self-trace-details[open] .self-trace-summary::before {
+  content: "▾ ";
+}
+
+.self-trace-list {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.self-trace-row {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: var(--lg-bg-inset);
+}
+
+.socratic-inquiry-host {
+  margin-bottom: 12px;
+}
+
+.socratic-inquiry-card {
+  padding: 14px 17px;
+  border-radius: 20px;
+  border: 1px solid var(--coral-border);
+}
+
+.socratic-inquiry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--coral);
+  font-weight: 500;
+}
+
+.socratic-inquiry-meta {
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.socratic-inquiry-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.socratic-inquiry-input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .edge-fed-metrics {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===========================================================================
+ * Living Vortex + Pro Liquid Glass 3-Element Consciousness Stage Redesign
+ * =========================================================================== */
+
+/* Deep abyssal cobalt CSS fallback backdrop (when WebGL2 absent / reduced-motion) */
+:root[data-theme="dark"] .ocean-canvas-stage {
+  background:
+    radial-gradient(ellipse 68% 58% at 50% 50%, rgba(28, 88, 224, 0.34) 0%, rgba(11, 42, 118, 0.28) 34%, rgba(7, 19, 38, 0.85) 68%, #03060f 100%),
+    radial-gradient(circle 42% at 34% 46%, rgba(56, 189, 248, 0.20) 0%, transparent 66%),
+    radial-gradient(circle 36% at 66% 54%, rgba(255, 107, 87, 0.14) 0%, transparent 64%),
+    linear-gradient(180deg, #03060f 0%, #071326 52%, #03060f 100%);
+}
+
+:root[data-theme="dark"] .ocean-canvas-img {
+  opacity: 0.16;
+  filter: saturate(0.55) brightness(0.45) contrast(1.18);
+}
+
+:root[data-theme="dark"] .portal-abyss-wash {
+  background:
+    radial-gradient(ellipse 72% 62% at 50% 48%, rgba(24, 82, 214, 0.30) 0%, rgba(7, 19, 38, 0.90) 62%, #03060f 100%);
+}
+
+/* Full-viewport serene 3-element shell (zero scrolling clutter in default monolith view) */
+.vortex-stage-shell {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  max-width: none;
+  margin: 0;
+}
+
+.intake-particle-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* ELEMENT 1: Corner Orbs Only (no centered multi-tab bar, strict iOS safe-area) */
+.corner-orbs-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  max-width: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding:
+    max(18px, calc(env(safe-area-inset-top) + 10px))
+    max(22px, calc(env(safe-area-inset-right) + 16px))
+    12px
+    max(22px, calc(env(safe-area-inset-left) + 16px));
+  pointer-events: none;
+  z-index: 40;
+  background: transparent;
+}
+
+.corner-orbs-header .nb-left-corner,
+.corner-orbs-header .nb-right {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.corner-orb {
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--ink);
+  transition: transform 0.28s var(--spring), color 0.2s ease;
+}
+
+.corner-orb:hover {
+  transform: scale(1.06);
+}
+
+.corner-orb:active {
+  transform: scale(0.95);
+}
+
+.corner-orb .nb-brand-coral {
+  width: 21px;
+  height: 21px;
+  color: var(--coral);
+}
+
+/* Whisper corner status dot beside top-left coral orb (quiet by default, reveals on hover/focus) */
+.whisper-corner-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  opacity: 0.62;
+  transition: opacity 0.24s ease, color 0.24s ease;
+  text-shadow: var(--lg-canvas-shadow);
+}
+
+.whisper-corner-dot:hover,
+.whisper-corner-dot:focus-visible,
+.whisper-corner-dot[aria-expanded="true"] {
+  opacity: 1;
+  color: var(--ink);
+}
+
+.whisper-corner-dot .dialogue-status-text {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sr-whisper {
+  display: none;
+}
+
+/* Floating connect popover pinned quietly beneath top-left orb when explicitly clicked */
+.vortex-stage-main .connect-glass-sheet {
+  position: fixed;
+  top: max(72px, calc(env(safe-area-inset-top) + 64px));
+  left: max(22px, calc(env(safe-area-inset-left) + 16px));
+  width: min(390px, calc(100vw - 32px));
+  border-radius: 28px;
+  z-index: 44;
+  margin: 0;
+}
+
+/* ELEMENT 2: Centered Serene Focal Monolith Stage (80%+ breathing room for the Vortex) */
+.vortex-stage-main {
+  flex: 1;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.vortex-dialogue-stage {
+  flex: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding:
+    max(82px, calc(env(safe-area-inset-top) + 70px))
+    max(20px, calc(env(safe-area-inset-right) + 16px))
+    max(106px, calc(env(safe-area-inset-bottom) + 94px))
+    max(20px, calc(env(safe-area-inset-left) + 16px));
+}
+
+.monolith-stage {
+  width: 100%;
+  max-width: 560px;
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  z-index: 10;
+}
+
+.monolith-host {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+}
+
+.monolith-host.is-empty {
+  min-height: 0;
+}
+
+/* Quiet floating whisper pill for older turns beyond active vortex window */
+.vortex-older-pill {
+  align-self: center;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--lg-border-hair);
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  opacity: 0.76;
+  transition: opacity 0.2s ease, color 0.2s ease, transform 0.22s var(--spring);
+}
+
+.vortex-older-pill:hover {
+  opacity: 1;
+  color: var(--ink);
+  transform: translateY(-1px);
+}
+
+/* Right-aligned sleek Pro Liquid Glass user dialogue bubble rising toward the vortex */
+.vortex-bubble-user {
+  align-self: flex-end;
+  max-width: min(82%, 440px);
+  padding: 11px 18px;
+  border-radius: 24px 24px 8px 24px;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  line-height: 1.56;
+  letter-spacing: 0.005em;
+  color: var(--ink);
+  text-shadow: var(--lg-text-shadow);
+  white-space: pre-wrap;
+  word-break: break-word;
+  transform-origin: 85% 100%;
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+
+.vortex-bubble-user.is-user-emerge {
+  animation: userBubbleRise 0.44s var(--spring) both;
+}
+
+@keyframes userBubbleRise {
+  0% {
+    opacity: 0.25;
+    transform: translate3d(0, 28px, 0) scale(0.84);
+  }
+  32% {
+    opacity: 0.96;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Softly receding prior exchange drifting above the active focal monolith for real dialogue depth */
+.vortex-bubble-receding {
+  align-self: flex-start;
+  width: 100%;
+  max-width: 92%;
+  border-radius: 26px 26px 26px 10px;
+  padding: 13px 19px;
+  color: var(--ink-soft);
+  text-shadow: var(--lg-text-shadow);
+  opacity: 0.62;
+  transform: scale(0.955);
+  transform-origin: 50% 100%;
+  cursor: pointer;
+  transition: opacity 0.24s ease, transform 0.26s var(--spring);
+}
+
+.vortex-bubble-user.is-receding {
+  opacity: 0.56;
+  transform: scale(0.94);
+  cursor: pointer;
+}
+
+.vortex-bubble-receding:hover,
+.vortex-bubble-user.is-receding:hover {
+  opacity: 0.92;
+  transform: scale(0.985);
+}
+
+.vortex-receding-text {
+  font-size: 13.5px;
+  line-height: 1.52;
+  color: var(--ink-soft);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+/* Live translucent Liquid Glass thinking jewel surfacing from the vortex center while reasoning */
+.vortex-thinking-bubble {
+  align-self: flex-start;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transform-origin: 50% 50%;
+  animation: emergeFromVortex 0.42s var(--spring) both;
+}
+
+.vortex-thinking-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(232, 240, 250, 0.84);
+  animation: thinkingPulse 1.3s ease-in-out infinite;
+}
+
+.vortex-thinking-dot:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.vortex-thinking-dot:nth-child(3) {
+  animation-delay: 0.36s;
+  background: rgba(223, 108, 93, 0.85);
+}
+
+@keyframes thinkingPulse {
+  0%, 80%, 100% {
+    opacity: 0.28;
+    transform: scale(0.76);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+}
+
+/* Active Apple-style Pro Liquid Glass Squircle Dialogue Monolith emerging straight from the Vortex */
+.focal-monolith {
+  position: relative;
+  width: 100%;
+  border-radius: 36px;
+  padding: 24px 29px 26px;
+  color: var(--ink);
+  text-shadow: var(--lg-text-shadow);
+  transform-origin: 50% 62%;
+  animation: monolithFloatIn 0.36s var(--spring) both;
+}
+
+.focal-monolith.is-emerging-from-vortex {
+  animation: emergeFromVortex 0.62s cubic-bezier(0.18, 1.08, 0.30, 1) both;
+}
+
+.focal-monolith.is-emerging-from-vortex::after {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 48px;
+  pointer-events: none;
+  border: 1px solid rgba(214, 228, 246, 0.24);
+  animation: vortexHaloExpand 0.72s ease-out forwards;
+}
+
+.focal-monolith.is-emerging-from-vortex .monolith-body {
+  animation: monolithTextSurface 0.50s ease-out both;
+}
+
+.focal-monolith.is-dissolving-to-vortex {
+  pointer-events: none;
+  animation: dissolveToVortex 0.24s cubic-bezier(0.4, 0, 0.8, 0.6) forwards;
+}
+
+.focal-monolith.is-risk {
+  --coral-rim: 1;
+}
+
+@keyframes monolithFloatIn {
+  from {
+    opacity: 0.96;
+    transform: translate3d(0, 8px, 0) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes emergeFromVortex {
+  0% {
+    opacity: 0.88;
+    transform: translate3d(0, 32px, 0) scale(0.80) rotate(-0.8deg);
+    filter: blur(0.6px);
+  }
+  38% {
+    opacity: 0.99;
+    filter: blur(0);
+  }
+  74% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.01) rotate(0.10deg);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    filter: blur(0);
+  }
+}
+
+@keyframes vortexHaloExpand {
+  0% {
+    opacity: 0.44;
+    transform: scale(0.86);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes monolithTextSurface {
+  0% {
+    opacity: 0.86;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes dissolveToVortex {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0.08;
+    transform: translate3d(0, 38px, 0) scale(0.68) rotate(1.2deg);
+  }
+}
+
+.monolith-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.monolith-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: var(--ink-muted);
+}
+
+.monolith-identity span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.monolith-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.monolith-icon-btn {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.monolith-icon-btn:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="light"] .monolith-icon-btn:hover {
+  background: rgba(12, 33, 40, 0.08);
+  border-color: rgba(12, 33, 40, 0.14);
+}
+
+.monolith-prompt-echo {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--hairline);
+  word-break: break-word;
+}
+
+.monolith-body {
+  font-family: var(--font-sans);
+  font-size: 15.5px;
+  line-height: 1.72;
+  letter-spacing: 0.005em;
+  color: var(--ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Expanded history stack (only when user clicks toggle or swipes up on monolith) */
+.monolith-host.is-history-open {
+  max-height: calc(100dvh - 210px);
+  overflow-y: auto;
+  padding: 4px 2px 10px;
+  scrollbar-width: none;
+  align-items: stretch;
+}
+
+.monolith-host.is-history-open::-webkit-scrollbar {
+  display: none;
+}
+
+.history-header-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 4px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  text-shadow: var(--lg-canvas-shadow);
+}
+
+.history-turn-card {
+  border-radius: 28px;
+  padding: 16px 22px;
+  cursor: pointer;
+  transition: transform 0.2s ease;
+}
+
+.history-turn-card:hover {
+  transform: translateY(-1px);
+}
+
+.history-turn-card.is-user-turn {
+  align-self: flex-end;
+  max-width: 82%;
+  padding: 11px 18px;
+  border-radius: 24px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.history-turn-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-bottom: 6px;
+}
+
+.history-turn-text {
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Tiny floating restore jewel shown when monolith is dismissed back into the Vortex */
+.monolith-restore-pill {
+  position: fixed;
+  bottom: max(92px, calc(env(safe-area-inset-bottom) + 84px));
+  left: 50%;
+  transform: translateX(-50%);
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--lg-border-hair);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  z-index: 28;
+  transition: transform 0.24s var(--spring), color 0.2s ease;
+}
+
+.monolith-restore-pill:hover {
+  color: var(--ink);
+  transform: translateX(-50%) scale(1.04);
+}
+
+/* ELEMENT 3: Single Razor-Clean Bottom Pro Liquid Glass Input Pill */
+.vortex-dialogue-stage .composer-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding:
+    12px
+    max(18px, calc(env(safe-area-inset-right) + 14px))
+    max(24px, calc(env(safe-area-inset-bottom) + 16px))
+    max(18px, calc(env(safe-area-inset-left) + 14px));
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 35;
+}
+
+.vortex-dialogue-stage .composer-dock::before {
+  display: none;
+}
+
+.vortex-dialogue-stage .composer-row {
+  pointer-events: auto;
+  width: min(520px, 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+}
+
+.vortex-dialogue-stage .composer-pill {
+  width: 100%;
+  height: 54px;
+  border-radius: 999px;
+  padding: 0 7px 0 22px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vortex-dialogue-stage .composer-pill input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 15px;
+  letter-spacing: 0.01em;
+  outline: none;
+  text-shadow: var(--lg-text-shadow);
+}
+
+.vortex-dialogue-stage .composer-pill input::placeholder {
+  color: var(--ink-muted);
+  opacity: 0.78;
+}
+
+.send-inline-orb {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.10);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.52);
+  transition: transform 0.22s var(--spring), background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.send-inline-orb:hover,
+.composer-pill:focus-within .send-inline-orb {
+  background: rgba(223, 108, 93, 0.22);
+  border-color: rgba(223, 108, 93, 0.56);
+  color: #ffffff;
+  transform: scale(1.04);
+}
+
+.send-inline-orb:active {
+  transform: scale(0.93);
+}
+
+:root[data-theme="light"] .send-inline-orb {
+  border-color: rgba(12, 33, 40, 0.14);
+  background: rgba(255, 255, 255, 0.42);
+  color: var(--ink);
+}
+
+:root[data-theme="light"] .vortex-thinking-dot {
+  background: rgba(12, 33, 40, 0.58);
+}
+
+:root[data-theme="light"] .vortex-thinking-dot:nth-child(3) {
+  background: rgba(191, 78, 63, 0.85);
+}
+
+/* Socratic Inquiry Grounding Card inside monolith stage */
+.monolith-stage .socratic-inquiry-host {
+  width: 100%;
+  margin: 0;
+}
+
+.monolith-stage .socratic-inquiry-card {
+  border-radius: 32px;
+  padding: 20px 24px;
+}
+
+/* Slide-Over Pro Liquid Glass Control Sheet (left side, opens from top-left Coral orb) */
+.control-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: var(--drawer-scrim);
+  display: flex;
+  justify-content: flex-start;
+  align-items: stretch;
+  padding:
+    max(14px, env(safe-area-inset-top))
+    max(14px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom))
+    max(14px, env(safe-area-inset-left));
+}
+
+.vortex-dialogue-stage {
+  transition: opacity 0.24s ease, filter 0.24s ease;
+}
+
+.vortex-dialogue-stage.is-sheet-dimmed {
+  opacity: 0.16;
+  filter: blur(4px);
+  pointer-events: none;
+}
+
+.control-sheet {
+  width: min(560px, 100%);
+  height: 100%;
+  border-radius: 34px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 22px 24px 20px;
+  background: rgba(7, 13, 24, 0.72);
+  box-shadow: var(--lg-shadow);
+  animation: slideSheetIn 0.28s var(--spring) both;
+}
+
+:root[data-theme="light"] .control-sheet {
+  background: rgba(242, 249, 251, 0.78);
+}
+
+@keyframes slideSheetIn {
+  from {
+    opacity: 0.98;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.control-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.control-sheet-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: var(--ink);
+}
+
+.sheet-tabs {
+  align-self: flex-start;
+  margin-bottom: 16px;
+  flex-shrink: 0;
+}
+
+.control-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+
+.control-sheet-body .zone-panel {
+  padding: 0 0 18px;
+  min-height: auto;
+  animation: none;
+  opacity: 1;
+}
+
+.control-sheet-body .editorial-head {
+  padding-top: 2px;
+}
+
+/* Keep demo simulator dock unobtrusive when ?demo=1 */
+.vortex-dialogue-stage .demo-sim-dock {
+  position: fixed;
+  bottom: max(88px, calc(env(safe-area-inset-bottom) + 80px));
+  right: max(18px, calc(env(safe-area-inset-right) + 14px));
+  z-index: 30;
+  font-size: 11px;
+  opacity: 0.72;
+}
+
+/* Responsive mobile viewport (390x844 iOS Safari polish, zero overlap) */
+@media (max-width: 640px) {
+  .corner-orbs-header {
+    padding:
+      max(14px, calc(env(safe-area-inset-top) + 8px))
+      max(14px, calc(env(safe-area-inset-right) + 10px))
+      10px
+      max(14px, calc(env(safe-area-inset-left) + 10px));
+  }
+
+  .corner-orb {
+    width: 39px;
+    height: 39px;
+  }
+
+  .whisper-corner-dot .dialogue-status-text {
+    max-width: 116px;
+    font-size: 10.5px;
+  }
+
+  .vortex-bubble-user {
+    max-width: 88%;
+    padding: 10px 15px;
+    font-size: 14px;
+    border-radius: 20px 20px 7px 20px;
+  }
+
+  .vortex-bubble-receding {
+    max-width: 96%;
+    padding: 11px 15px;
+    border-radius: 22px 22px 22px 8px;
+  }
+
+  .focal-monolith {
+    border-radius: 30px;
+    padding: 19px 21px 21px;
+  }
+
+  .monolith-body {
+    font-size: 15px;
+    line-height: 1.66;
+  }
+
+  .vortex-dialogue-stage .composer-pill {
+    height: 50px;
+    padding: 0 6px 0 18px;
+  }
+
+  .send-inline-orb {
+    width: 38px;
+    height: 38px;
+  }
+
+  .control-sheet-backdrop {
+    padding:
+      max(10px, env(safe-area-inset-top))
+      max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
+  }
+
+  .control-sheet {
+    border-radius: 28px;
+    padding: 16px 16px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .focal-monolith,
+  .focal-monolith::before,
+  .focal-monolith.is-emerging-from-vortex::after,
+  .focal-monolith.is-emerging-from-vortex .monolith-body,
+  .vortex-bubble-user,
+  .vortex-thinking-bubble,
+  .vortex-thinking-dot,
+  .control-sheet,
+  .control-sheet-backdrop {
+    animation: none !important;
+  }
+}
+
+/* ============================================================================
+ * rufa v1.1 — Purple Fluid, Electric Blue Radial Emergence & Muse Settings
+ * ============================================================================ */
+
+.rufa-legacy-hidden {
+  display: none !important;
+}
+
+.rufa-purple-stage .rufa-fluid-wash {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(65% 58% at 50% 44%, rgba(90, 44, 178, 0.44) 0%, rgba(27, 11, 54, 0.85) 54%, #0c0618 100%);
+}
+
+:root[data-theme="light"] .rufa-purple-stage .rufa-fluid-wash {
+  background:
+    radial-gradient(68% 60% at 50% 44%, #f4f0ff 0%, #dcd0ff 56%, #c8b6ff 100%);
+}
+
+/* Pure geometric mirrored asymmetric Delta Δ badges */
+.rufa-delta-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: #000000;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="light"] .rufa-delta-badge {
+  background: #000000;
+  color: #ffffff;
+  border-color: rgba(0, 0, 0, 0.16);
+  box-shadow: 0 6px 18px rgba(27, 11, 54, 0.18);
+}
+
+.rufa-delta-svg {
+  width: 21px;
+  height: 21px;
+  display: block;
+}
+
+.rufa-mini-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: #000000;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Minimalist Purple Fluid Cover Portal */
+.rufa-portal-stage .portal-abyss-wash {
+  background:
+    radial-gradient(56% 52% at 50% 46%, rgba(88, 40, 178, 0.46) 0%, rgba(27, 11, 54, 0.88) 54%, #0c0618 100%);
+}
+
+:root[data-theme="light"] .rufa-portal-stage .portal-abyss-wash {
+  background:
+    radial-gradient(62% 56% at 50% 46%, #f6f2ff 0%, #dfd2ff 54%, #c8b6ff 100%);
+}
+
+.rufa-title-layer {
+  align-items: flex-start;
+  padding-top: min(17vh, 140px);
+}
+
+.rufa-wordmark {
+  font-family: var(--font-sans);
+  font-size: clamp(3rem, 7.6vw, 5.4rem);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  text-transform: lowercase;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+  color: var(--ink);
+  text-shadow: 0 12px 36px rgba(12, 6, 24, 0.45);
+}
+
+.rufa-ver-pill {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 123, 255, 0.18);
+  border: 1px solid rgba(0, 212, 255, 0.44);
+  color: #7ee4ff;
+  vertical-align: middle;
+}
+
+:root[data-theme="light"] .rufa-ver-pill {
+  background: rgba(0, 123, 255, 0.12);
+  border-color: rgba(0, 123, 255, 0.34);
+  color: #005fcc;
+}
+
+.rufa-core-btn {
+  width: 118px;
+  height: 118px;
+  border-radius: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rufa-core-emblem {
+  width: 82px;
+  height: 82px;
+  border-radius: 24px;
+  background: #000000;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    0 20px 54px rgba(0, 0, 0, 0.56),
+    0 0 0 1px rgba(0, 178, 255, 0.28);
+  transition: transform 0.28s var(--spring), box-shadow 0.28s ease;
+}
+
+.rufa-core-btn:hover .rufa-core-emblem {
+  transform: scale(1.06);
+  box-shadow:
+    0 24px 64px rgba(0, 123, 255, 0.32),
+    0 0 0 1.5px rgba(0, 212, 255, 0.62);
+}
+
+.rufa-core-delta {
+  width: 46px;
+  height: 46px;
+}
+
+.rufa-portal-dock {
+  width: min(560px, calc(100vw - 32px));
+  gap: 10px;
+}
+
+.rufa-edge-connect-bar {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1.25fr 1fr auto;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 18px;
+  background: rgba(16, 8, 34, 0.72);
+  border: 1px solid rgba(214, 198, 255, 0.16);
+  box-shadow: 0 16px 40px rgba(4, 1, 12, 0.42);
+}
+
+:root[data-theme="light"] .rufa-edge-connect-bar {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(27, 11, 54, 0.12);
+  box-shadow: 0 12px 32px rgba(27, 11, 54, 0.12);
+}
+
+.rufa-portal-input {
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  outline: none;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+:root[data-theme="light"] .rufa-portal-input {
+  background: rgba(27, 11, 54, 0.05);
+}
+
+.rufa-portal-input:focus {
+  border-color: rgba(0, 178, 255, 0.68);
+  background: rgba(255, 255, 255, 0.10);
+}
+
+.rufa-electric-btn,
+.rufa-electric-chip {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: none;
+  background: var(--electric-grad);
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(0, 123, 255, 0.36);
+  transition: transform 0.2s var(--spring), filter 0.2s ease, box-shadow 0.2s ease;
+}
+
+.rufa-electric-chip {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+}
+
+.rufa-electric-btn:hover,
+.rufa-electric-chip:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 28px rgba(0, 178, 255, 0.44);
+}
+
+.rufa-electric-btn:active,
+.rufa-electric-chip:active {
+  transform: scale(0.96);
+}
+
+.rufa-local-entry-row {
+  margin-top: 2px;
+}
+
+/* Clean Minimalist Corner Buttons & Flat Panels (ZERO liquid-glass overuse!) */
+.rufa-corner-btn,
+.nb-right .theme-toggle-btn.rufa-corner-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--hairline-strong);
+  background: rgba(16, 8, 34, 0.72);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.2s var(--spring), border-color 0.2s ease, background-color 0.2s ease;
+}
+
+#btnOpenControlSheet.rufa-corner-btn {
+  background: #000000;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+}
+
+:root[data-theme="light"] .rufa-corner-btn,
+:root[data-theme="light"] .nb-right .theme-toggle-btn.rufa-corner-btn {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(27, 11, 54, 0.12);
+  color: var(--ink);
+}
+
+:root[data-theme="light"] #btnOpenControlSheet.rufa-corner-btn {
+  background: #000000;
+  color: #ffffff;
+  border-color: rgba(0, 0, 0, 0.18);
+}
+
+.rufa-corner-btn:hover {
+  transform: scale(1.05);
+  border-color: rgba(0, 178, 255, 0.56);
+}
+
+.rufa-flat-panel {
+  background: var(--muse-sheet-bg);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.rufa-flat-card {
+  background: var(--muse-group-bg);
+  border: 1px solid var(--muse-sep);
+  border-radius: 16px;
+}
+
+.rufa-flat-chip,
+.rufa-subtle-chip {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--muse-group-bg);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: border-color 0.18s ease, color 0.18s ease;
+}
+
+.rufa-subtle-chip:hover,
+.rufa-flat-chip:hover {
+  color: var(--ink);
+  border-color: rgba(0, 178, 255, 0.52);
+}
+
+/* Solid Electric Blue Send Button inside Right Side of Pro Liquid Glass Input Pill */
+.send-inline-orb.rufa-electric-send {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #007bff 0%, #00b8ff 52%, #00d4ff 100%) !important;
+  color: #ffffff !important;
+  box-shadow:
+    0 4px 16px rgba(0, 123, 255, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+.send-inline-orb.rufa-electric-send:hover,
+.composer-pill:focus-within .send-inline-orb.rufa-electric-send {
+  filter: brightness(1.09);
+  transform: scale(1.06);
+  box-shadow:
+    0 6px 22px rgba(0, 212, 255, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.52);
+}
+
+.send-inline-orb.rufa-electric-send:active {
+  transform: scale(0.93);
+}
+
+/* 3-Stage Dialogue Emergence:
+ * Stage 1: Vortex contracts inward (WebGL2 uVortexEnergy + uCoreContract)
+ * Stage 2: Card materializes from vortex center as Pure Transparent Pro Liquid Glass
+ * Stage 3: Radial Gradient Electric Blue expands outward from center while stabilizing typography
+ */
+.focal-monolith.rufa-electric-card {
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  box-shadow:
+    0 22px 58px rgba(0, 74, 186, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48);
+}
+
+.focal-monolith.rufa-electric-card > :not(.rufa-electric-fill) {
+  position: relative;
+  z-index: 1;
+}
+
+.rufa-electric-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(135deg, rgba(0, 110, 245, 0.94) 0%, rgba(0, 152, 255, 0.90) 54%, rgba(0, 204, 255, 0.88) 100%);
+  clip-path: circle(150% at 50% 50%);
+}
+
+.focal-monolith.rufa-electric-card.is-emerging-from-vortex .rufa-electric-fill {
+  animation: electricBlueRadialFill 0.82s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes electricBlueRadialFill {
+  0% {
+    clip-path: circle(0% at 50% 50%);
+    opacity: 0.12;
+  }
+  30% {
+    clip-path: circle(0% at 50% 50%);
+    opacity: 0.24;
+  }
+  100% {
+    clip-path: circle(150% at 50% 50%);
+    opacity: 1;
+  }
+}
+
+.focal-monolith.rufa-electric-card,
+.focal-monolith.rufa-electric-card .monolith-body,
+.focal-monolith.rufa-electric-card .monolith-identity,
+.focal-monolith.rufa-electric-card .monolith-icon-btn {
+  color: #ffffff;
+  text-shadow: 0 1px 6px rgba(0, 28, 84, 0.34);
+}
+
+.focal-monolith.rufa-electric-card .monolith-identity {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.focal-monolith.rufa-electric-card .monolith-icon-btn {
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.focal-monolith.rufa-electric-card .monolith-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.32);
+  color: #ffffff;
+}
+
+.focal-monolith.rufa-electric-card .self-trace-summary,
+.focal-monolith.rufa-electric-card .self-trace-row {
+  color: rgba(240, 248, 255, 0.88);
+}
+
+.vortex-bubble-user.rufa-user-bubble {
+  background: rgba(26, 14, 54, 0.72);
+  border: 1px solid rgba(214, 198, 255, 0.22);
+  color: var(--ink);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+:root[data-theme="light"] .vortex-bubble-user.rufa-user-bubble {
+  background: rgba(255, 255, 255, 0.80);
+  border-color: rgba(27, 11, 54, 0.12);
+}
+
+.vortex-bubble-receding.rufa-receding-card {
+  background: rgba(22, 11, 46, 0.62);
+  border: 1px solid rgba(214, 198, 255, 0.16);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+:root[data-theme="light"] .vortex-bubble-receding.rufa-receding-card {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(27, 11, 54, 0.10);
+}
+
+/* Muse-Style iOS Native Grouped List Settings Sheet */
+.rufa-muse-sheet {
+  background: var(--muse-sheet-bg);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: var(--shadow-drawer);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+.muse-sheet-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.muse-tabs {
+  position: relative;
+  background: var(--muse-group-bg);
+  border: 1px solid var(--muse-sep);
+  border-radius: 12px;
+  padding: 3px;
+}
+
+.muse-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.muse-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.muse-group-title {
+  padding: 0 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.muse-list {
+  background: var(--muse-group-bg);
+  border: 1px solid var(--muse-sep);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.muse-row {
+  min-height: 46px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--muse-sep);
+}
+
+.muse-row:last-child {
+  border-bottom: none;
+}
+
+.muse-row-label {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.muse-row-val {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muse-row-val.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.muse-inline-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--muse-sep);
+  background: rgba(0, 0, 0, 0.14);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  text-align: right;
+  outline: none;
+}
+
+:root[data-theme="light"] .muse-inline-input {
+  background: rgba(27, 11, 54, 0.04);
+}
+
+.muse-inline-input:focus {
+  border-color: rgba(0, 178, 255, 0.65);
+}
+
+.muse-inline-pair {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.muse-row-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.muse-status-pill {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(164, 148, 203, 0.16);
+  color: var(--ink-muted);
+}
+
+.muse-status-pill.is-connected {
+  background: rgba(0, 163, 255, 0.20);
+  color: #5cd8ff;
+}
+
+:root[data-theme="light"] .muse-status-pill.is-connected {
+  background: rgba(0, 123, 255, 0.14);
+  color: #005fcc;
+}
+
+.muse-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+:root[data-theme="light"] .muse-segment {
+  background: rgba(27, 11, 54, 0.07);
+}
+
+.muse-seg-btn {
+  height: 28px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.muse-seg-btn.is-active,
+.muse-seg-btn.active {
+  background: var(--electric-grad);
+  color: #ffffff;
+}
+
+.muse-toggle-btn {
+  min-width: 44px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(164, 148, 203, 0.24);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.muse-toggle-btn.is-on {
+  background: var(--electric-grad);
+  color: #ffffff;
+}
+
+.muse-sublist {
+  padding: 0 14px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.muse-audit-list {
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.muse-audit-empty {
+  padding: 14px;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+.muse-audit-row {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--muse-sep);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.muse-audit-row:last-child {
+  border-bottom: none;
+}
+
+.muse-audit-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.muse-audit-tag.is-allow {
+  background: rgba(0, 178, 255, 0.18);
+  color: #5cd8ff;
+}
+
+.muse-audit-tag.is-block {
+  background: rgba(244, 63, 94, 0.22);
+  color: #fda4af;
+}
+
+:root[data-theme="light"] .muse-audit-tag.is-allow {
+  color: #005fcc;
+}
+
+:root[data-theme="light"] .muse-audit-tag.is-block {
+  color: #be123c;
+}
+
+@media (max-width: 640px) {
+  .rufa-edge-connect-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .muse-row {
+    flex-wrap: wrap;
+  }
+
+  .muse-inline-input {
+    text-align: left;
+  }
 }

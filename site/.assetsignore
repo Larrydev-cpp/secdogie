@@ -1,4 +1,9 @@
 worker.js
+edge_brain_do.js
+edge_crawler.js
+r2_plate_reader.js
+edge_federation.js
+elastic_morph.js
 wrangler.toml
 package.json
 package-lock.json

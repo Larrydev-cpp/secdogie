@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=secdogie Studio
-GenericName=Companion
-Comment=Your companion and the mesh of your own devices
+Name=rufa
+GenericName=Artificial Life Intelligence
+Comment=rufa v1.1 — Local-first Artificial Life Intelligence & W&P Edge Brain
 Exec=secdogie-studio
 Icon=secdogie-studio
 Terminal=false

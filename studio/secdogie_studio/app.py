@@ -1173,13 +1173,13 @@ def setup_tray(app, bridge):
         return None
     icon = _load_studio_icon()
     tray = QSystemTrayIcon(icon, app)
-    tray.setToolTip("SecDogie · Tidal Coral")
+    tray.setToolTip("rufa v1.1")
     menu = QMenu()
-    open_act = menu.addAction("打开 SecDogie / Open")
+    open_act = menu.addAction("打开 rufa / Open")
     open_act.triggered.connect(bridge.openHome)
     hide_act = menu.addAction("最小化到状态栏 / Minimize to Tray")
     hide_act.triggered.connect(bridge.minimizeToTray)
-    theme_act = menu.addAction("切换浅/深主题 / Toggle Theme")
+    theme_act = menu.addAction("切换暗紫/亮紫主题 / Toggle Theme")
     theme_act.triggered.connect(
         lambda: bridge.setTheme("light" if bridge.presence.theme == "dark" else "dark")
     )
@@ -1210,10 +1210,10 @@ def setup_tray(app, bridge):
             notified[0] = True
             en = getattr(bridge.presence, "lang", "zh") == "en"
             tray.showMessage(
-                "SecDogie",
-                "Running in the status bar. Click the Coral icon anytime to reopen."
+                "rufa",
+                "Running in the status bar. Click the rufa Δ icon anytime to reopen."
                 if en else
-                "已最小化到状态栏，后台仍在持续运行。点击珊瑚图标可随时打开。",
+                "已最小化到状态栏，后台仍在持续运行。点击 rufa Δ 图标可随时打开。",
                 icon,
                 2600,
             )
@@ -1236,7 +1236,8 @@ def run_gui(root: Path, *, kdf: str = "moderate") -> int:
     Bridge = bridge_class()
 
     app = _AppCls.instance() or _AppCls([])
-    app.setApplicationName("SecDogie")
+    app.setApplicationName("rufa")
+    app.setApplicationVersion("1.1.0")
     app.setWindowIcon(_load_studio_icon())
     app.setQuitOnLastWindowClosed(False)  # closing/minimizing keeps Studio alive in the status bar tray
     load_fonts(app)

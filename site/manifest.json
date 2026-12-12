@@ -1,25 +1,25 @@
 {
-  "name": "SecDogie — Artificial Life Intelligence",
-  "short_name": "SecDogie",
-  "description": "24/7 local-first Artificial Life Intelligence with proactive dialogue stream, 16K VSA memory, 30B anchor sync, and zero cloud plaintext.",
+  "name": "rufa — Artificial Life Intelligence",
+  "short_name": "rufa",
+  "description": "rufa v1.1 — 24/7 local-first & W&P edge Artificial Life Intelligence with 15B dynamic-decay memory, SDMEM001 v4 R2 plates, and zero cloud plaintext.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#FAF7F2",
-  "theme_color": "#FAF7F2",
+  "background_color": "#0C0618",
+  "theme_color": "#0C0618",
   "icons": [
+    {
+      "src": "./assets/rufa-delta.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
     {
       "src": "./assets/apple-touch-icon.png",
       "sizes": "180x180",
       "type": "image/png",
       "purpose": "any"
-    },
-    {
-      "src": "./assets/coral-icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
     }
   ]
 }

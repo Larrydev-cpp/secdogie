@@ -269,6 +269,7 @@ class FrontierReasoningResult:
     elapsed_ms: float = 0.0
     outcome: str = ""
     knowledge_gap: dict[str, Any] | None = None
+    arc_decision: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -279,6 +280,7 @@ class FrontierReasoningResult:
             "outcome": self.outcome,
             "answer": self.answer,
             "knowledge_gap": dict(self.knowledge_gap) if self.knowledge_gap is not None else None,
+            "arc_decision": dict(self.arc_decision) if self.arc_decision is not None else None,
             "solution_ops": list(self.solution_ops),
             "expanded_ops": list(self.expanded_ops),
             "compressed_ops": list(self.compressed_ops),
@@ -795,6 +797,9 @@ class UnifiedFrontierReasoner:
         limits: SandboxLimits | None = None,
         seed: int = 261012,
         on_knowledge_gap: Any = None,
+        self_model: Any = None,
+        socratic_gate: Any = None,
+        fork_manager: Any = None,
     ) -> None:
         self.node_id = str(node_id)
         self.dim = int(dim)
@@ -821,6 +826,11 @@ class UnifiedFrontierReasoner:
         self.codebook = codebook if codebook is not None else CleanupCodebook()
         self.verifier = verifier_loop if verifier_loop is not None else SymbolicVerifierLoop(limits=self.limits)
         self.on_knowledge_gap = on_knowledge_gap
+        self.self_model = self_model
+        from .socratic_arc import DynamicSocraticArcGate
+
+        self.socratic_gate = socratic_gate if socratic_gate is not None else DynamicSocraticArcGate()
+        self.fork_manager = fork_manager
         self._state_lock = threading.Lock()
         self.pending_knowledge_gaps: list[dict[str, Any]] = []
         self._gap_ids_seen: set[str] = set()
@@ -2610,6 +2620,26 @@ class UnifiedFrontierReasoner:
         )
         solved_flag = bool(verified_sym or grounded_mem)
         score = 1.0 if verified_sym else (float(grounded_hits[0]["similarity"]) if grounded_mem else 0.0)
+        self_entropy = (
+            float(self.self_model.epistemic_entropy())
+            if self.self_model is not None and hasattr(self.self_model, "epistemic_entropy")
+            else (0.05 if verified_sym else (max(0.05, 1.0 - score) if grounded_mem else 0.72))
+        )
+        self_surprise = (
+            float(self.self_model.current_surprise())
+            if self.self_model is not None and hasattr(self.self_model, "current_surprise")
+            else min(1.0, float(hrm_res.final_residual))
+        )
+        ver_conf = 1.0 if verified_sym else (score if grounded_mem else 0.15)
+        arc_dec = self.socratic_gate.evaluate(
+            epistemic_entropy=0.05 if verified_sym else max(1.0 - ver_conf, 0.5 * self_entropy),
+            surprise=self_surprise,
+            verification_confidence=ver_conf,
+            hypothesis_conflict=0.0,
+            resource_pressure=0.0,
+            internal_resolvability=0.95 if (verified_sym or grounded_mem or gap_payload is not None) else 0.4,
+            target_dimension="query",
+        )
         return FrontierReasoningResult(
             task_id=task_id,
             domain="query",
@@ -2646,6 +2676,7 @@ class UnifiedFrontierReasoner:
             elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 4),
             outcome=outcome,
             knowledge_gap=gap_payload,
+            arc_decision=arc_dec.to_dict(),
         )
 
 
