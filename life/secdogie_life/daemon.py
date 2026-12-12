@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import signal
 import sys
@@ -54,7 +55,9 @@ from secdogie_citadel.cortex import (
     run_mesh_research_campaign,
     run_specialized_mesh_cycle,
 )
+from secdogie_citadel.cortex.mupc_ttt import MetacognitiveCalibrator, TriModalErrorNormalizer
 from secdogie_citadel.mind import AbstractionLibrary, SleepAbstractionReport
+from secdogie_citadel.mind.working_memory import ShadowRolloutBuffer
 from secdogie_identity import Identity
 
 from .edge_bridge import EdgeSignalingClient
@@ -65,7 +68,7 @@ from .genesis_bootstrap import (
 )
 from .hlc import HybridLogicalClock, MergeReport, MerkleAnchorDAG
 from .local_api import DEFAULT_LOCAL_API_HOST, DEFAULT_LOCAL_API_PORT, LocalLifeBridge
-from .pulse import CognitiveMode, StatePulse
+from .pulse import CognitiveMode, SelfStateVectorV1, StatePulse, quantize_signed_q8
 from .utterance_gate import (
     ProactiveEvent,
     ProactiveUtteranceScheduler,
@@ -73,6 +76,74 @@ from .utterance_gate import (
     UtteranceDecision,
     UtteranceGate,
 )
+
+
+@dataclass
+class ModeHysteresisController:
+    """Dual-threshold hysteresis & minimum dwell-tick guard preventing mode oscillation.
+
+    Controls autonomous transitions across ``TASK_POSITIVE <-> DMN <-> SYNTHETIC_SLEEP``:
+    - Entering ``TASK_POSITIVE`` requires ``task_load >= task_enter_threshold``;
+      exiting back to ``DMN`` requires ``task_load <= task_exit_threshold`` (strict gap).
+    - Entering ``SYNTHETIC_SLEEP`` requires ``idle_pressure >= sleep_enter_threshold``;
+      exiting back to ``DMN`` requires ``idle_pressure <= sleep_exit_threshold``.
+    - Non-forced transitions are blocked while ``dwell_ticks < min_dwell_ticks``.
+    """
+
+    mode: CognitiveMode = CognitiveMode.DMN
+    dwell_ticks: int = 0
+    min_dwell_ticks: int = 3
+    task_enter_threshold: float = 0.65
+    task_exit_threshold: float = 0.35
+    sleep_enter_threshold: float = 0.75
+    sleep_exit_threshold: float = 0.30
+    transitions: int = 0
+
+    def step(
+        self,
+        *,
+        task_load: float = 0.0,
+        idle_pressure: float = 0.0,
+        force_mode: CognitiveMode | None = None,
+    ) -> CognitiveMode:
+        """Evaluate one tick and return the active ``CognitiveMode`` without high-frequency chatter."""
+        if force_mode is not None:
+            if force_mode != self.mode:
+                self.mode = force_mode
+                self.dwell_ticks = 1
+                self.transitions += 1
+            else:
+                self.dwell_ticks += 1
+            return self.mode
+
+        if self.dwell_ticks < max(1, int(self.min_dwell_ticks)):
+            self.dwell_ticks += 1
+            return self.mode
+        self.dwell_ticks += 1
+
+        tl = float(task_load)
+        ip = float(idle_pressure)
+        next_mode = self.mode
+
+        if self.mode is CognitiveMode.DMN:
+            if tl >= self.task_enter_threshold:
+                next_mode = CognitiveMode.TASK_POSITIVE
+            elif ip >= self.sleep_enter_threshold and tl <= self.task_exit_threshold:
+                next_mode = CognitiveMode.SYNTHETIC_SLEEP
+        elif self.mode is CognitiveMode.TASK_POSITIVE:
+            if tl <= self.task_exit_threshold:
+                next_mode = CognitiveMode.DMN
+        elif self.mode is CognitiveMode.SYNTHETIC_SLEEP:
+            if tl >= self.task_enter_threshold:
+                next_mode = CognitiveMode.TASK_POSITIVE
+            elif ip <= self.sleep_exit_threshold:
+                next_mode = CognitiveMode.DMN
+
+        if next_mode != self.mode:
+            self.mode = next_mode
+            self.dwell_ticks = 1
+            self.transitions += 1
+        return self.mode
 
 
 @dataclass
@@ -108,6 +179,7 @@ class LifeConfig:
     tick_interval_sec: float = 10.0  # 5–30 s Stream-of-Computation cadence
     dmn_idle_ticks: int = 2
     sleep_after_idle_ticks: int = 5
+    min_dwell_ticks: int = 3
     branch_capacity: int = 2
     peak_utilization_pct: int = 75
     offline_mode: bool = False
@@ -165,6 +237,12 @@ class LifeDaemon:
                 self.identity = Identity.generate()
         else:
             self.identity = Identity.generate()
+        from secdogie_citadel.cortex.provenance import derive_verifier_attestation_key
+
+        self.verifier_attestation_key = derive_verifier_attestation_key(
+            self.identity,
+            domain_context=self.cfg.node_id,
+        )
         self.quantizer = quantizer or RVQ16KQuantizer(codebook_size=256 if self.cfg.genesis_config else 64, seed=16384)
         self.cortex = cortex or RecurrentPeerCortex(
             dim=64,
@@ -188,6 +266,15 @@ class LifeDaemon:
         self.ppr_graph = HippoPPRGraph()
 
         self.mode: CognitiveMode = CognitiveMode.DMN
+        self.mode_controller = ModeHysteresisController(
+            mode=self.mode,
+            min_dwell_ticks=max(1, int(self.cfg.min_dwell_ticks)),
+        )
+        self.error_normalizer = TriModalErrorNormalizer()
+        self.calibrator = MetacognitiveCalibrator()
+        self.shadow_buffer = ShadowRolloutBuffer(memory_backing=self.memory_pool)
+        self.quarantine_count: int = 0
+        self.recall_snr: float = 1.0
         self.cycle_count: int = 0
         self.idle_ticks: int = 0
         self.sleep_cycles: int = 0
@@ -1307,8 +1394,9 @@ class LifeDaemon:
             return rep
 
         if force_sleep or (not human_called and not self.pending_goals and self.idle_ticks >= self.cfg.sleep_after_idle_ticks):
-            # SYNTHETIC SLEEP: offline memory consolidation + DreamCoder Abstraction Sleep
-            self.mode = CognitiveMode.SYNTHETIC_SLEEP
+            # SYNTHETIC SLEEP: mandatory volatile rollout purge + offline consolidation + DreamCoder Abstraction Sleep
+            self.mode = self.mode_controller.step(force_mode=CognitiveMode.SYNTHETIC_SLEEP)
+            self.shadow_buffer.purge()
             from_sleep = True
             self.sleep_cycles += 1
             self.idle_ticks = 0
@@ -1493,10 +1581,43 @@ class LifeDaemon:
         if event is not None and persist:
             self._append_proactive_log(event)
 
+        err_vec = self.error_normalizer.update(
+            raw_env=float(eff_surprise),
+            raw_mem=max(0.0, 1.0 - float(getattr(rec, "energy_drop", 0.5) if hasattr(rec, "energy_drop") else 0.5)),
+            raw_user=float(risk_score),
+        )
+        hlc_6b = self.clock.tick()
+        hlc_lo = int.from_bytes(hlc_6b[:4], "big")
+        mode_code = {
+            CognitiveMode.TASK_POSITIVE: 0,
+            CognitiveMode.DMN: 1,
+            CognitiveMode.SYNTHETIC_SLEEP: 2,
+        }[self.mode]
+        state_digest_64 = hashlib.blake2b(
+            self.dag.root_hash_bytes() + hlc_6b + bytes([mode_code]),
+            digest_size=8,
+            person=b"sd-self1",
+        ).digest()
+        self_state = SelfStateVectorV1(
+            version=1,
+            mode_flags=mode_code,
+            dwell_ticks=self.mode_controller.dwell_ticks,
+            surprise_env_q8=quantize_signed_q8(err_vec.e_env),
+            surprise_mem_q8=quantize_signed_q8(err_vec.e_mem),
+            surprise_user_q8=quantize_signed_q8(err_vec.e_user),
+            surprise_var_q8=max(0, min(0xFFFF, int(round(err_vec.surprise_var * 256.0)))),
+            ece_q16=max(0, min(0xFFFF, int(round(self.calibrator.current_ece() * 65535.0)))),
+            recall_snr_q8=max(0, min(0xFFFF, int(round(max(0.0, self.recall_snr) * 256.0)))),
+            active_sim_branches=self.shadow_buffer.branch_count,
+            quarantine_count=self.quarantine_count,
+            hlc_epoch_lo=hlc_lo,
+            state_digest_64=state_digest_64,
+        )
+
         pulse = StatePulse(
             node_id=self.cfg.node_id,
             mode=self.mode,
-            hlc_6b=self.clock.tick(),
+            hlc_6b=hlc_6b,
             merkle_root_8b=self.dag.root_hash_bytes(),
             cycle_count=self.cycle_count,
             active_neurons=self.cortex.peer.top_k,
@@ -1505,6 +1626,7 @@ class LifeDaemon:
             peak_utilization_pct=self.cfg.peak_utilization_pct,
             offline_relay=self.cfg.offline_mode,
             genesis_status=self.genesis.status().to_pulse_status() if self.genesis is not None else None,
+            self_state=self_state,
         ).sign(self.identity)
 
         if persist:

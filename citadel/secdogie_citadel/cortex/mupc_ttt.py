@@ -392,11 +392,141 @@ class AgenticTTTEngine:
         )
 
 
+@dataclass(frozen=True)
+class TriModalErrorVector:
+    """Online z-score normalized 3D prediction error vector ``[e_env, e_mem, e_user]``."""
+
+    e_env: float
+    e_mem: float
+    e_user: float
+    raw_env: float
+    raw_mem: float
+    raw_user: float
+    surprise_var: float
+    norm_l2: float
+
+    def as_array(self) -> np.ndarray:
+        return np.array([self.e_env, self.e_mem, self.e_user], dtype=np.float32)
+
+
+class TriModalErrorNormalizer:
+    """Welford online z-score normalizer unifying env, memory, and user prediction errors."""
+
+    def __init__(self, *, eps: float = 1e-3, z_clip: float = 6.0) -> None:
+        self._eps = max(1e-6, float(eps))
+        self._z_clip = max(1.0, float(z_clip))
+        self._n: int = 0
+        self._mean = np.zeros(3, dtype=np.float64)
+        self._m2 = np.zeros(3, dtype=np.float64)
+        self._last: TriModalErrorVector = TriModalErrorVector(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+    @property
+    def sample_count(self) -> int:
+        return self._n
+
+    @property
+    def last_vector(self) -> TriModalErrorVector:
+        return self._last
+
+    def update(self, raw_env: float, raw_mem: float, raw_user: float) -> TriModalErrorVector:
+        """Ingest one 3-channel raw error sample and return z-score normalized ``[e_env, e_mem, e_user]``."""
+        x = np.array([float(raw_env), float(raw_mem), float(raw_user)], dtype=np.float64)
+        self._n += 1
+        delta = x - self._mean
+        self._mean += delta / float(self._n)
+        delta2 = x - self._mean
+        self._m2 += delta * delta2
+
+        if self._n >= 2:
+            var = self._m2 / float(self._n - 1)
+            std = np.sqrt(np.maximum(var, self._eps))
+            z = np.clip((x - self._mean) / std, -self._z_clip, self._z_clip)
+            s_var = float(np.mean(var))
+        else:
+            z = np.clip(x, -self._z_clip, self._z_clip)
+            s_var = 0.0
+
+        norm_l2 = float(np.sqrt(float(np.dot(z, z))))
+        vec = TriModalErrorVector(
+            e_env=round(float(z[0]), 5),
+            e_mem=round(float(z[1]), 5),
+            e_user=round(float(z[2]), 5),
+            raw_env=round(float(x[0]), 5),
+            raw_mem=round(float(x[1]), 5),
+            raw_user=round(float(x[2]), 5),
+            surprise_var=round(max(0.0, s_var), 5),
+            norm_l2=round(norm_l2, 5),
+        )
+        self._last = vec
+        return vec
+
+
+class MetacognitiveCalibrator:
+    """Online Platt-scaled logistic confidence calibrator minimizing Expected Calibration Error (ECE)."""
+
+    def __init__(self, *, lr: float = 0.15, n_bins: int = 10, window: int = 512) -> None:
+        self.lr = float(lr)
+        self.n_bins = max(2, int(n_bins))
+        self.window = max(16, int(window))
+        self.slope: float = 1.0
+        self.bias: float = 0.0
+        self._history: list[tuple[float, float]] = []
+
+    @staticmethod
+    def _sigmoid(z: float) -> float:
+        zc = max(-20.0, min(20.0, float(z)))
+        return 1.0 / (1.0 + float(np.exp(-zc)))
+
+    def predict_calibrated(self, raw_score: float) -> float:
+        """Map an uncalibrated raw score/logit into a calibrated probability in ``[0.01, 0.99]``."""
+        p = self._sigmoid(self.slope * float(raw_score) + self.bias)
+        return max(0.01, min(0.99, p))
+
+    def observe(self, raw_score: float, verified_outcome: bool) -> float:
+        """Update online logistic parameters on a deterministic outcome and return pre-update calibrated prob."""
+        p = self.predict_calibrated(raw_score)
+        y = 1.0 if verified_outcome else 0.0
+        self._history.append((p, y))
+        if len(self._history) > self.window:
+            self._history.pop(0)
+        grad = p - y
+        # Bounded online gradient step (zero backprop through network, strictly 2 scalar parameters)
+        self.slope = max(-8.0, min(8.0, self.slope - self.lr * grad * float(raw_score)))
+        self.bias = max(-6.0, min(6.0, self.bias - self.lr * grad))
+        return p
+
+    @staticmethod
+    def compute_ece(pairs: Sequence[tuple[float, float]], *, n_bins: int = 10) -> float:
+        """Compute standard Expected Calibration Error over equal-width probability bins."""
+        if not pairs:
+            return 0.0
+        n = len(pairs)
+        bins: list[list[tuple[float, float]]] = [[] for _ in range(max(2, int(n_bins)))]
+        for conf, y in pairs:
+            c = max(0.0, min(1.0, float(conf)))
+            idx = min(len(bins) - 1, int(c * len(bins)))
+            bins[idx].append((c, float(y)))
+        ece = 0.0
+        for bucket in bins:
+            if not bucket:
+                continue
+            avg_conf = sum(c for c, _ in bucket) / len(bucket)
+            avg_acc = sum(y for _, y in bucket) / len(bucket)
+            ece += (len(bucket) / n) * abs(avg_conf - avg_acc)
+        return round(float(ece), 6)
+
+    def current_ece(self) -> float:
+        return self.compute_ece(self._history, n_bins=self.n_bins)
+
+
 __all__ = [
     "MUPC_TRUST_REGION_CLIP",
     "AgenticTTTEngine",
+    "MetacognitiveCalibrator",
     "MuPCLayer",
     "MuPCNetwork",
     "TTTAdaptationReport",
     "TTTPolicy",
+    "TriModalErrorNormalizer",
+    "TriModalErrorVector",
 ]

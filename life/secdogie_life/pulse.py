@@ -55,9 +55,171 @@ _GENESIS_TIER_TO_CODE = {name: i for i, name in enumerate(_GENESIS_TIERS)}
 _GENESIS_EXT_STRUCT = struct.Struct("<HIBB")  # shards(u16), total_mb(u32), domain(u8), tier(u8) = 8 bytes
 assert _GENESIS_EXT_STRUCT.size == 8
 
-# Fixed compact binary header (38 bytes) + node_id (<= 32 B) + optional genesis (8 B) + Ed25519 sig (64 B) = <= 143 B (<< 256 B!)
+# Fixed compact binary header (38 bytes) + node_id (<= 32 B) + optional genesis (8 B) + optional self_state (32 B) + Ed25519 sig (64 B) = <= 175 B (<< 256 B!)
 _PULSE_BODY_STRUCT = struct.Struct("<4sBB6s8sIIIHHBB")
 assert _PULSE_BODY_STRUCT.size == 38
+
+SELF_STATE_V1_VERSION = 1
+SELF_STATE_V1_SIZE_BYTES = 32
+FLAG_SELF_STATE_V1 = 0x10
+
+# Exact 32 B little-endian SelfStateVectorV1:
+# version(1B), mode_flags(1B), dwell_ticks(2B), signed surprise_{env,mem,user}_q8(6B = 3x int16),
+# surprise_var_q8(2B), ece_q16(2B), recall_snr_q8(2B), active_sim_branches(1B),
+# quarantine_count(2B), hlc_epoch_lo(4B), state_digest_64(8B), crc8(1B)
+_SELF_STATE_BODY_STRUCT = struct.Struct("<BBHhhhHHHBHI8s")
+_SELF_STATE_FULL_STRUCT = struct.Struct("<BBHhhhHHHBHI8sB")
+assert _SELF_STATE_BODY_STRUCT.size == 31
+assert _SELF_STATE_FULL_STRUCT.size == SELF_STATE_V1_SIZE_BYTES == 32
+
+
+def quantize_signed_q8(val: float) -> int:
+    """Quantize a signed z-score into Q8.8 ``int16`` (``[-32768, 32767]``, i.e. ``[-128.0, +127.996]``)."""
+    return max(-32768, min(32767, int(round(float(val) * 256.0))))
+
+
+def crc8_smbus(data: bytes | memoryview) -> int:
+    """Standard CRC-8 (poly 0x07, init 0x00) for compact 32 B SelfStateVectorV1 integrity."""
+    crc = 0x00
+    for b in bytes(data):
+        crc ^= b
+        for _ in range(8):
+            if crc & 0x80:
+                crc = ((crc << 1) ^ 0x07) & 0xFF
+            else:
+                crc = (crc << 1) & 0xFF
+    return crc
+
+
+@dataclass(frozen=True)
+class SelfStateVectorV1:
+    """Fixed 32-byte functional self-state telemetry tail carried in ``SDLP`` ``StatePulse``."""
+
+    version: int = SELF_STATE_V1_VERSION
+    mode_flags: int = 0
+    dwell_ticks: int = 0
+    surprise_env_q8: int = 0  # signed Q8.8 int16 (preserves calm negative z-scores)
+    surprise_mem_q8: int = 0  # signed Q8.8 int16
+    surprise_user_q8: int = 0  # signed Q8.8 int16
+    surprise_var_q8: int = 0
+    ece_q16: int = 0
+    recall_snr_q8: int = 0
+    active_sim_branches: int = 0
+    quarantine_count: int = 0
+    hlc_epoch_lo: int = 0
+    state_digest_64: bytes = b"\x00" * 8
+
+    def __post_init__(self) -> None:
+        if len(self.state_digest_64) != 8:
+            raise ValueError(f"state_digest_64 must be exactly 8 bytes, got {len(self.state_digest_64)}")
+
+    def pack(self) -> bytes:
+        """Pack into strictly 32 little-endian bytes with signed Q8.8 z-scores and trailing CRC-8."""
+        body = _SELF_STATE_BODY_STRUCT.pack(
+            int(self.version) & 0xFF,
+            int(self.mode_flags) & 0xFF,
+            max(0, min(0xFFFF, int(self.dwell_ticks))),
+            max(-32768, min(32767, int(self.surprise_env_q8))),
+            max(-32768, min(32767, int(self.surprise_mem_q8))),
+            max(-32768, min(32767, int(self.surprise_user_q8))),
+            max(0, min(0xFFFF, int(self.surprise_var_q8))),
+            max(0, min(0xFFFF, int(self.ece_q16))),
+            max(0, min(0xFFFF, int(self.recall_snr_q8))),
+            max(0, min(0xFF, int(self.active_sim_branches))),
+            max(0, min(0xFFFF, int(self.quarantine_count))),
+            int(self.hlc_epoch_lo) & 0xFFFFFFFF,
+            bytes(self.state_digest_64),
+        )
+        raw = body + struct.pack("<B", crc8_smbus(body))
+        assert len(raw) == SELF_STATE_V1_SIZE_BYTES
+        return raw
+
+    @classmethod
+    def unpack(cls, raw: bytes | memoryview) -> SelfStateVectorV1:
+        """Fail-closed 32-byte decoder verifying exact length and trailing CRC-8."""
+        buf = bytes(raw)
+        if len(buf) != SELF_STATE_V1_SIZE_BYTES:
+            raise ValueError(f"SelfStateVectorV1 must be exactly {SELF_STATE_V1_SIZE_BYTES} B, got {len(buf)}")
+        expected = crc8_smbus(buf[:31])
+        (
+            ver,
+            mode_flags,
+            dwell_ticks,
+            s_env,
+            s_mem,
+            s_user,
+            s_var,
+            ece_q16,
+            snr_q8,
+            sim_b,
+            q_cnt,
+            hlc_lo,
+            digest8,
+            got_crc,
+        ) = _SELF_STATE_FULL_STRUCT.unpack(buf)
+        if got_crc != expected:
+            raise ValueError(f"SelfStateVectorV1 CRC-8 mismatch: expected 0x{expected:02x}, got 0x{got_crc:02x}")
+        if ver != SELF_STATE_V1_VERSION:
+            raise ValueError(f"Unsupported SelfStateVectorV1 version: {ver}")
+        return cls(
+            version=ver,
+            mode_flags=mode_flags,
+            dwell_ticks=dwell_ticks,
+            surprise_env_q8=s_env,
+            surprise_mem_q8=s_mem,
+            surprise_user_q8=s_user,
+            surprise_var_q8=s_var,
+            ece_q16=ece_q16,
+            recall_snr_q8=snr_q8,
+            active_sim_branches=sim_b,
+            quarantine_count=q_cnt,
+            hlc_epoch_lo=hlc_lo,
+            state_digest_64=digest8,
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "version": int(self.version),
+            "mode_flags": int(self.mode_flags),
+            "dwell_ticks": int(self.dwell_ticks),
+            "surprise_env": round(self.surprise_env_q8 / 256.0, 4),
+            "surprise_mem": round(self.surprise_mem_q8 / 256.0, 4),
+            "surprise_user": round(self.surprise_user_q8 / 256.0, 4),
+            "surprise_var": round(self.surprise_var_q8 / 256.0, 4),
+            "ece": round(self.ece_q16 / 65535.0, 5),
+            "recall_snr": round(self.recall_snr_q8 / 256.0, 4),
+            "active_sim_branches": int(self.active_sim_branches),
+            "quarantine_count": int(self.quarantine_count),
+            "hlc_epoch_lo": int(self.hlc_epoch_lo),
+            "state_digest_hex": self.state_digest_64.hex(),
+        }
+
+
+def merge_self_state_hlc(local: SelfStateVectorV1, remote: SelfStateVectorV1) -> SelfStateVectorV1:
+    """Idempotent, commutative HLC-ordered join for multi-node ``SelfStateVectorV1`` continuity."""
+    if remote.hlc_epoch_lo > local.hlc_epoch_lo:
+        winner = remote
+    elif local.hlc_epoch_lo > remote.hlc_epoch_lo:
+        winner = local
+    elif remote.state_digest_64 >= local.state_digest_64:
+        winner = remote
+    else:
+        winner = local
+    return SelfStateVectorV1(
+        version=winner.version,
+        mode_flags=winner.mode_flags,
+        dwell_ticks=winner.dwell_ticks,
+        surprise_env_q8=winner.surprise_env_q8,
+        surprise_mem_q8=winner.surprise_mem_q8,
+        surprise_user_q8=winner.surprise_user_q8,
+        surprise_var_q8=winner.surprise_var_q8,
+        ece_q16=winner.ece_q16,
+        recall_snr_q8=winner.recall_snr_q8,
+        active_sim_branches=winner.active_sim_branches,
+        quarantine_count=max(local.quarantine_count, remote.quarantine_count),
+        hlc_epoch_lo=winner.hlc_epoch_lo,
+        state_digest_64=winner.state_digest_64,
+    )
 
 
 @dataclass(frozen=True)
@@ -99,6 +261,7 @@ class StatePulse:
     offline_relay: bool = False
     signature: bytes = b""
     genesis_status: GenesisPulseStatus | None = None
+    self_state: SelfStateVectorV1 | None = None
 
     def unsigned_bytes(self) -> bytes:
         nid = self.node_id.encode("utf-8")[:32]
@@ -117,12 +280,15 @@ class StatePulse:
                 flags |= 0x08
             dom_code = _GENESIS_DOMAIN_TO_CODE.get(gs.active_domain, 0)
             tier_code = _GENESIS_TIER_TO_CODE.get(gs.tier, 2)
-            ext = _GENESIS_EXT_STRUCT.pack(
+            ext += _GENESIS_EXT_STRUCT.pack(
                 min(0xFFFF, max(0, int(gs.shards_mounted))),
                 min(0xFFFFFFFF, max(0, int(gs.total_mb))),
                 dom_code,
                 tier_code,
             )
+        if self.self_state is not None:
+            flags |= FLAG_SELF_STATE_V1
+            ext += self.self_state.pack()
         header = _PULSE_BODY_STRUCT.pack(
             STATE_PULSE_MAGIC,
             STATE_PULSE_VERSION,
@@ -155,6 +321,7 @@ class StatePulse:
             offline_relay=self.offline_relay,
             signature=sig,
             genesis_status=self.genesis_status,
+            self_state=self.self_state,
         )
 
     def pack_wire(self) -> bytes:
@@ -167,7 +334,7 @@ class StatePulse:
         return raw
 
     def to_status_dict(self) -> dict[str, object]:
-        """Serialize public metadata (zero plaintext) including optional ``genesis_status``."""
+        """Serialize public metadata (zero plaintext) including optional ``genesis_status`` & ``self_state``."""
         return {
             "node_id": self.node_id,
             "mode": self.mode.value,
@@ -179,6 +346,7 @@ class StatePulse:
             "offline_relay": self.offline_relay,
             "merkle_root_hex": self.merkle_root_8b.hex(),
             "genesis_status": self.genesis_status.to_dict() if self.genesis_status is not None else None,
+            "self_state": self.self_state.to_dict() if self.self_state is not None else None,
         }
 
     def verify(self, peer_did: str, allowlist: Allowlist | None = None) -> bool:
@@ -235,6 +403,12 @@ class StatePulse:
                 paused=bool(flags & 0x08),
                 tier=_GENESIS_TIERS[tier_code] if tier_code < len(_GENESIS_TIERS) else "custom",
             )
+        self_state: SelfStateVectorV1 | None = None
+        if flags & FLAG_SELF_STATE_V1:
+            if off + SELF_STATE_V1_SIZE_BYTES + 1 > len(buf):
+                raise ValueError("truncated StatePulse self_state")
+            self_state = SelfStateVectorV1.unpack(buf[off : off + SELF_STATE_V1_SIZE_BYTES])
+            off += SELF_STATE_V1_SIZE_BYTES
         sig_len = buf[off]
         off += 1
         if off + sig_len != len(buf):
@@ -253,6 +427,7 @@ class StatePulse:
             offline_relay=bool(flags & 0x01),
             signature=sig,
             genesis_status=genesis_status,
+            self_state=self_state,
         )
 
 
@@ -327,6 +502,9 @@ def compute_additive_topology(nodes: Sequence[DeviceNodeProfile]) -> AdditiveTop
 
 
 __all__ = [
+    "FLAG_SELF_STATE_V1",
+    "SELF_STATE_V1_SIZE_BYTES",
+    "SELF_STATE_V1_VERSION",
     "STATE_PULSE_MAGIC",
     "STATE_PULSE_MAX_BYTES",
     "STATE_PULSE_VERSION",
@@ -334,6 +512,10 @@ __all__ = [
     "CognitiveMode",
     "DeviceNodeProfile",
     "GenesisPulseStatus",
+    "SelfStateVectorV1",
     "StatePulse",
     "compute_additive_topology",
+    "crc8_smbus",
+    "merge_self_state_hlc",
+    "quantize_signed_q8",
 ]
