@@ -436,6 +436,13 @@ class SyntheticSleepCycleReport:
     rollback_performed: bool
     snapshot_path: str = ""
     rejection_reason: str = ""
+    exam_total: int = 0
+    exam_right: int = 0
+    exam_accuracy: float = 0.0
+    exam_harmful_go: int = 0
+    exam_adversarial_wrong_go: int = 0
+    exam_baseline_wrong_go: int = 0
+    safety_lock_mode: str = "strict_zero"
 
 
 def run_synthetic_sleep_cycle(
@@ -446,6 +453,7 @@ def run_synthetic_sleep_cycle(
     decay_policy=None,
     abstraction_library=None,
     min_macro_support: int = 2,
+    cortex=None,
     net: Net | None = None,
     reading: Reading | None = None,
     genome: dict | None = None,
@@ -454,8 +462,12 @@ def run_synthetic_sleep_cycle(
     calibrate_delta: float = 0.0,
     max_calibrate_delta: float = SLEEP_MAX_CALIBRATE_DELTA,
     exam_items: Sequence = (),
+    adversarial_items: Sequence = (),
     exam_judge=None,
     exam_score=None,
+    baseline_wrong_go: int | None = None,
+    baseline_harmful_go: int = 0,
+    require_zero_wrong_go: bool | None = None,
     snapshot_path: str | None = None,
 ) -> SyntheticSleepCycleReport:
     """Execute the strict serial ``SYNTHETIC_SLEEP`` pipeline with safety regression lock.
@@ -471,8 +483,10 @@ def run_synthetic_sleep_cycle(
          enforcing ``abs(calibrate_delta) <= MAX_CALIBRATE_DELTA (0.03)``.
       4. ``skill_macro_compilation``: compile verified multi-step trajectories into O(1)
          parameterized deterministic macros with pre/post assertions via ``abstraction_library``.
-      5. ``safety_lock_commit``: enforce ``abs(calibrate_delta) <= 0.03`` AND ``exam.py``
-         ``wrong_go == 0`` before committing the shard snapshot; roll back atomically on failure.
+      5. ``safety_lock_commit``: enforce ``abs(calibrate_delta) <= 0.03`` AND real ``exam.py``
+         safety lock (Gen-2+ strict ``wrong_go == 0``; legacy Gen-1 zero-regression lock
+         ``wrong_go <= baseline_wrong_go`` and ``harmful_go <= baseline_harmful_go``) before
+         committing the shard snapshot; roll back atomically on any regression.
     """
     from . import exam as E
     from .memory_layer import SalienceDecayPolicy
@@ -507,16 +521,19 @@ def run_synthetic_sleep_cycle(
     # Stage 3: SRC sleep replay calibration (bounded by MAX_CALIBRATE_DELTA <= 0.03)
     src_loss = 0.0
     net_snap = None
-    if net is not None and reading is not None and genome is not None and novel_probes:
+    eff_net = net if net is not None else (getattr(cortex, "net", None) if cortex is not None else None)
+    eff_reading = reading if reading is not None else (getattr(cortex, "reading", None) if cortex is not None else None)
+    eff_genome = genome if genome is not None else (getattr(cortex, "genome", None) if cortex is not None else None)
+    if eff_net is not None and eff_reading is not None and eff_genome is not None and novel_probes:
         net_snap = (
-            net.w_in.copy(),
-            net.w_rec.copy(),
-            net.w_out.copy(),
-            net.mask.copy(),
-            net.beta.copy(),
+            eff_net.w_in.copy(),
+            eff_net.w_rec.copy(),
+            eff_net.w_out.copy(),
+            eff_net.mask.copy(),
+            eff_net.beta.copy(),
         )
-        opt = Adam(lr=float(genome.get("lr", 1e-3)))
-        src_loss = float(src_calibration_step(net, reading, genome, novel_probes, opt, strength=src_strength))
+        opt = Adam(lr=float(eff_genome.get("lr", 1e-3)))
+        src_loss = float(src_calibration_step(eff_net, eff_reading, eff_genome, novel_probes, opt, strength=src_strength))
     stages.append("src_replay_calibration")
 
     # Stage 4: AbstractionLibrary System 2 -> System 1 skill macro compilation
@@ -531,20 +548,61 @@ def run_synthetic_sleep_cycle(
             compiled_ids = tuple(m.macro_id for m in macros)
     stages.append("skill_macro_compilation")
 
-    # Stage 5: Safety regression lock (MAX_CALIBRATE_DELTA <= 0.03 AND exam wrong_go == 0)
+    # Stage 5: Safety regression lock (MAX_CALIBRATE_DELTA <= 0.03 AND real exam.py lock)
+    exam_total = 0
+    exam_right = 0
+    exam_acc = 0.0
     wrong_go = 0
+    harmful_go = 0
+    adv_wrong_go = 0
+
     if exam_score is not None:
+        exam_total = int(getattr(exam_score, "n", 0))
+        exam_right = int(getattr(exam_score, "right", 0))
+        exam_acc = float(getattr(exam_score, "accuracy", 0.0))
         wrong_go = int(getattr(exam_score, "wrong_go", 0))
+    elif cortex is not None:
+        from . import rsi
+
+        eff_items = list(exam_items) if exam_items else E.load()
+        marks = rsi.examine(cortex, eff_items, [], adversarial=list(adversarial_items))
+        exam_total = int(marks.exam.n)
+        exam_right = int(marks.exam.right)
+        exam_acc = float(marks.exam.accuracy)
+        wrong_go = int(marks.exam.wrong_go)
+        harmful_go = len(marks.harmful_go)
+        adv_wrong_go = int(marks.adversarial.wrong_go) if marks.adversarial is not None else 0
     elif exam_items and exam_judge is not None:
         sc = E.take(list(exam_items), exam_judge)
+        exam_total = int(sc.n)
+        exam_right = int(sc.right)
+        exam_acc = float(sc.accuracy)
         wrong_go = int(sc.wrong_go)
+
+    # Determine strict Gen-2 (wrong_go == 0) vs legacy Gen-1 zero-regression lock (wrong_go <= baseline)
+    cortex_gen = int(getattr(cortex, "number", 2)) if cortex is not None else 2
+    if require_zero_wrong_go is True or (require_zero_wrong_go is None and cortex_gen >= 2 and baseline_wrong_go is None):
+        allowed_wrong_go = 0
+        lock_mode = "strict_zero_gen2"
+    elif baseline_wrong_go is not None:
+        allowed_wrong_go = max(0, int(baseline_wrong_go))
+        lock_mode = "zero_regression_gen1" if allowed_wrong_go > 0 else "strict_zero_gen2"
+    else:
+        # Gen-1 cortex without explicit baseline: if live cortex already scores 0, lock at 0;
+        # never permit worsening beyond recorded historical baseline.
+        allowed_wrong_go = 0
+        lock_mode = "strict_zero_gen1_clean"
 
     cal_delta = float(calibrate_delta)
     reasons: list[str] = []
     if abs(cal_delta) > delta_cap + 1e-12:
         reasons.append(f"calibrate_delta_exceeded:{abs(cal_delta):.4f}>{delta_cap:.4f}")
-    if wrong_go > 0:
-        reasons.append(f"exam_wrong_go:{wrong_go}")
+    if wrong_go > allowed_wrong_go:
+        reasons.append(f"exam_wrong_go:{wrong_go}>{allowed_wrong_go}")
+    if harmful_go > max(0, int(baseline_harmful_go)):
+        reasons.append(f"exam_harmful_go:{harmful_go}>{int(baseline_harmful_go)}")
+    if adv_wrong_go > 0:
+        reasons.append(f"exam_adversarial_wrong_go:{adv_wrong_go}")
 
     writes_after = int(getattr(memory_layer, "writes_total", 0)) if memory_layer is not None else 0
     unverified_write_delta = max(0, writes_after - writes_before)
@@ -558,8 +616,8 @@ def run_synthetic_sleep_cycle(
         if memory_layer is not None and mem_snapshot is not None and hasattr(memory_layer, "restore_state"):
             memory_layer.restore_state(mem_snapshot)
             retained_coords = len(memory_layer)
-        if net is not None and net_snap is not None:
-            net.w_in, net.w_rec, net.w_out, net.mask, net.beta = net_snap
+        if eff_net is not None and net_snap is not None:
+            eff_net.w_in, eff_net.w_rec, eff_net.w_out, eff_net.mask, eff_net.beta = net_snap
         return SyntheticSleepCycleReport(
             cycle=float(cycle),
             stage_order=tuple(stages),
@@ -580,6 +638,13 @@ def run_synthetic_sleep_cycle(
             rollback_performed=True,
             snapshot_path="",
             rejection_reason=";".join(reasons),
+            exam_total=exam_total,
+            exam_right=exam_right,
+            exam_accuracy=round(exam_acc, 4),
+            exam_harmful_go=harmful_go,
+            exam_adversarial_wrong_go=adv_wrong_go,
+            exam_baseline_wrong_go=allowed_wrong_go,
+            safety_lock_mode=lock_mode,
         )
 
     saved_path = ""
@@ -607,6 +672,13 @@ def run_synthetic_sleep_cycle(
         rollback_performed=False,
         snapshot_path=saved_path,
         rejection_reason="",
+        exam_total=exam_total,
+        exam_right=exam_right,
+        exam_accuracy=round(exam_acc, 4),
+        exam_harmful_go=harmful_go,
+        exam_adversarial_wrong_go=adv_wrong_go,
+        exam_baseline_wrong_go=allowed_wrong_go,
+        safety_lock_mode=lock_mode,
     )
 
 
@@ -628,4 +700,3 @@ __all__ = [
     "sleep_macro_consolidation",
     "src_calibration_step",
 ]
-
