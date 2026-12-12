@@ -987,6 +987,31 @@ class MeaningStore:
         return store
 
 
+_PUBLIC_SEMEME_SYMBOLS: frozenset[str] = frozenset(
+    sid.strip().lower() for _role, sid, _terms in _CONCEPTS if sid.strip()
+)
+
+
+def public_sememe_symbols() -> frozenset[str]:
+    """Return the closed finite set of canonical public sememe IDs (zero private plaintext)."""
+    return _PUBLIC_SEMEME_SYMBOLS
+
+
+def extract_public_sememe_ids(text: str) -> tuple[str, ...]:
+    """Map text strictly onto canonical public sememe IDs, dropping all unmatched raw tokens."""
+    if not text or not text.strip():
+        return ()
+    matched, _residuals, _negated = extract_sememes(text)
+    out: list[str] = []
+    seen: set[str] = set()
+    for _role, sid in matched:
+        sym = sid.strip().lower()
+        if sym in _PUBLIC_SEMEME_SYMBOLS and sym not in seen:
+            seen.add(sym)
+            out.append(sym)
+    return tuple(out)
+
+
 __all__ = [
     "DIM",
     "LearnedAlias",
@@ -1011,11 +1036,13 @@ __all__ = [
     "detect_unknown_shorthand",
     "encode_float",
     "encode_packed",
+    "extract_public_sememe_ids",
     "extract_sememe_tags",
     "extract_sememes",
     "hamming_similarity_bytes",
     "is_passive_voice",
     "normalize_alias_key",
+    "public_sememe_symbols",
     "quantize_pack",
     "sememe_profile",
     "sememe_tag",

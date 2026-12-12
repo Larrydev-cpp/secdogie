@@ -820,6 +820,9 @@ class UnifiedFrontierReasoner:
         )
         self.codebook = codebook if codebook is not None else CleanupCodebook()
         self.verifier = verifier_loop if verifier_loop is not None else SymbolicVerifierLoop(limits=self.limits)
+        from secdogie_citadel.mind.working_memory import ShadowRolloutBuffer
+
+        self.shadow_buffer = ShadowRolloutBuffer(memory_backing=self.memory_pool)
         self.on_knowledge_gap = on_knowledge_gap
         self._state_lock = threading.Lock()
         self.pending_knowledge_gaps: list[dict[str, Any]] = []
@@ -2649,12 +2652,62 @@ class UnifiedFrontierReasoner:
         )
 
 
+    def rollout_counterfactual(
+        self,
+        seed_rvq: bytes | Sequence[int],
+        seed_tree_hash: bytes | str,
+        max_depth: int = 4,
+        budget_ms: float = 15.0,
+        *,
+        mode: Any = "dmn",
+        actions: Sequence[Any] = (),
+        tree_snapshot: Any = None,
+        tree_assertions: Sequence[Mapping[str, Any]] = (),
+        transition_fn: Any = None,
+        world_graph: Any = None,
+        parent_hlc: int = 0,
+        taint_local_private: bool = False,
+        uncertainty_threshold: float = 0.55,
+    ) -> Any:
+        """Execute DMN-only 16K counterfactual rollout pruned by ``self.verifier`` into volatile ``self.shadow_buffer``."""
+        from secdogie_citadel.mind.world import rollout_counterfactual as _rollout_cf
+
+        return _rollout_cf(
+            seed_rvq,
+            seed_tree_hash,
+            max_depth=max_depth,
+            budget_ms=budget_ms,
+            mode=mode,
+            actions=actions,
+            tree_snapshot=tree_snapshot,
+            tree_assertions=tree_assertions,
+            transition_fn=transition_fn,
+            world_graph=world_graph,
+            verifier=self.verifier,
+            shadow_buffer=self.shadow_buffer,
+            parent_hlc=parent_hlc,
+            taint_local_private=taint_local_private,
+            uncertainty_threshold=uncertainty_threshold,
+        )
+
+
+from secdogie_citadel.mind.world import (  # noqa: E402
+    CounterfactualAction,
+    CounterfactualNode,
+    CounterfactualRolloutReport,
+    rollout_counterfactual,
+)
+
 __all__ = [
     "DEFAULT_LATENT_DIM",
     "QUERY_GROUNDING_FLOOR",
+    "CounterfactualAction",
+    "CounterfactualNode",
+    "CounterfactualRolloutReport",
     "FrontierReasoningResult",
     "FrontierTask",
     "UnifiedFrontierReasoner",
     "encode_task_vector",
     "extract_concept_tokens",
+    "rollout_counterfactual",
 ]

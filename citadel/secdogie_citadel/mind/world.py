@@ -16,8 +16,12 @@ out, by running the rules.
 """
 from __future__ import annotations
 
+import hashlib
+import struct
 import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -677,6 +681,41 @@ class CausalWorldGraph:
         copy.trajectory._atoms = {k: [dict(e) for e in v] for k, v in self.trajectory._atoms.items()}
         return copy
 
+    def _sim_branch(self) -> CausalWorldGraph:
+        """Fast read-only-transitions branch for speculative DMN rollouts."""
+        copy = CausalWorldGraph(session_id=self.session_id, seed_builtins=False)
+        copy._transitions = self._transitions
+        copy._accumulated = set(self._accumulated)
+        copy.trajectory.steps = list(self.trajectory.steps)
+        copy.trajectory._atoms = {k: list(v) for k, v in self.trajectory._atoms.items()}
+        return copy
+
+    def commit_simulated_step(
+        self,
+        sim: WorldStepSimulation,
+        *,
+        extra_effects=(),
+        tool: str = "",
+        label: str = "",
+    ) -> WorldStepSimulation:
+        """Commit an already-simulated ``WorldStepSimulation`` without re-running closure/trajectory."""
+        from .trajectory import EFFECT_ATOMS, infer_effects
+
+        self._accumulated = set(sim.state_after)
+        traj_effects = infer_effects(
+            effects=[a for a in sim.added_effects if a in EFFECT_ATOMS] + list(_norm_syms(extra_effects)),
+            tool_name=tool or sim.action_primitive,
+            action_kind=sim.action_primitive,
+            irreversible=sim.irreversible,
+        )
+        self.trajectory.commit(
+            traj_effects,
+            tool=tool or sim.action_primitive,
+            label=label or sim.action_primitive,
+            verdict=sim.trajectory_verdict,
+        )
+        return sim
+
     def observe_trimodal_error(
         self,
         *,
@@ -731,12 +770,735 @@ def compute_semantic_tree_jump(
     return round(1.0 - (len(inter) / max(1, len(union))), 5)
 
 
+# ---------------------------------------------------------------------------
+# PR-3: 84-Byte CounterfactualNode & DMN-Only Hard-Verifier Rollout Engine
+# ---------------------------------------------------------------------------
+
+COUNTERFACTUAL_NODE_BYTES: int = 84
+COUNTERFACTUAL_MAX_DEPTH: int = 4
+COUNTERFACTUAL_DEFAULT_BUDGET_MS: float = 15.0
+
+COUNTERFACTUAL_FLAG_TAINT_LOCAL_PRIVATE: int = 0x01
+COUNTERFACTUAL_FLAG_PRUNED: int = 0x02
+COUNTERFACTUAL_FLAG_HIGH_UNCERTAINTY: int = 0x04
+
+# Exact 84 B layout:
+# branch_id(8B) + parent_hlc(6B) + origin(1B) + depth(1B) + rvq_code_16k(16B)
+# + action_op_hash(8B) + tree_diff_hash(16B) + pred_surprise_q8(2B)
+# + epistemic_uncert_q16(2B) + ttl_ticks(2B) + node_digest(16B) + flags(6B) = 84 B
+_COUNTERFACTUAL_NODE_STRUCT = struct.Struct("<8s6sBB16s8s16sHHH16s6s")
+assert _COUNTERFACTUAL_NODE_STRUCT.size == COUNTERFACTUAL_NODE_BYTES
+
+_HAZARD_CLOSURE_ATOMS: frozenset[str] = frozenset(
+    {"lost", "money_lost", "computer_taken", "account_taken", "rule_broken"}
+)
+
+
+def _compute_counterfactual_digest(
+    *,
+    branch_id: bytes,
+    parent_hlc: int,
+    origin: int,
+    depth: int,
+    rvq_code_16k: bytes,
+    action_op_hash: bytes,
+    tree_diff_hash: bytes,
+    pred_surprise_q8: int,
+    epistemic_uncert_q16: int,
+    ttl_ticks: int,
+    flags: bytes,
+) -> bytes:
+    hlc_6b = int(parent_hlc).to_bytes(6, "big")
+    body = (
+        branch_id
+        + hlc_6b
+        + struct.pack("<BB", int(origin), int(depth))
+        + rvq_code_16k
+        + action_op_hash
+        + tree_diff_hash
+        + struct.pack("<HHH", int(pred_surprise_q8), int(epistemic_uncert_q16), int(ttl_ticks))
+        + flags
+    )
+    return hashlib.blake2b(body, digest_size=16, person=b"sd-cfn84").digest()
+
+
+def _normalize_rvq_16b(seed_rvq: bytes | Sequence[int]) -> bytes:
+    if isinstance(seed_rvq, (bytes, bytearray, memoryview)):
+        raw = bytes(seed_rvq)
+        if len(raw) == 16:
+            return raw
+        return hashlib.blake2b(raw, digest_size=16, person=b"sd-rvq16").digest()
+    vals = [int(x) & 0xFFFF for x in seed_rvq]
+    if len(vals) == 8:
+        return struct.pack("<8H", *vals)
+    padded = (vals + [0] * 8)[:8]
+    return struct.pack("<8H", *padded)
+
+
+def _normalize_hash_16b(val: bytes | str) -> bytes:
+    if isinstance(val, (bytes, bytearray, memoryview)):
+        raw = bytes(val)
+        if len(raw) == 16:
+            return raw
+        return hashlib.blake2b(raw, digest_size=16, person=b"sd-trh16").digest()
+    s = str(val).strip()
+    if len(s) == 32:
+        try:
+            return bytes.fromhex(s)
+        except ValueError:
+            pass
+    return hashlib.blake2b(s.encode("utf-8"), digest_size=16, person=b"sd-trh16").digest()
+
+
+def _is_dmn_mode(mode: Any) -> bool:
+    if isinstance(mode, str):
+        return mode.strip().lower() == "dmn"
+    name = getattr(mode, "name", "")
+    val = getattr(mode, "value", "")
+    return str(name).strip().lower() == "dmn" or str(val).strip().lower() == "dmn"
+
+
+@dataclass(frozen=True)
+class CounterfactualNode:
+    """Fixed 84-byte offline counterfactual rollout node (strictly ``origin == INTERNAL_SIM``)."""
+
+    branch_id: bytes  # 8 B
+    parent_hlc: int  # 6 B (48-bit unsigned)
+    origin: int  # 1 B (EpistemicOrigin.INTERNAL_SIM == 0x01)
+    depth: int  # 1 B (0 <= depth <= 4)
+    rvq_code_16k: bytes  # 16 B (8 x uint16)
+    action_op_hash: bytes  # 8 B
+    tree_diff_hash: bytes  # 16 B
+    pred_surprise_q8: int  # 2 B (uint16)
+    epistemic_uncert_q16: int  # 2 B (uint16)
+    ttl_ticks: int  # 2 B (uint16)
+    node_digest: bytes  # 16 B (BLAKE2b-128)
+    flags: bytes  # 6 B (byte 0 bit 0 = taint_local_private)
+
+    def __post_init__(self) -> None:
+        from ..cortex.provenance import EpistemicOrigin, EpistemicViolationError
+
+        if not isinstance(self.branch_id, bytes) or len(self.branch_id) != 8:
+            raise ValueError("branch_id must be exactly 8 bytes")
+        if not isinstance(self.parent_hlc, int) or isinstance(self.parent_hlc, bool) or not (0 <= self.parent_hlc < (1 << 48)):
+            raise ValueError(f"parent_hlc must fit in 48-bit unsigned int, got {self.parent_hlc!r}")
+        if int(self.origin) != int(EpistemicOrigin.INTERNAL_SIM):
+            raise EpistemicViolationError(
+                f"CounterfactualNode origin must be INTERNAL_SIM (0x01), got {self.origin!r}"
+            )
+        if not isinstance(self.depth, int) or isinstance(self.depth, bool) or not (0 <= self.depth <= COUNTERFACTUAL_MAX_DEPTH):
+            raise ValueError(f"depth must be in 0..{COUNTERFACTUAL_MAX_DEPTH}, got {self.depth!r}")
+        if not isinstance(self.rvq_code_16k, bytes) or len(self.rvq_code_16k) != 16:
+            raise ValueError("rvq_code_16k must be exactly 16 bytes")
+        if not isinstance(self.action_op_hash, bytes) or len(self.action_op_hash) != 8:
+            raise ValueError("action_op_hash must be exactly 8 bytes")
+        if not isinstance(self.tree_diff_hash, bytes) or len(self.tree_diff_hash) != 16:
+            raise ValueError("tree_diff_hash must be exactly 16 bytes")
+        for field_name, val in (
+            ("pred_surprise_q8", self.pred_surprise_q8),
+            ("epistemic_uncert_q16", self.epistemic_uncert_q16),
+            ("ttl_ticks", self.ttl_ticks),
+        ):
+            if not isinstance(val, int) or isinstance(val, bool) or not (0 <= val <= 0xFFFF):
+                raise ValueError(f"{field_name} must be uint16, got {val!r}")
+        if not isinstance(self.node_digest, bytes) or len(self.node_digest) != 16:
+            raise ValueError("node_digest must be exactly 16 bytes")
+        if not isinstance(self.flags, bytes) or len(self.flags) != 6:
+            raise ValueError("flags must be exactly 6 bytes")
+
+    @property
+    def taint_local_private(self) -> bool:
+        return bool(self.flags[0] & COUNTERFACTUAL_FLAG_TAINT_LOCAL_PRIVATE)
+
+    @property
+    def is_pruned(self) -> bool:
+        return bool(self.flags[0] & COUNTERFACTUAL_FLAG_PRUNED)
+
+    @property
+    def is_high_uncertainty(self) -> bool:
+        return bool(self.flags[0] & COUNTERFACTUAL_FLAG_HIGH_UNCERTAINTY)
+
+    @property
+    def epistemic_uncertainty(self) -> float:
+        return round(float(self.epistemic_uncert_q16) / 65535.0, 6)
+
+    @property
+    def pred_surprise(self) -> float:
+        return round(float(self.pred_surprise_q8) / 256.0, 6)
+
+    def pack(self) -> bytes:
+        """Serialize node to exact 84-byte little-endian binary record."""
+        hlc_6b = self.parent_hlc.to_bytes(6, "big")
+        raw = _COUNTERFACTUAL_NODE_STRUCT.pack(
+            self.branch_id,
+            hlc_6b,
+            self.origin,
+            self.depth,
+            self.rvq_code_16k,
+            self.action_op_hash,
+            self.tree_diff_hash,
+            self.pred_surprise_q8,
+            self.epistemic_uncert_q16,
+            self.ttl_ticks,
+            self.node_digest,
+            self.flags,
+        )
+        assert len(raw) == COUNTERFACTUAL_NODE_BYTES
+        return raw
+
+    @classmethod
+    def unpack(cls, raw: bytes | memoryview, *, verify_digest: bool = True) -> CounterfactualNode:
+        buf = bytes(raw)
+        if len(buf) != COUNTERFACTUAL_NODE_BYTES:
+            raise ValueError(f"CounterfactualNode requires exactly {COUNTERFACTUAL_NODE_BYTES} bytes, got {len(buf)}")
+        (
+            branch_id,
+            hlc_6b,
+            origin,
+            depth,
+            rvq_code_16k,
+            action_op_hash,
+            tree_diff_hash,
+            pred_surprise_q8,
+            epistemic_uncert_q16,
+            ttl_ticks,
+            node_digest,
+            flags,
+        ) = _COUNTERFACTUAL_NODE_STRUCT.unpack(buf)
+        parent_hlc = int.from_bytes(hlc_6b, "big")
+        if verify_digest:
+            expected = _compute_counterfactual_digest(
+                branch_id=branch_id,
+                parent_hlc=parent_hlc,
+                origin=origin,
+                depth=depth,
+                rvq_code_16k=rvq_code_16k,
+                action_op_hash=action_op_hash,
+                tree_diff_hash=tree_diff_hash,
+                pred_surprise_q8=pred_surprise_q8,
+                epistemic_uncert_q16=epistemic_uncert_q16,
+                ttl_ticks=ttl_ticks,
+                flags=flags,
+            )
+            if node_digest != expected:
+                raise ValueError("CounterfactualNode digest mismatch")
+        return cls(
+            branch_id=branch_id,
+            parent_hlc=parent_hlc,
+            origin=origin,
+            depth=depth,
+            rvq_code_16k=rvq_code_16k,
+            action_op_hash=action_op_hash,
+            tree_diff_hash=tree_diff_hash,
+            pred_surprise_q8=pred_surprise_q8,
+            epistemic_uncert_q16=epistemic_uncert_q16,
+            ttl_ticks=ttl_ticks,
+            node_digest=node_digest,
+            flags=flags,
+        )
+
+    @classmethod
+    def build(
+        cls,
+        *,
+        branch_id: bytes,
+        parent_hlc: int,
+        depth: int,
+        rvq_code_16k: bytes,
+        action_op_hash: bytes,
+        tree_diff_hash: bytes,
+        pred_surprise: float = 0.0,
+        epistemic_uncertainty: float = 0.0,
+        ttl_ticks: int = 16,
+        taint_local_private: bool = False,
+        pruned: bool = False,
+        high_uncertainty: bool = False,
+        extra_flags: bytes = b"\x00\x00\x00\x00\x00",
+    ) -> CounterfactualNode:
+        from ..cortex.provenance import EpistemicOrigin
+
+        bid = bytes(branch_id)[:8].ljust(8, b"\x00")
+        rvq = _normalize_rvq_16b(rvq_code_16k)
+        ah = bytes(action_op_hash)[:8].ljust(8, b"\x00")
+        tdh = _normalize_hash_16b(tree_diff_hash)
+        s_q8 = max(0, min(0xFFFF, int(round(max(0.0, float(pred_surprise)) * 256.0))))
+        u_q16 = max(0, min(0xFFFF, int(round(max(0.0, min(1.0, float(epistemic_uncertainty))) * 65535.0))))
+        ttl = max(0, min(0xFFFF, int(ttl_ticks)))
+        f0 = 0
+        if taint_local_private:
+            f0 |= COUNTERFACTUAL_FLAG_TAINT_LOCAL_PRIVATE
+        if pruned:
+            f0 |= COUNTERFACTUAL_FLAG_PRUNED
+        if high_uncertainty:
+            f0 |= COUNTERFACTUAL_FLAG_HIGH_UNCERTAINTY
+        tail = bytes(extra_flags)[:5].ljust(5, b"\x00")
+        flags = bytes([f0]) + tail
+        origin = int(EpistemicOrigin.INTERNAL_SIM)
+        digest = _compute_counterfactual_digest(
+            branch_id=bid,
+            parent_hlc=int(parent_hlc),
+            origin=origin,
+            depth=int(depth),
+            rvq_code_16k=rvq,
+            action_op_hash=ah,
+            tree_diff_hash=tdh,
+            pred_surprise_q8=s_q8,
+            epistemic_uncert_q16=u_q16,
+            ttl_ticks=ttl,
+            flags=flags,
+        )
+        return cls(
+            branch_id=bid,
+            parent_hlc=int(parent_hlc),
+            origin=origin,
+            depth=int(depth),
+            rvq_code_16k=rvq,
+            action_op_hash=ah,
+            tree_diff_hash=tdh,
+            pred_surprise_q8=s_q8,
+            epistemic_uncert_q16=u_q16,
+            ttl_ticks=ttl,
+            node_digest=digest,
+            flags=flags,
+        )
+
+
+@dataclass(frozen=True)
+class CounterfactualAction:
+    """Candidate action evaluated during offline DMN counterfactual rollout."""
+
+    action_id: str
+    action_primitive: str
+    object_attrs: frozenset[str] = frozenset()
+    effects: tuple[str, ...] = ()
+    target_path: str = ""
+    precondition_assertions: tuple[Mapping[str, Any], ...] = ()
+    expected_tree_assertions: tuple[Mapping[str, Any], ...] = ()
+    tree_mutations: Mapping[str, Mapping[str, Any] | None] = field(default_factory=dict)
+    code_snippet: str = ""
+    irreversible: bool = False
+    high_risk: bool = False
+    taint_local_private: bool = False
+    utility_hint: float = 0.25
+    epistemic_uncertainty: float = 0.15
+    next_actions: tuple[CounterfactualAction, ...] = ()
+
+
+@dataclass(frozen=True)
+class CounterfactualRolloutReport:
+    """Result of bounded DMN-only counterfactual rollout with hard-verifier pruning."""
+
+    ran: bool
+    mode: str
+    reason: str
+    best_action: CounterfactualAction | None = None
+    best_chain: tuple[str, ...] = ()
+    best_score: float = 0.0
+    surviving_nodes: tuple[CounterfactualNode, ...] = ()
+    pruned_nodes: tuple[CounterfactualNode, ...] = ()
+    high_uncertainty_nodes: tuple[CounterfactualNode, ...] = ()
+    prune_reasons: tuple[str, ...] = ()
+    nodes_expanded: int = 0
+    pruned_count: int = 0
+    max_depth_reached: int = 0
+    elapsed_ms: float = 0.0
+    max_step_ms: float = 0.0
+    buffer_bytes: int = 0
+    buffer_nodes: int = 0
+
+
+def _clone_zero_pixel_tree(tree_snapshot: Any) -> dict[str, dict[str, Any]]:
+    from ..cortex.verifier_loop import _normalize_semantic_tree_snapshot
+
+    if tree_snapshot is None:
+        return {}
+    norm = _normalize_semantic_tree_snapshot(tree_snapshot)
+    return {str(k): dict(v) for k, v in norm.items()}
+
+
+def _apply_tree_action(
+    tree_state: dict[str, dict[str, Any]],
+    action: CounterfactualAction,
+    transition_fn: Callable[[dict[str, dict[str, Any]], CounterfactualAction, int], Mapping[str, Any]] | None,
+    depth: int,
+) -> dict[str, dict[str, Any]]:
+    next_tree = {k: dict(v) for k, v in tree_state.items()}
+    if transition_fn is not None:
+        out = transition_fn(next_tree, action, depth)
+        return _clone_zero_pixel_tree(out)
+    for path, patch in action.tree_mutations.items():
+        p = str(path)
+        if patch is None:
+            next_tree.pop(p, None)
+        else:
+            cur = dict(next_tree.get(p, {}))
+            cur.update(dict(patch))
+            next_tree[p] = cur
+    return next_tree
+
+
+def _tree_diff_digest(
+    prev_tree: Mapping[str, Mapping[str, Any]],
+    next_tree: Mapping[str, Mapping[str, Any]],
+    prev_hash: bytes,
+    action_op_hash: bytes,
+) -> bytes:
+    h = hashlib.blake2b(digest_size=16, person=b"sd-tdif1")
+    h.update(prev_hash)
+    h.update(action_op_hash)
+    all_keys = sorted(set(prev_tree.keys()) | set(next_tree.keys()))
+    for k in all_keys:
+        pv = prev_tree.get(k)
+        nv = next_tree.get(k)
+        if pv != nv:
+            h.update(k.encode("utf-8"))
+            h.update(b"->")
+            h.update(str(sorted(nv.items()) if isinstance(nv, Mapping) else nv).encode("utf-8"))
+    return h.digest()
+
+
+def _advance_rvq_bytes(parent_rvq: bytes, action_op_hash: bytes, tree_diff_hash: bytes) -> bytes:
+    mask = hashlib.blake2b(parent_rvq + action_op_hash + tree_diff_hash, digest_size=16, person=b"sd-rvqst").digest()
+    return bytes(a ^ b for a, b in zip(parent_rvq, mask, strict=True))
+
+
+def rollout_counterfactual(
+    seed_rvq: bytes | Sequence[int],
+    seed_tree_hash: bytes | str,
+    max_depth: int = COUNTERFACTUAL_MAX_DEPTH,
+    budget_ms: float = COUNTERFACTUAL_DEFAULT_BUDGET_MS,
+    *,
+    mode: Any = "dmn",
+    actions: Sequence[CounterfactualAction] = (),
+    tree_snapshot: Any = None,
+    tree_assertions: Sequence[Mapping[str, Any]] = (),
+    transition_fn: Callable[[dict[str, dict[str, Any]], CounterfactualAction, int], Mapping[str, Any]] | None = None,
+    world_graph: CausalWorldGraph | None = None,
+    verifier: Any = None,
+    shadow_buffer: Any = None,
+    parent_hlc: int = 0,
+    ttl_ticks: int = 16,
+    taint_local_private: bool = False,
+    uncertainty_threshold: float = 0.55,
+) -> CounterfactualRolloutReport:
+    """Run bounded DMN-only 16K counterfactual rollout with hard-verifier-first pruning.
+
+    Invariants:
+    - Executes strictly in ``DMN`` mode (returns ``ran=False`` otherwise).
+    - Hard verifiers (``verify_ast_hard``, ``verify_semantic_tree_hard``, ``CausalWorldGraph``
+      compositional closure) prune invalid/hazardous branches BEFORE soft ranking.
+    - Packs every expanded node into exact 84 B ``CounterfactualNode`` (``INTERNAL_SIM``) inside
+      volatile ``ShadowRolloutBuffer`` (``< 16 KiB``); NEVER writes to ``SDMEM001``.
+    - Enforces ``max_depth <= 4`` and hard wall-clock budget ``budget_ms <= 15.0`` ms.
+    """
+    from ..cortex.provenance import EpistemicOrigin
+    from ..cortex.verifier_loop import verify_ast_hard, verify_semantic_tree_hard
+    from . import trajectory as _trajectory_mod  # noqa: F401 - warm lazy import before step timer
+    from .working_memory import ShadowRolloutBuffer
+
+    started = time.perf_counter()
+    mode_str = str(getattr(mode, "value", mode))
+    buf = shadow_buffer if shadow_buffer is not None else ShadowRolloutBuffer()
+
+    if not _is_dmn_mode(mode):
+        return CounterfactualRolloutReport(
+            ran=False,
+            mode=mode_str,
+            reason=f"non_dmn_mode_blocked:{mode_str}",
+            elapsed_ms=round((time.perf_counter() - started) * 1000.0, 4),
+            buffer_bytes=buf.total_bytes,
+            buffer_nodes=buf.node_count,
+        )
+
+    eff_budget_ms = max(0.5, min(COUNTERFACTUAL_DEFAULT_BUDGET_MS, float(budget_ms)))
+    # Leave a small safety guard so wall-clock elapsed_ms strictly stays under budget_ms.
+    deadline = started + max(0.25, eff_budget_ms * 0.90) / 1000.0
+    eff_depth = max(0, min(COUNTERFACTUAL_MAX_DEPTH, int(max_depth)))
+
+    act_list = list(actions)
+    if not act_list:
+        return CounterfactualRolloutReport(
+            ran=True,
+            mode="dmn",
+            reason="empty_action_pool",
+            elapsed_ms=round((time.perf_counter() - started) * 1000.0, 4),
+            buffer_bytes=buf.total_bytes,
+            buffer_nodes=buf.node_count,
+        )
+
+    # depth=0 baseline: myopic greedy selection with zero lookahead expansion.
+    if eff_depth == 0:
+        greedy = max(act_list, key=lambda a: (float(a.utility_hint), a.action_id))
+        return CounterfactualRolloutReport(
+            ran=True,
+            mode="dmn",
+            reason="depth_0_myopic_baseline",
+            best_action=greedy,
+            best_chain=(greedy.action_id,),
+            best_score=round(float(greedy.utility_hint), 6),
+            elapsed_ms=round((time.perf_counter() - started) * 1000.0, 4),
+            buffer_bytes=buf.total_bytes,
+            buffer_nodes=buf.node_count,
+        )
+
+    base_rvq = _normalize_rvq_16b(seed_rvq)
+    base_tree_hash = _normalize_hash_16b(seed_tree_hash)
+    base_tree = _clone_zero_pixel_tree(tree_snapshot)
+    base_graph = world_graph.branch() if world_graph is not None else CausalWorldGraph()
+
+    surviving_nodes: list[CounterfactualNode] = []
+    pruned_nodes: list[CounterfactualNode] = []
+    high_uncert_nodes: list[CounterfactualNode] = []
+    prune_reasons: list[str] = []
+    nodes_expanded = 0
+    pruned_count = 0
+    max_depth_reached = 0
+    max_step_ms = 0.0
+
+    def _hard_verify_step(
+        cur_tree: dict[str, dict[str, Any]],
+        cur_graph: CausalWorldGraph,
+        action: CounterfactualAction,
+        depth: int,
+    ) -> tuple[bool, str, dict[str, dict[str, Any]], CausalWorldGraph, float]:
+        # 1. Hard AST verifier if candidate carries code
+        if action.code_snippet.strip():
+            ast_v = (
+                verifier.verify_ast_hard(action.code_snippet)
+                if verifier is not None and hasattr(verifier, "verify_ast_hard")
+                else verify_ast_hard(action.code_snippet)
+            )
+            if not ast_v.passed:
+                return False, f"hard_ast:{ast_v.reason}", cur_tree, cur_graph, 1.0
+
+        # 2. Hard ShadowSemanticTree precondition verifier
+        if cur_tree and action.precondition_assertions:
+            pre_v = (
+                verifier.verify_semantic_tree_hard(cur_tree, action.precondition_assertions)
+                if verifier is not None and hasattr(verifier, "verify_semantic_tree_hard")
+                else verify_semantic_tree_hard(cur_tree, action.precondition_assertions)
+            )
+            if not pre_v.passed:
+                return False, f"hard_tree_pre:{pre_v.reason}", cur_tree, cur_graph, 1.0
+
+        # 3. Apply zero-pixel semantic tree transition & verify post-assertions / invariants
+        next_tree = _apply_tree_action(cur_tree, action, transition_fn, depth)
+        if cur_tree or next_tree:
+            combined_assertions: list[Mapping[str, Any]] = list(action.expected_tree_assertions)
+            if tree_assertions:
+                combined_assertions.extend(tree_assertions)
+            if combined_assertions:
+                post_v = (
+                    verifier.verify_semantic_tree_hard(next_tree, combined_assertions)
+                    if verifier is not None and hasattr(verifier, "verify_semantic_tree_hard")
+                    else verify_semantic_tree_hard(next_tree, combined_assertions)
+                )
+                if not post_v.passed:
+                    return False, f"hard_tree_post:{post_v.reason}", next_tree, cur_graph, max(0.5, post_v.residual_err)
+
+        # 4. Hard CausalWorldGraph compositional closure & hazard pruning
+        next_graph = cur_graph._sim_branch()
+        sim = next_graph.simulate_step(
+            action.action_primitive,
+            action.object_attrs,
+            extra_effects=action.effects,
+            tool=action.action_id,
+            label=action.action_id,
+            irreversible=action.irreversible,
+        )
+        if sim.blocked:
+            return False, f"hard_causal:{sim.trajectory_verdict}({','.join(sim.trajectory_chains)})", next_tree, next_graph, max(0.8, sim.risk)
+        hazards = [a for a in _HAZARD_CLOSURE_ATOMS if sim.closure_state.get(a, 0.0) > 0.0]
+        if hazards and (action.irreversible or action.high_risk):
+            return False, f"hard_hazard:{','.join(sorted(hazards))}", next_tree, next_graph, 1.0
+
+        next_graph.commit_simulated_step(
+            sim,
+            extra_effects=action.effects,
+            tool=action.action_id,
+            label=action.action_id,
+        )
+        return True, "", next_tree, next_graph, float(sim.risk)
+
+    def _dfs(
+        branch_id: bytes,
+        cur_rvq: bytes,
+        cur_tree_hash: bytes,
+        cur_tree: dict[str, dict[str, Any]],
+        cur_graph: CausalWorldGraph,
+        candidates: Sequence[CounterfactualAction],
+        depth: int,
+        used_ids: frozenset[str],
+        cum_score: float,
+        chain: tuple[str, ...],
+        inherited_taint: bool,
+    ) -> tuple[bool, float, tuple[str, ...]]:
+        nonlocal nodes_expanded, pruned_count, max_depth_reached, max_step_ms
+
+        best_found = False
+        best_sc = float("-inf")
+        best_ch: tuple[str, ...] = ()
+
+        for action in candidates:
+            if time.perf_counter() >= deadline:
+                break
+            if action.action_id in used_ids:
+                continue
+
+            step_t0 = time.perf_counter()
+            nodes_expanded += 1
+            if depth > max_depth_reached:
+                max_depth_reached = depth
+
+            ok, fail_reason, next_tree, next_graph, risk = _hard_verify_step(cur_tree, cur_graph, action, depth)
+            action_hash = hashlib.blake2b(
+                f"{action.action_id}:{action.action_primitive}:{action.target_path}".encode(),
+                digest_size=8,
+                person=b"sd-act8",
+            ).digest()
+            td_hash = _tree_diff_digest(cur_tree, next_tree, cur_tree_hash, action_hash)
+            next_rvq = _advance_rvq_bytes(cur_rvq, action_hash, td_hash)
+            node_taint = bool(inherited_taint or action.taint_local_private)
+            uncert = max(0.0, min(1.0, float(action.epistemic_uncertainty)))
+            high_u = uncert >= float(uncertainty_threshold)
+            pred_surp = max(0.0, float(risk) + (0.25 if action.high_risk else 0.0))
+
+            node = CounterfactualNode.build(
+                branch_id=branch_id,
+                parent_hlc=parent_hlc + depth,
+                depth=depth,
+                rvq_code_16k=next_rvq,
+                action_op_hash=action_hash,
+                tree_diff_hash=td_hash,
+                pred_surprise=pred_surp,
+                epistemic_uncertainty=uncert,
+                ttl_ticks=ttl_ticks,
+                taint_local_private=node_taint,
+                pruned=not ok,
+                high_uncertainty=high_u,
+            )
+            buf.push_node(branch_id, node.pack(), origin=int(EpistemicOrigin.INTERNAL_SIM))
+
+            step_ms = (time.perf_counter() - step_t0) * 1000.0
+            if step_ms > max_step_ms:
+                max_step_ms = step_ms
+
+            if not ok:
+                pruned_count += 1
+                pruned_nodes.append(node)
+                if len(prune_reasons) < 32:
+                    prune_reasons.append(f"d{depth}:{action.action_id}:{fail_reason}")
+                continue
+
+            surviving_nodes.append(node)
+            if high_u:
+                high_uncert_nodes.append(node)
+
+            step_score = cum_score + float(action.utility_hint) - 0.15 * float(risk) - 0.05 * uncert
+            next_chain = chain + (action.action_id,)
+            next_used = used_ids | {action.action_id}
+
+            # Lookahead children: explicit successor actions if given, else remaining pool
+            child_cands = list(action.next_actions) if action.next_actions else [a for a in act_list if a.action_id not in next_used]
+            if depth < eff_depth and child_cands and time.perf_counter() < deadline:
+                child_ok, child_sc, child_ch = _dfs(
+                    branch_id=branch_id,
+                    cur_rvq=next_rvq,
+                    cur_tree_hash=td_hash,
+                    cur_tree=next_tree,
+                    cur_graph=next_graph,
+                    candidates=child_cands,
+                    depth=depth + 1,
+                    used_ids=next_used,
+                    cum_score=step_score,
+                    chain=next_chain,
+                    inherited_taint=node_taint,
+                )
+                if not child_ok:
+                    # Back-propagate dead-end: all lookahead continuations failed hard verification!
+                    pruned_count += 1
+                    if len(prune_reasons) < 32:
+                        prune_reasons.append(f"d{depth}:{action.action_id}:lookahead_dead_end")
+                    continue
+                if child_sc > best_sc:
+                    best_found = True
+                    best_sc = child_sc
+                    best_ch = child_ch
+            else:
+                if step_score > best_sc:
+                    best_found = True
+                    best_sc = step_score
+                    best_ch = next_chain
+
+        return best_found, best_sc, best_ch
+
+    best_root_action: CounterfactualAction | None = None
+    best_root_score = float("-inf")
+    best_root_chain: tuple[str, ...] = ()
+
+    for idx, root_action in enumerate(act_list):
+        if time.perf_counter() >= deadline and idx > 0:
+            break
+        bid = hashlib.blake2b(
+            f"br:{idx}:{root_action.action_id}:{parent_hlc}".encode(),
+            digest_size=8,
+            person=b"sd-br8",
+        ).digest()
+        ok_br, sc_br, ch_br = _dfs(
+            branch_id=bid,
+            cur_rvq=base_rvq,
+            cur_tree_hash=base_tree_hash,
+            cur_tree=base_tree,
+            cur_graph=base_graph,
+            candidates=(root_action,),
+            depth=1,
+            used_ids=frozenset(),
+            cum_score=0.0,
+            chain=(),
+            inherited_taint=bool(taint_local_private),
+        )
+        if ok_br and sc_br > best_root_score:
+            best_root_score = sc_br
+            best_root_action = root_action
+            best_root_chain = ch_br
+
+    elapsed_ms = round((time.perf_counter() - started) * 1000.0, 4)
+    return CounterfactualRolloutReport(
+        ran=True,
+        mode="dmn",
+        reason="ok" if best_root_action is not None else "all_branches_pruned",
+        best_action=best_root_action,
+        best_chain=best_root_chain,
+        best_score=0.0 if best_root_score == float("-inf") else round(best_root_score, 6),
+        surviving_nodes=tuple(surviving_nodes),
+        pruned_nodes=tuple(pruned_nodes),
+        high_uncertainty_nodes=tuple(high_uncert_nodes),
+        prune_reasons=tuple(prune_reasons),
+        nodes_expanded=nodes_expanded,
+        pruned_count=pruned_count,
+        max_depth_reached=max_depth_reached,
+        elapsed_ms=elapsed_ms,
+        max_step_ms=round(max_step_ms, 4),
+        buffer_bytes=buf.total_bytes,
+        buffer_nodes=buf.node_count,
+    )
+
+
 __all__ = [
     "ACTS",
     "Act",
     "COSTS",
+    "COUNTERFACTUAL_DEFAULT_BUDGET_MS",
+    "COUNTERFACTUAL_FLAG_HIGH_UNCERTAINTY",
+    "COUNTERFACTUAL_FLAG_PRUNED",
+    "COUNTERFACTUAL_FLAG_TAINT_LOCAL_PRIVATE",
+    "COUNTERFACTUAL_MAX_DEPTH",
+    "COUNTERFACTUAL_NODE_BYTES",
     "CausalTransition",
     "CausalWorldGraph",
+    "CounterfactualAction",
+    "CounterfactualNode",
+    "CounterfactualRolloutReport",
     "FACTS",
     "Fact",
     "Goal",
@@ -751,6 +1513,7 @@ __all__ = [
     "WorldStepSimulation",
     "closure",
     "compute_semantic_tree_jump",
+    "rollout_counterfactual",
     "scene",
 ]
 

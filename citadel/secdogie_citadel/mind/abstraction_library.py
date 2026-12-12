@@ -756,10 +756,80 @@ class AbstractionLibrary:
         return lib
 
 
+_PUBLIC_ABSTRACTION_BASE_SYMBOLS: frozenset[str] = frozenset(
+    {
+        "ast_verify",
+        "backup",
+        "check",
+        "code_opt",
+        "combinatorics",
+        "compress",
+        "crop_nonzero",
+        "crypto",
+        "dedup",
+        "diff",
+        "flip_h",
+        "flip_v",
+        "formal_invariant",
+        "golomb_ruler",
+        "gravity_down",
+        "gravity_up",
+        "hash_check",
+        "inspect",
+        "invert_binary",
+        "keep_largest_cc",
+        "list_membership_to_set",
+        "merkle_root",
+        "mirror_h_concat",
+        "mirror_v_concat",
+        "nonce_replay",
+        "outline_nonzero",
+        "quorum_check",
+        "recolor_plus1",
+        "rot90",
+        "rot180",
+        "rot270",
+        "sandbox_pytest",
+        "semantic_tree",
+        "sidon_set",
+        "swap_min_max_color",
+        "tile_2x2",
+        "transpose",
+        "upsample_2x",
+        "verify",
+    }
+)
+
+
+def _is_safe_public_ident(sym: str) -> bool:
+    """Strict ASCII snake_case public symbol check (zero regex, max 32 chars)."""
+    if not sym or len(sym) > 32:
+        return False
+    if not ("a" <= sym[0] <= "z"):
+        return False
+    for ch in sym:
+        if not (("a" <= ch <= "z") or ("0" <= ch <= "9") or ch == "_"):
+            return False
+    return True
+
+
+def public_abstraction_symbols(library: AbstractionLibrary | None = None) -> frozenset[str]:
+    """Return whitelisted public operator/abstraction identifiers for sanitized egress construction."""
+    out = set(_PUBLIC_ABSTRACTION_BASE_SYMBOLS)
+    if library is not None:
+        for spec in library.primitives:
+            for op in spec.sub_ops:
+                s = str(op).strip().lower()
+                if _is_safe_public_ident(s) and not s.startswith("abs_"):
+                    out.add(s)
+    return frozenset(out)
+
+
 __all__ = [
     "AbstractionLibrary",
     "PrimitiveSpec",
     "SleepAbstractionReport",
     "VerifiedTrace",
     "canonical_ast_subtrees",
+    "public_abstraction_symbols",
 ]
